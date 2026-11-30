@@ -683,6 +683,7 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`rph_benchmark/AGENTS.md`](rph_benchmark/AGENTS.md) | Benchmark suite documentation |
 | [`docs/RPH_V4_COMPLETION_MASTER_PLAN.md`](docs/RPH_V4_COMPLETION_MASTER_PLAN.md) | V4 architecture master plan |
 | [`docs/WSL_TEST_PLAN_V4.md`](docs/WSL_TEST_PLAN_V4.md) | WSL test plan and gates T0-T6 |
+| [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 stage-1 plan: nitrone [3+2] full-table mechanism jobs and training |
 
 ---
 

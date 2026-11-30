@@ -667,6 +667,7 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`rph_benchmark/AGENTS.md`](rph_benchmark/AGENTS.md) | 基准测试套件文档 |
 | [`docs/RPH_V4_COMPLETION_MASTER_PLAN.md`](docs/RPH_V4_COMPLETION_MASTER_PLAN.md) | V4 架构主计划 |
 | [`docs/WSL_TEST_PLAN_V4.md`](docs/WSL_TEST_PLAN_V4.md) | WSL 测试计划与 T0-T6 关卡 |
+| [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 第一阶段大纲：硝酮 [3+2] 全表机理计算与训练 |
 
 ---
 
