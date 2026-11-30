@@ -1,0 +1,223 @@
+{
+  "schema_version": "approved_edits.v1",
+  "note": "Synthetic M0 integration fixture. Bond edits are omitted on purpose: compile_graph must derive them from the shared atom-map space of the mapped species.",
+  "edits": [
+    {
+      "edit_id": "ed_row_001",
+      "source_row_id": "row_001",
+      "approved": true,
+      "reaction_type": "[3+2]",
+      "review_status": "approved",
+      "notes": "Bimolecular nitrone [3+2]; preformed nitrone is the active species.",
+      "species": [
+        {
+          "species_id": "sp_r1_nitrone",
+          "role": "active_species",
+          "smiles": "C=[N+]([O-])C",
+          "mapped_smiles": "[CH2:1]=[N+:2]([O-:3])[CH3:4]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r1_ethene",
+          "role": "dipolarophile",
+          "smiles": "C=C",
+          "mapped_smiles": "[CH2:5]=[CH2:6]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r1_product",
+          "role": "product",
+          "smiles": "CN1OCCC1",
+          "mapped_smiles": "[CH3:4][N:2]1[CH2:1][CH2:5][CH2:6][O:3]1",
+          "charge": 0,
+          "multiplicity": 1
+        }
+      ],
+      "steps": [
+        {
+          "step_id": "st_row_001_cycloaddition",
+          "reactants": ["sp_r1_nitrone", "sp_r1_ethene"],
+          "products": ["sp_r1_product"],
+          "transition_state_id": null,
+          "review_status": "approved"
+        }
+      ],
+      "pathways": [
+        {
+          "pathway_id": "pw_row_001_main",
+          "kind": "main",
+          "product_species_id": "sp_r1_product",
+          "step_ids": ["st_row_001_cycloaddition"],
+          "review_status": "approved"
+        }
+      ]
+    },
+    {
+      "edit_id": "ed_row_002",
+      "source_row_id": "row_002",
+      "approved": true,
+      "reaction_type": "[3+2]",
+      "review_status": "approved",
+      "notes": "Competitive regio-branch A: explicit product structure confirms the branch.",
+      "species": [
+        {
+          "species_id": "sp_r2_nitrone",
+          "role": "active_species",
+          "smiles": "C=[N+]([O-])C",
+          "mapped_smiles": "[CH2:1]=[N+:2]([O-:3])[CH3:4]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r2_propene",
+          "role": "dipolarophile",
+          "smiles": "CC=C",
+          "mapped_smiles": "[CH3:7][CH:8]=[CH2:9]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r2_product_a",
+          "role": "product",
+          "smiles": "CN1CCC(C)O1",
+          "mapped_smiles": "[CH3:4][N:2]1[CH2:1][CH2:9][CH:8]([CH3:7])[O:3]1",
+          "charge": 0,
+          "multiplicity": 1
+        }
+      ],
+      "steps": [
+        {
+          "step_id": "st_row_002_cycloaddition",
+          "reactants": ["sp_r2_nitrone", "sp_r2_propene"],
+          "products": ["sp_r2_product_a"],
+          "transition_state_id": null,
+          "review_status": "approved"
+        }
+      ],
+      "pathways": [
+        {
+          "pathway_id": "pw_row_002_main",
+          "kind": "main",
+          "product_species_id": "sp_r2_product_a",
+          "step_ids": ["st_row_002_cycloaddition"],
+          "review_status": "approved"
+        }
+      ]
+    },
+    {
+      "edit_id": "ed_row_003",
+      "source_row_id": "row_003",
+      "approved": true,
+      "reaction_type": "[3+2]",
+      "review_status": "approved",
+      "notes": "Competitive regio-branch B: same experiment as row_002, distinct explicit product.",
+      "species": [
+        {
+          "species_id": "sp_r3_nitrone",
+          "role": "active_species",
+          "smiles": "C=[N+]([O-])C",
+          "mapped_smiles": "[CH2:1]=[N+:2]([O-:3])[CH3:4]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r3_propene",
+          "role": "dipolarophile",
+          "smiles": "CC=C",
+          "mapped_smiles": "[CH3:7][CH:8]=[CH2:9]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r3_product_b",
+          "role": "product",
+          "smiles": "CN1CC(C)CO1",
+          "mapped_smiles": "[CH3:4][N:2]1[CH2:1][CH:8]([CH3:7])[CH2:9][O:3]1",
+          "charge": 0,
+          "multiplicity": 1
+        }
+      ],
+      "steps": [
+        {
+          "step_id": "st_row_003_cycloaddition",
+          "reactants": ["sp_r3_nitrone", "sp_r3_propene"],
+          "products": ["sp_r3_product_b"],
+          "transition_state_id": null,
+          "review_status": "approved"
+        }
+      ],
+      "pathways": [
+        {
+          "pathway_id": "pw_row_003_competitive_b",
+          "kind": "competitive",
+          "product_species_id": "sp_r3_product_b",
+          "step_ids": ["st_row_003_cycloaddition"],
+          "review_status": "approved"
+        }
+      ]
+    },
+    {
+      "edit_id": "ed_row_004",
+      "source_row_id": "row_004",
+      "approved": true,
+      "reaction_type": "[3+2]",
+      "review_status": "approved",
+      "notes": "Net-change predecessor (silyl protected nitrone precursor): only the active-species to product edge is a conserved [3+2] edge; the precursor is layered through origin.",
+      "species": [
+        {
+          "species_id": "sp_r4_precursor",
+          "role": "precursor",
+          "smiles": "C[CH]=[N+]([O-])CC[Si](C)(C)C",
+          "mapped_smiles": "[CH3:16][CH:1]=[N+:2]([O-:3])[CH2:11][CH2:12][Si:13]([CH3:14])([CH3:15])[CH3:17]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r4_active",
+          "role": "active_species",
+          "smiles": "C[CH]=[N+]([O-])C",
+          "mapped_smiles": "[CH3:16][CH:1]=[N+:2]([O-:3])[CH3:4]",
+          "charge": 0,
+          "multiplicity": 1,
+          "origin": {"precursor_species_ids": ["sp_r4_precursor"]}
+        },
+        {
+          "species_id": "sp_r4_ethene",
+          "role": "dipolarophile",
+          "smiles": "C=C",
+          "mapped_smiles": "[CH2:5]=[CH2:6]",
+          "charge": 0,
+          "multiplicity": 1
+        },
+        {
+          "species_id": "sp_r4_product",
+          "role": "product",
+          "smiles": "CN1C(C)CCO1",
+          "mapped_smiles": "[CH3:4][N:2]1[CH:1]([CH3:16])[CH2:5][CH2:6][O:3]1",
+          "charge": 0,
+          "multiplicity": 1
+        }
+      ],
+      "steps": [
+        {
+          "step_id": "st_row_004_cycloaddition",
+          "reactants": ["sp_r4_active", "sp_r4_ethene"],
+          "products": ["sp_r4_product"],
+          "transition_state_id": null,
+          "review_status": "approved"
+        }
+      ],
+      "pathways": [
+        {
+          "pathway_id": "pw_row_004_main",
+          "kind": "main",
+          "product_species_id": "sp_r4_product",
+          "step_ids": ["st_row_004_cycloaddition"],
+          "review_status": "approved"
+        }
+      ]
+    }
+  ]
+}

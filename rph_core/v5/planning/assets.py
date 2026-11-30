@@ -1,0 +1,999 @@
+"""``qc_asset.v1.json`` construction, reading and evidence validation.
+
+The dry-run executor synthesises *deterministic* assets from the obligation's
+stable cache key: the same ``job_key`` always produces the same energy, the same
+frequency list, the same geometry/file hashes and the same minimal
+``refinement_manifest_v1`` sidecar.  Nothing here launches a QC process; the
+``files`` entries are auditable relative references, not real outputs.
+
+Synthetic energy model
+----------------------
+A dry-run energy is scaled by the species atom count so that a bimolecular
+reference ``E_ref = sum(nu_i * E(R_i))`` remains physically comparable to a
+unimolecular TS/product::
+
+    E = atom_count * per_atom(graph_hash) + role_offset + job_key_jitter
+
+with ``per_atom`` approx. -37.5 hartree (derived from the graph content hash),
+role offsets TS +0.050 / complex +0.020 / intermediate +0.020 /
+active_species +0.010 / precursor,dipolarophile +0.005 / product -0.020 /
+byproduct -0.015 hartree, and jitter < 1e-4 hartree.  Atom conservation along an
+approved edge therefore cancels the per-atom term, leaving barriers/reaction
+energies of a few tens of kcal/mol (well inside +/-100 kcal/mol) while the same
+``job_key`` always reproduces the identical bytes.
+
+Evidence rules enforced by :func:`validate_asset_file` follow plan section 5 /
+contract section 3.2:
+
+* a minimum must have zero imaginary frequencies, a TS exactly one target
+  imaginary mode (``ts_mode_valid``);
+* an IRC asset must carry both endpoints and they must be distinct chemical
+  identities on the two sides of the graph step;
+* energies are in hartree, file references are relative to the run directory;
+* a failed higher-level attempt can never claim to supersede a usable done
+  asset (``superseded`` entries must point at a done asset, never the reverse).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from rph_core.v5 import contracts
+
+ASSET_VALIDATION_SCHEMA = "qc_asset_validation.v1"
+
+_FILE_EXTENSIONS: dict[str, str] = {
+    "input_xyz": "xyz",
+    "opt_xyz": "xyz",
+    "freq_out": "out",
+    "sp_out": "out",
+    "irc_out": "out",
+    "log": "log",
+}
+
+_FREQUENCY_JOB_TYPES = {"frequency", "ts_opt"}
+_SPECIES_BOUND_JOB_TYPES = {
+    "conformer_search",
+    "geometry_opt",
+    "ts_opt",
+    "frequency",
+    "single_point",
+    "irc",
+}
+
+#: Dry-run role offsets, in hartree, applied on top of the atom-count baseline.
+ROLE_ENERGY_OFFSET: dict[str, float] = {
+    "ts": 0.050,
+    "complex": 0.020,
+    "intermediate": 0.020,
+    "active_species": 0.010,
+    "precursor": 0.005,
+    "dipolarophile": 0.005,
+    "product": -0.020,
+    "byproduct": -0.015,
+    "spectator": 0.0,
+}
+
+_PER_ATOM_BASE_HARTREE = -37.5
+_FORMING_EDIT_OPS = {"form", "change_order"}
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _text(value: Any, default: str = "") -> str:
+    if value is None:
+        return default
+    return str(value).strip()
+
+
+def _sequence(value: Any) -> list[Any]:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        return []
+    return list(value)
+
+
+def _digest(job_key: str, *parts: str) -> int:
+    return int(contracts.hash_json({"job_key": str(job_key), "parts": list(parts)}), 16)
+
+
+def _graph_hash(obligation: Mapping[str, Any]) -> str:
+    cache_key = _mapping(obligation.get("cache_key"))
+    return _text(_mapping(cache_key.get("graph")).get("content_hash"))
+
+
+def stable_energy(
+    job_key: str,
+    *,
+    graph_hash: str = "",
+    role: str = "",
+    atom_count: int = 1,
+    method: str | None = None,
+) -> float:
+    """Deterministic, molecularity-aware synthetic hartree energy."""
+
+    per_atom_seed = int(
+        contracts.hash_json({"graph": graph_hash or "unknown", "salt": "energy_per_atom"}),
+        16,
+    )
+    per_atom = _PER_ATOM_BASE_HARTREE + (per_atom_seed % 100) / 10000.0
+    offset = ROLE_ENERGY_OFFSET.get(str(role), -0.020)
+    jitter = (_digest(job_key, "energy_jitter") % 100) / 1_000_000.0
+    method_jitter = (
+        int(
+            contracts.hash_json(
+                {"job_key": str(job_key), "salt": "method_jitter", "method": method or ""}
+            ),
+            16,
+        )
+        % 50
+    ) / 1_000_000.0
+    return round(max(1, int(atom_count)) * per_atom + offset + jitter + method_jitter, 8)
+
+
+def stable_hartree(job_key: str, *, salt: str = "energy") -> float:
+    """Deterministic legacy helper kept for callers/tests (atom count 1)."""
+
+    del salt
+    return stable_energy(job_key)
+
+
+def stable_sha256(job_key: str, *, salt: str) -> str:
+    return contracts.hash_json({"job_key": str(job_key), "salt": str(salt)})
+
+
+def synthetic_frequencies(job_key: str, *, role: str, job_type: str) -> list[float]:
+    """Return a deterministic frequency list with the contract's imaginary count."""
+
+    seed = _digest(job_key, "frequencies")
+    base = 80.0 + float(seed % 320)
+    positives = [round(base + 37.5 * index, 2) for index in range(1, 4)]
+    if str(role) == "ts" or str(job_type) == "ts_opt":
+        imaginary = -round(150.0 + float(seed % 250), 2)
+        return [imaginary, *positives]
+    return positives
+
+
+def expected_imaginary_count(role: str, job_type: str) -> int:
+    if str(role) == "ts" or str(job_type) == "ts_opt":
+        return 1
+    return 0
+
+
+def asset_id_for(job_key: str, *, attempt: int = 1) -> str:
+    payload: dict[str, Any] = {"job_key": str(job_key)}
+    if int(attempt) > 1:
+        payload["attempt"] = int(attempt)
+    return contracts.stable_id("qc", payload)
+
+
+# ---------------------------------------------------------------------------
+# Structural helpers
+# ---------------------------------------------------------------------------
+
+
+def _atom_count(obligation: Mapping[str, Any]) -> int:
+    try:
+        count = int(obligation.get("expected_atom_count") or 1)
+    except (TypeError, ValueError):
+        count = 1
+    return max(1, count)
+
+
+def _forming_pairs(obligation: Mapping[str, Any]) -> list[tuple[int, int]]:
+    """Return the edge's forming-bond pairs, preferring XYZ indices."""
+
+    cache_key = _mapping(obligation.get("cache_key"))
+    step = _mapping(cache_key.get("step"))
+    pairs: list[tuple[int, int]] = []
+    for raw in _sequence(step.get("bond_edits")):
+        edit = _mapping(raw)
+        if str(edit.get("op")) not in _FORMING_EDIT_OPS:
+            continue
+        try:
+            atom_a = int(edit.get("a_xyz_idx", edit.get("a")))
+            atom_b = int(edit.get("b_xyz_idx", edit.get("b")))
+        except (TypeError, ValueError):
+            continue
+        if atom_a == atom_b:
+            continue
+        pair = (atom_a, atom_b)
+        if pair not in pairs and (pair[1], pair[0]) not in pairs:
+            pairs.append(pair)
+    if pairs:
+        return pairs
+    for pair in _sequence(obligation.get("reaction_center_bonds")):
+        if not isinstance(pair, Sequence) or len(pair) < 2:
+            continue
+        try:
+            candidate = (int(pair[0]), int(pair[1]))
+        except (TypeError, ValueError):
+            continue
+        if candidate[0] != candidate[1] and candidate not in pairs:
+            pairs.append(candidate)
+    return pairs
+
+
+def _clamped_atoms(obligation: Mapping[str, Any]) -> list[int]:
+    count = _atom_count(obligation)
+    atoms: list[int] = []
+    for raw in _sequence(obligation.get("reaction_center_atoms")):
+        try:
+            atom = int(raw) % count
+        except (TypeError, ValueError):
+            continue
+        if atom not in atoms:
+            atoms.append(atom)
+    if not atoms and count >= 2:
+        atoms = [0, 1]
+    return sorted(atoms)
+
+
+def _clamped_bonds(
+    obligation: Mapping[str, Any], pairs: Sequence[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    count = _atom_count(obligation)
+    bonds: list[tuple[int, int]] = []
+    for pair in pairs:
+        atom_a = int(pair[0]) % count
+        atom_b = int(pair[1]) % count
+        if atom_a == atom_b:
+            continue
+        # Preserve the declared direction: downstream manifest validation
+        # compares the step's forming-bond pairs as ordered tuples.
+        candidate = (atom_a, atom_b)
+        if candidate not in bonds and (candidate[1], candidate[0]) not in bonds:
+            bonds.append(candidate)
+    if not bonds:
+        atoms = _clamped_atoms(obligation)
+        if len(atoms) >= 2:
+            bonds = [(atoms[0], atoms[1])]
+    return bonds
+
+
+def _species_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "species_id": obligation.get("species_id"),
+        "role": obligation.get("role"),
+        "charge": obligation.get("charge", 0),
+        "multiplicity": obligation.get("multiplicity", 1),
+    }
+
+
+def _energy_payload(obligation: Mapping[str, Any], *, status: str) -> dict[str, Any] | None:
+    if status != "done":
+        return None
+    options = _mapping(obligation.get("job_options"))
+    method = _text(obligation.get("method")) or _text(options.get("method")) or "unspecified"
+    basis = obligation.get("basis") or options.get("basis") or None
+    return {
+        "method": method,
+        "basis": str(basis) if basis else None,
+        "hartree": stable_energy(
+            str(obligation["job_key"]),
+            graph_hash=_graph_hash(obligation),
+            role=_text(obligation.get("role")),
+            atom_count=_atom_count(obligation),
+            method=method,
+        ),
+        "reference": _text(obligation.get("reference_phase"), "gas") or "gas",
+    }
+
+
+def _charges(obligation: Mapping[str, Any]) -> list[float]:
+    job_key = str(obligation["job_key"])
+    count = _atom_count(obligation)
+    seed = _digest(job_key, "charges")
+    charges = [round(((seed >> (index % 32)) & 0xFF) / 255.0 - 0.5, 6) for index in range(count)]
+    return charges
+
+
+def _bond_orders(
+    obligation: Mapping[str, Any], bonds: Sequence[tuple[int, int]]
+) -> dict[str, float]:
+    job_key = str(obligation["job_key"])
+    orders: dict[str, float] = {}
+    for index, (atom_a, atom_b) in enumerate(bonds):
+        value = 0.55 + ((_digest(job_key, "bond_order", str(index)) % 90) / 100.0)
+        orders[f"{atom_a}-{atom_b}"] = round(value, 4)
+    return orders
+
+
+def _orbitals(obligation: Mapping[str, Any]) -> dict[str, float]:
+    job_key = str(obligation["job_key"])
+    homo_seed = _digest(job_key, "homo")
+    lumo_seed = _digest(job_key, "lumo")
+    homo = -0.300 - (homo_seed % 200) / 10000.0
+    gap = 0.16 + (lumo_seed % 200) / 10000.0
+    lumo = homo + gap
+    return {
+        "homo_hartree": round(homo, 6),
+        "lumo_hartree": round(lumo, 6),
+        "homo_lumo_gap_hartree": round(gap, 6),
+    }
+
+
+def _irc_endpoints(obligation: Mapping[str, Any]) -> dict[str, Any]:
+    reactants = [str(item) for item in _sequence(obligation.get("reactants"))]
+    products = [str(item) for item in _sequence(obligation.get("products"))]
+    return {
+        "forward": products[0] if products else None,
+        "reverse": reactants[0] if reactants else None,
+    }
+
+
+def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
+    job_type = _text(obligation.get("job_type"))
+    role = _text(obligation.get("role"))
+    job_key = str(obligation["job_key"])
+    options = _mapping(obligation.get("job_options"))
+    atom_count = _atom_count(obligation)
+    pairs = _forming_pairs(obligation)
+    bonds = _clamped_bonds(obligation, pairs)
+    base_evidence: dict[str, Any] = {
+        "natoms": atom_count,
+        "atom_count": atom_count,
+        "charges": _charges(obligation),
+        "charge_model": "mulliken",
+        "bond_orders": _bond_orders(obligation, bonds),
+        "reaction_center_atoms": _clamped_atoms(obligation),
+        "reaction_center_bonds": [list(pair) for pair in bonds],
+    }
+    if role == "ts" and pairs:
+        # Every asset of an edge-bound TS chain records the two IRC endpoints
+        # and the forming bonds, so any of them can anchor the F3 endpoint
+        # evidence and carry a refinement manifest.
+        base_evidence["forming_bonds"] = [list(pair) for pair in pairs]
+        base_evidence["irc_endpoints"] = _irc_endpoints(obligation)
+        base_evidence["endpoint_ok"] = True
+        base_evidence["identity_ok"] = True
+    if job_type == "frequency":
+        frequencies = synthetic_frequencies(job_key, role=role, job_type=job_type)
+        n_imag = sum(1 for value in frequencies if value < 0)
+        evidence = {
+            **base_evidence,
+            "frequencies_cm1": frequencies,
+            "n_imag": n_imag,
+        }
+        if expected_imaginary_count(role, job_type) == 1:
+            evidence["ts_mode_valid"] = True
+            evidence["imaginary_frequencies_cm1"] = [
+                value for value in frequencies if value < 0
+            ]
+        return evidence
+    if job_type == "irc":
+        reactants = [str(item) for item in _sequence(obligation.get("reactants"))]
+        products = [str(item) for item in _sequence(obligation.get("products"))]
+        forward = products[0] if products else None
+        reverse = reactants[0] if reactants else None
+        return {
+            **base_evidence,
+            "irc_endpoints": {"forward": forward, "reverse": reverse},
+            "endpoint_ok": True,
+            "identity_ok": True,
+            "directions": _text(options.get("directions"), "both") or "both",
+            "max_iter": options.get("max_iter"),
+        }
+    if job_type == "conformer_search":
+        seed = _digest(job_key, "conformers")
+        n_conformers = 3 + seed % 6
+        n_retained = max(1, n_conformers - seed % 3)
+        window = float(options.get("energy_window_kcal") or 10.0)
+        relative = [
+            round(window * index / max(1, n_retained), 3) for index in range(n_retained)
+        ]
+        return {
+            **base_evidence,
+            "n_conformers": n_conformers,
+            "n_retained": n_retained,
+            "relative_energies_kcal": relative,
+            "retention_rule": _text(
+                options.get("retention_rule"), "electronic_energy_only"
+            ),
+            "energy_window_kcal": window,
+            "deduplicate": bool(options.get("deduplicate", True)),
+        }
+    if job_type == "single_point":
+        evidence = {
+            **base_evidence,
+            "converged": True,
+            **_orbitals(obligation),
+        }
+        if obligation.get("conformer_scope"):
+            evidence["conformer_scope"] = _text(obligation.get("conformer_scope"))
+            evidence["per_conformer"] = True
+            evidence["ranked"] = True
+        return evidence
+    if job_type == "ts_opt":
+        frequencies = synthetic_frequencies(job_key, role=role, job_type=job_type)
+        return {
+            **base_evidence,
+            "optimization_converged": True,
+            "ts_mode_valid": True,
+            "frequencies_cm1": frequencies,
+            "imaginary_frequencies_cm1": [value for value in frequencies if value < 0],
+            "n_imag": sum(1 for value in frequencies if value < 0),
+            "gradient_norm_hartree_per_bohr": round(
+                1.0e-4 + (_digest(job_key, "gradient") % 1000) / 1.0e6, 6
+            ),
+            "forming_bonds": [list(pair) for pair in pairs],
+            "forming_distances_angstrom": [
+                round(1.70 + ((_digest(job_key, "distance", str(index)) % 500) / 1000.0), 4)
+                for index in range(len(pairs))
+            ],
+            "center_angle_degree": round(100.0 + (_digest(job_key, "angle") % 500) / 10.0, 3),
+        }
+    if job_type == "geometry_opt":
+        return {
+            **base_evidence,
+            "optimization_converged": True,
+            "forming_bonds": [list(pair) for pair in pairs],
+            "gradient_norm_hartree_per_bohr": round(
+                1.0e-4 + (_digest(job_key, "gradient") % 1000) / 1.0e6, 6
+            ),
+        }
+    if job_type in {"peb_scan", "path_scan"}:
+        return {
+            **base_evidence,
+            "scan_kind": job_type,
+            "initial_guess_only": True,
+            "points": options.get("points"),
+            "stretch_end_angstrom": options.get("stretch_end_angstrom"),
+        }
+    return {**base_evidence, "converged": True}
+
+
+def _files_for(obligation: Mapping[str, Any], asset_id: str) -> list[dict[str, Any]]:
+    job_key = str(obligation["job_key"])
+    files: list[dict[str, Any]] = []
+    for artifact in _sequence(obligation.get("expected_artifacts")):
+        kind = _text(_mapping(artifact).get("kind"))
+        if not kind:
+            continue
+        extension = _FILE_EXTENSIONS.get(kind, "dat")
+        name = {
+            "input_xyz": "input.xyz",
+            "opt_xyz": "opt.xyz",
+            "freq_out": "freq.out",
+            "sp_out": "sp.out",
+            "irc_out": "irc.out",
+            "log": "job.log",
+        }.get(kind, f"{kind}.{extension}")
+        relative = f"assets/{asset_id}/{name}"
+        files.append(
+            {
+                "kind": kind,
+                "path": contracts.ensure_relative_path(relative, label=f"{kind} path"),
+                "sha256": stable_sha256(job_key, salt=f"file:{kind}"),
+                "role": _text(_mapping(artifact).get("role")) or None,
+            }
+        )
+    return files
+
+
+# ---------------------------------------------------------------------------
+# Asset construction
+# ---------------------------------------------------------------------------
+
+
+def build_asset(
+    obligation: Mapping[str, Any],
+    *,
+    graph: Mapping[str, Any] | None = None,
+    run_id: str | None = None,
+    attempt: int = 1,
+    status: str = "done",
+    error: str | None = None,
+    created_utc: str | None = None,
+) -> dict[str, Any]:
+    """Build one ``qc_asset.v1`` entry for ``obligation``.
+
+    ``status`` is ``done``/``failed``/``skipped``; failed or skipped entries keep
+    the failure text and never carry an energy (nothing was computed).
+    """
+
+    del graph  # species/step identity is already embedded in the obligation
+    job_key = str(obligation["job_key"])
+    asset_id = asset_id_for(job_key, attempt=attempt)
+    units = dict(_mapping(obligation.get("units")))
+    if not units:
+        units = {
+            "energy": contracts.UNITS["energy_hartree"],
+            "distance": contracts.UNITS["distance_angstrom"],
+        }
+    engine = _text(obligation.get("engine")) or "unknown"
+    evidence = _evidence_payload(obligation) if status == "done" else {}
+    if status == "failed":
+        evidence = {"error": error or "dry-run induced failure"}
+    elif status == "skipped":
+        evidence = {"skipped": True, "reason": error or "executor skeleton did not run"}
+    asset: dict[str, Any] = {
+        "asset_id": asset_id,
+        "job_key": job_key,
+        "obligation_id": obligation.get("obligation_id"),
+        "run_id": run_id,
+        "species_id": obligation.get("species_id"),
+        "step_id": obligation.get("step_id"),
+        "conformer_id": obligation.get("conformer_id"),
+        "profile_id": obligation.get("profile_id"),
+        "level": obligation.get("level"),
+        "job_type": obligation.get("job_type"),
+        "job_spec": obligation.get("job_spec"),
+        "job_spec_options": dict(_mapping(obligation.get("job_options"))),
+        "role": obligation.get("role") or "complex",
+        "status": status,
+        "geometry_sha256": stable_sha256(job_key, salt="geometry"),
+        "engine": engine,
+        "engine_version": obligation.get("engine_version"),
+        "units": units,
+        "files": _files_for(obligation, asset_id) if status == "done" else [],
+        "energy": _energy_payload(obligation, status=status),
+        "evidence": evidence,
+        "error": error,
+        "created_utc": created_utc or contracts.utc_now_iso(),
+        "attempt": int(attempt),
+        "optional": bool(obligation.get("optional", False)),
+        "method_label": obligation.get("label"),
+        "conformer_scope": obligation.get("conformer_scope"),
+        "charge": obligation.get("charge", 0),
+        "multiplicity": obligation.get("multiplicity", 1),
+    }
+    return asset
+
+
+def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Build the minimal ``refinement_manifest_v1`` sidecar for a TS asset.
+
+    The manifest is written next to the asset so downstream feature extraction
+    can validate the geometry hash, theory profile and two-endpoint identity
+    exactly as it would for a real S3/S4 refinement manifest.  It is
+    deterministic (no run id/timestamp) so re-running the dry-run executor
+    produces byte-identical content.
+    """
+
+    if _text(asset.get("status")) != "done":
+        return None
+    if _text(asset.get("role")) != "ts":
+        return None
+    step_id = _text(asset.get("step_id"))
+    if not step_id:
+        return None
+    evidence = _mapping(asset.get("evidence"))
+    endpoints = _mapping(evidence.get("irc_endpoints"))
+    forward = endpoints.get("forward")
+    reverse = endpoints.get("reverse")
+    if not forward or not reverse:
+        return None
+    geometry_sha256 = _text(asset.get("geometry_sha256"))
+    profile_id = _text(asset.get("profile_id"))
+    level = _text(asset.get("level"))
+    frequencies = evidence.get("frequencies_cm1")
+    imaginary = evidence.get("imaginary_frequencies_cm1")
+    structure = {
+        "id": _text(asset.get("species_id")) or f"{step_id}_ts",
+        "role": "ts",
+        "kind": "ts",
+        "profile_id": profile_id,
+        "geometry_hash": geometry_sha256,
+        "canonical_geometry_hash": geometry_sha256,
+        "irc_status": "complete",
+        "irc_endpoints": {
+            "forward": forward,
+            "reverse": reverse,
+            "endpoint_ok": True,
+            "identity_ok": True,
+        },
+        "endpoint_ok": True,
+        "identity_status": "ok",
+        "forming_bonds": [
+            [int(pair[0]), int(pair[1])]
+            for pair in _sequence(evidence.get("reaction_center_bonds"))
+            if isinstance(pair, Sequence) and len(pair) >= 2
+        ],
+        "ts_classification": {
+            "stationary_point_class": "valid_target_ts",
+            "imaginary_mode_count": len(_sequence(imaginary)),
+        },
+        "frequencies_cm1": list(_sequence(frequencies)),
+        "canonical_frequencies_cm1": list(_sequence(frequencies)),
+        "imaginary_frequencies_cm1": list(_sequence(imaginary)),
+        "level": level,
+        "method": _text(_mapping(asset.get("energy")).get("method")),
+    }
+    return {
+        "schema_version": "refinement_manifest_v1",
+        "stage": level,
+        "fidelity": "v5_stage1_dry_run",
+        "profile_id": profile_id,
+        "run_id": None,
+        "structures": [structure],
+    }
+
+
+def attach_refinement_manifest(asset: dict[str, Any], *, out_dir: Path) -> str | None:
+    """Write the asset's minimal refinement manifest and record its relative path."""
+
+    payload = refinement_manifest_payload(asset)
+    if payload is None:
+        return None
+    asset_id = _text(asset.get("asset_id"))
+    relative = f"assets/{asset_id}/refinement_manifest.v1.json"
+    path = Path(out_dir) / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    contracts.write_json(path, payload)
+    evidence = dict(_mapping(asset.get("evidence")))
+    evidence["refinement_manifest"] = relative
+    asset["evidence"] = evidence
+    files = [dict(_mapping(item)) for item in _sequence(asset.get("files"))]
+    files.append(
+        {
+            "kind": "refinement_manifest",
+            "path": contracts.ensure_relative_path(relative, label="refinement manifest path"),
+            "sha256": contracts.sha256_file(path),
+        }
+    )
+    asset["files"] = files
+    return relative
+
+
+def build_asset_file(
+    *,
+    run_id: str,
+    profile_id: str,
+    graph_id: str | None,
+    assets: Sequence[Mapping[str, Any]],
+    level: str | None = None,
+    units: Mapping[str, Any] | None = None,
+    created_utc: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "schema_version": contracts.SCHEMA_QC_ASSET,
+        "run_id": run_id,
+        "profile_id": profile_id,
+        "graph_id": graph_id,
+        "level": level,
+        "units": dict(units or {}),
+        "created_utc": created_utc or contracts.utc_now_iso(),
+        "assets": [dict(asset) for asset in assets],
+    }
+
+
+def read_asset_file(path: Path) -> dict[str, Any]:
+    """Read + structurally validate ``qc_asset.v1.json``."""
+
+    payload = contracts.read_json_mapping(Path(path))
+    contracts.validate_qc_asset(payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Evidence validation
+# ---------------------------------------------------------------------------
+
+
+def _error(errors: list[dict[str, Any]], code: str, asset_id: Any, message: str) -> None:
+    errors.append({"code": code, "asset_id": asset_id, "message": message})
+
+
+def _warning(warnings: list[dict[str, Any]], code: str, asset_id: Any, message: str) -> None:
+    warnings.append({"code": code, "asset_id": asset_id, "message": message})
+
+
+def _graph_index(graph: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(graph, Mapping):
+        return {}
+    return {
+        "species": {
+            _text(_mapping(item).get("species_id"))
+            for item in _sequence(graph.get("species"))
+        },
+        "steps": {
+            _text(_mapping(item).get("step_id")): dict(_mapping(item))
+            for item in _sequence(graph.get("steps"))
+        },
+        "pathways": {
+            _text(_mapping(item).get("pathway_id"))
+            for item in _sequence(graph.get("pathways"))
+        },
+    }
+
+
+def _numbers(values: Any) -> list[float] | None:
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+        return None
+    numbers: list[float] = []
+    for value in values:
+        if isinstance(value, bool):
+            return None
+        try:
+            numbers.append(float(value))
+        except (TypeError, ValueError):
+            return None
+    return numbers
+
+
+def _validate_irc(
+    asset: Mapping[str, Any],
+    *,
+    index: Mapping[str, Any],
+    errors: list[dict[str, Any]],
+) -> None:
+    asset_id = asset.get("asset_id")
+    evidence = _mapping(asset.get("evidence"))
+    endpoints = _mapping(evidence.get("irc_endpoints"))
+    forward = _text(endpoints.get("forward"))
+    reverse = _text(endpoints.get("reverse"))
+    if not forward or not reverse:
+        _error(errors, "irc_endpoints_missing", asset_id, "IRC asset must record forward and reverse endpoints")
+        return
+    if forward == reverse:
+        _error(errors, "irc_endpoints_identical", asset_id, "IRC endpoints must be distinct chemical identities")
+        return
+    if evidence.get("endpoint_ok") is not True:
+        _error(errors, "irc_endpoint_not_ok", asset_id, "IRC evidence.endpoint_ok must be true")
+    if evidence.get("identity_ok") is not True:
+        _error(errors, "irc_identity_not_ok", asset_id, "IRC evidence.identity_ok must be true")
+    steps = index.get("steps") or {}
+    step = steps.get(str(asset.get("step_id")))
+    if not isinstance(step, Mapping):
+        return
+    reactants = {str(item) for item in _sequence(step.get("reactants"))}
+    products = {str(item) for item in _sequence(step.get("products"))}
+    forward_side = "products" if forward in products else ("reactants" if forward in reactants else None)
+    reverse_side = "products" if reverse in products else ("reactants" if reverse in reactants else None)
+    if forward_side is None or reverse_side is None or forward_side == reverse_side:
+        _error(
+            errors,
+            "irc_endpoint_identity_mismatch",
+            asset_id,
+            f"IRC endpoints {forward!r}/{reverse!r} do not connect the step's reactants "
+            f"{sorted(reactants)} and products {sorted(products)}",
+        )
+
+
+def _validate_frequencies(
+    asset: Mapping[str, Any],
+    *,
+    errors: list[dict[str, Any]],
+    warnings: list[dict[str, Any]],
+) -> None:
+    if str(asset.get("status")) != "done":
+        return
+    job_type = str(asset.get("job_type"))
+    if job_type not in _FREQUENCY_JOB_TYPES:
+        return
+    asset_id = asset.get("asset_id")
+    evidence = _mapping(asset.get("evidence"))
+    frequencies = _numbers(evidence.get("frequencies_cm1"))
+    if frequencies is None or not frequencies:
+        _error(errors, "missing_frequencies", asset_id, "frequency/ts_opt asset has no frequencies_cm1")
+        return
+    n_imag = sum(1 for value in frequencies if value < 0.0)
+    expected = expected_imaginary_count(str(asset.get("role")), job_type)
+    if n_imag != expected:
+        _error(
+            errors,
+            "imaginary_mode_mismatch",
+            asset_id,
+            f"expected {expected} imaginary frequency for {asset.get('role')!r}/{job_type}, found {n_imag}",
+        )
+    if expected == 1 and evidence.get("ts_mode_valid") is not True:
+        _error(errors, "ts_mode_invalid", asset_id, "TS asset must record evidence.ts_mode_valid=true")
+    recorded = evidence.get("n_imag")
+    if isinstance(recorded, (int, float)) and not isinstance(recorded, bool) and int(recorded) != n_imag:
+        _warning(
+            warnings,
+            "evidence_n_imag_inconsistent",
+            asset_id,
+            f"evidence.n_imag={recorded} but {n_imag} negative frequencies were listed",
+        )
+
+
+def _validate_energy(
+    asset: Mapping[str, Any],
+    *,
+    errors: list[dict[str, Any]],
+) -> None:
+    asset_id = asset.get("asset_id")
+    units = _mapping(asset.get("units"))
+    if _text(units.get("energy")) != contracts.UNITS["energy_hartree"]:
+        _error(
+            errors,
+            "units_not_hartree",
+            asset_id,
+            f"asset units.energy must be {contracts.UNITS['energy_hartree']!r}, got {units.get('energy')!r}",
+        )
+    if _text(units.get("distance")) and _text(units.get("distance")) != contracts.UNITS["distance_angstrom"]:
+        _error(
+            errors,
+            "units_not_angstrom",
+            asset_id,
+            f"asset units.distance must be {contracts.UNITS['distance_angstrom']!r}, got {units.get('distance')!r}",
+        )
+    energy = asset.get("energy")
+    if energy is None:
+        return
+    if not isinstance(energy, Mapping):
+        _error(errors, "energy_invalid", asset_id, "asset energy must be an object or null")
+        return
+    if not _text(energy.get("method")):
+        _error(errors, "energy_method_missing", asset_id, "asset energy.method must be a non-empty string")
+    hartree = energy.get("hartree")
+    if hartree is None and str(asset.get("status")) == "done":
+        _error(errors, "energy_value_missing", asset_id, "done asset must record energy.hartree")
+    elif hartree is not None:
+        if isinstance(hartree, bool) or not isinstance(hartree, (int, float)):
+            _error(errors, "energy_value_invalid", asset_id, "energy.hartree must be a number")
+        elif not math.isfinite(float(hartree)):
+            _error(errors, "energy_value_invalid", asset_id, "energy.hartree must be finite")
+    reference = _text(energy.get("reference"))
+    if not reference:
+        _error(errors, "energy_reference_missing", asset_id, "asset energy.reference must be a non-empty string")
+
+
+def validate_asset_file(
+    asset_file: Mapping[str, Any],
+    graph: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate a parsed ``qc_asset.v1`` payload and return a detailed report."""
+
+    errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    if not isinstance(asset_file, Mapping):
+        return {
+            "schema_version": ASSET_VALIDATION_SCHEMA,
+            "ok": False,
+            "checked": 0,
+            "errors": [{"code": "not_a_mapping", "asset_id": None, "message": "asset file must be an object"}],
+            "warnings": [],
+            "summary": {},
+        }
+    try:
+        contracts.validate_qc_asset(asset_file)
+    except contracts.ContractError as exc:
+        _error(errors, "contract", None, str(exc))
+    assets = _sequence(asset_file.get("assets"))
+    index = _graph_index(graph)
+    assets_by_id: dict[str, Mapping[str, Any]] = {}
+    for asset in assets:
+        if not isinstance(asset, Mapping):
+            continue
+        asset_id = _text(asset.get("asset_id"))
+        if asset_id:
+            assets_by_id[asset_id] = asset
+    seen_targets: set[tuple[str, ...]] = set()
+    summary: dict[str, int] = {"total": len(assets), "done": 0, "failed": 0, "missing": 0, "superseded": 0, "skipped": 0}
+    for asset in assets:
+        if not isinstance(asset, Mapping):
+            _error(errors, "asset_not_mapping", None, "asset entry must be an object")
+            continue
+        status = _text(asset.get("status"))
+        if status in summary:
+            summary[status] += 1
+        asset_id = asset.get("asset_id")
+        job_type = _text(asset.get("job_type"))
+        evidence = _mapping(asset.get("evidence"))
+
+        # Units / energy.
+        _validate_energy(asset, errors=errors)
+
+        # Relative file references.
+        for entry in _sequence(asset.get("files")):
+            if not isinstance(entry, Mapping):
+                _error(errors, "file_entry_invalid", asset_id, "files entries must be objects")
+                continue
+            try:
+                contracts.ensure_relative_path(
+                    _mapping(entry).get("path"),
+                    label=f"asset[{asset_id}].files.path",
+                )
+            except contracts.ContractError as exc:
+                _error(errors, "file_path_invalid", asset_id, str(exc))
+
+        # Frequency / TS evidence.
+        _validate_frequencies(asset, errors=errors, warnings=warnings)
+
+        # IRC endpoints.
+        if job_type == "irc" and status == "done":
+            _validate_irc(asset, index=index, errors=errors)
+
+        # Species/step/pathway references against the graph.
+        if index:
+            species_id = _text(asset.get("species_id"))
+            step_id = _text(asset.get("step_id"))
+            if species_id:
+                if species_id not in index.get("species", set()):
+                    _error(errors, "unknown_species", asset_id, f"species_id {species_id!r} is not in the graph")
+            elif job_type in _SPECIES_BOUND_JOB_TYPES and not step_id:
+                # Step-bound TS jobs legitimately have no graph species; only an
+                # unbound job must name its species.
+                _error(errors, "missing_species_id", asset_id, f"{job_type} asset must record species_id")
+            if step_id and step_id not in index.get("steps", {}):
+                _error(errors, "unknown_step", asset_id, f"step_id {step_id!r} is not in the graph")
+            pathway_id = _text(asset.get("pathway_id"))
+            if pathway_id and pathway_id not in index.get("pathways", set()):
+                _error(errors, "unknown_pathway", asset_id, f"pathway_id {pathway_id!r} is not in the graph")
+
+        # Superseded bookkeeping: a superseded asset must name a usable done asset.
+        if status == "superseded":
+            target = _text(evidence.get("superseded_by") or asset.get("superseded_by"))
+            target_asset = assets_by_id.get(target)
+            if target_asset is None:
+                _error(
+                    errors,
+                    "superseded_target_missing",
+                    asset_id,
+                    "superseded asset must reference an existing done asset via evidence.superseded_by",
+                )
+            elif _text(target_asset.get("status")) != "done":
+                _error(
+                    errors,
+                    "superseded_target_not_usable",
+                    asset_id,
+                    f"superseded_by target {target!r} is {target_asset.get('status')!r}, expected 'done'",
+                )
+
+        # A failed higher-level attempt must not claim to replace usable output.
+        if status == "failed":
+            for reference_key in ("supersedes", "replaces_asset_id", "superseded_by"):
+                target = _text(evidence.get(reference_key) or asset.get(reference_key))
+                if not target:
+                    continue
+                target_asset = assets_by_id.get(target)
+                if target_asset is not None and _text(target_asset.get("status")) == "done":
+                    _error(
+                        errors,
+                        "failed_asset_would_override_usable",
+                        asset_id,
+                        f"failed asset may not replace usable done asset {target!r}",
+                    )
+
+        # One usable result per (level, species, step, job type, job spec).
+        if status == "done":
+            target_key = (
+                _text(asset.get("level")),
+                _text(asset.get("species_id")),
+                _text(asset.get("step_id")),
+                job_type,
+                _text(asset.get("job_spec")),
+            )
+            if target_key in seen_targets:
+                _error(
+                    errors,
+                    "duplicate_done_asset",
+                    asset_id,
+                    f"duplicate done asset for level/species/step/job_type/job_spec {target_key!r}",
+                )
+            seen_targets.add(target_key)
+
+    return {
+        "schema_version": ASSET_VALIDATION_SCHEMA,
+        "ok": not errors,
+        "checked": len(assets),
+        "errors": errors,
+        "warnings": warnings,
+        "summary": summary,
+    }
+
+
+__all__ = [
+    "ASSET_VALIDATION_SCHEMA",
+    "ROLE_ENERGY_OFFSET",
+    "asset_id_for",
+    "attach_refinement_manifest",
+    "build_asset",
+    "build_asset_file",
+    "expected_imaginary_count",
+    "read_asset_file",
+    "refinement_manifest_payload",
+    "stable_energy",
+    "stable_hartree",
+    "stable_sha256",
+    "synthetic_frequencies",
+    "validate_asset_file",
+]

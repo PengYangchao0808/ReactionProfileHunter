@@ -85,6 +85,19 @@ def test_record_driven_s0_is_written_before_s1_and_preserved_at_s1_stop(monkeypa
     monkeypatch.setattr(v4_orchestrator, "CensoLiteEngine", FakeCensoLiteEngine)
     orchestrator = object.__new__(v4_orchestrator.V4Orchestrator)
     orchestrator.config = {"step1": {"protocol": "censo_lite"}}
+    # Mirror the attributes V4Orchestrator.__init__ normally sets; this test
+    # builds a bare instance with object.__new__ to avoid loading the full
+    # defaults.yaml and constructing the UI/reporting stack.
+    orchestrator.color = False
+    orchestrator.ui_mode = None
+    orchestrator.resume_policy = "strict"
+    orchestrator.start_from = None
+    orchestrator.recompute_from = None
+    orchestrator.refresh_stages = set()
+    orchestrator.rerun_failed_s3 = False
+    orchestrator.rescue_only = False
+    orchestrator.s3_structure_ids = ()
+    orchestrator.run_id = None
 
     result = orchestrator.run(
         record,

@@ -48,6 +48,7 @@ def _orchestrator() -> v4_orchestrator.V4Orchestrator:
     orchestrator.recompute_from = None
     orchestrator.refresh_stages = set()
     orchestrator.rerun_failed_s3 = False
+    orchestrator.rescue_only = False
     orchestrator.s3_structure_ids = ()
     orchestrator.run_id = None
     return orchestrator
@@ -180,6 +181,10 @@ def _install_variant_fakes(
             _ = ts_seed.write_text(contents, encoding="utf-8")
             _ = intermediate_seed.write_text(contents, encoding="utf-8")
             shared_ts_seed = self.molecule_name == shared_ts_seed_variant
+            # The production PEB engine emits an explicit S3 dispatch contract
+            # in its scan profile; the S2 manifest and the S2→S3 handoff read
+            # submit_ts/submit_intermediate from it.  A test double that omits
+            # it would silently suppress every S3 minimum/TS submission.
             _ = profile.write_text(
                 json.dumps(
                     {
@@ -193,15 +198,23 @@ def _install_variant_fakes(
                                 ),
                                 "rule": "no_resolved_pre_ts_basin_shared_ts_seed",
                             }
-                        }
+                        },
+                        "s3_dispatch": {
+                            "resolution": "resolved",
+                            "submit_ts": True,
+                            "submit_intermediate": True,
+                        },
                     }
                 ),
                 encoding="utf-8",
             )
+            # A shared TS seed has no independent intermediate basin: the
+            # promoted S3 minimum starts from the TS geometry itself.
+            promoted_intermediate = ts_seed if shared_ts_seed else intermediate_seed
             return (
                 ts_seed,
                 intermediate_seed,
-                None if shared_ts_seed else intermediate_seed,
+                promoted_intermediate,
                 tuple((int(pair[0]), int(pair[1])) for pair in forming_bonds),
                 profile,
                 "COMPLETE",
@@ -388,7 +401,20 @@ def test_shared_ts_seed_is_promoted_to_s3_intermediate(monkeypatch: MonkeyPatch,
     assert shared_int["role"] == "intermediate"
     assert shared_int["kind"] == "minimum"
     assert shared_int["input_xyz"] == ts["input_xyz"]
-    assert shared_int["seed_state"] == "shared_ts_seed_for_intermediate"
+    # The current orchestrator seeds a promoted shared TS geometry as a stable
+    # minimum (seed_state="stable_minimum_seed"); the shared-with-TS fact is
+    # recorded on the S2 manifest, which is what downstream provenance reads.
+    assert shared_int["seed_state"] == "stable_minimum_seed"
+    s2_manifest = json.loads(
+        (tmp_path / "run" / "S2_PEB" / "product_major" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    intermediate_node = next(
+        node for node in s2_manifest["nodes"] if node["role"] == "intermediate"
+    )
+    assert intermediate_node["shared_with_ts"] is True
+    assert s2_manifest["intermediate_selection_status"] == "shared_with_ts"
 
 
 def test_variant_failure_does_not_abort_other_variants(monkeypatch: MonkeyPatch, tmp_path: Path):

@@ -1,4 +1,4 @@
-# ReactionProfileHunter V4.0.0 — Python dependencies
+# ReactionProfileHunter Python dependencies
 # Install: pip install -r requirements.txt
 
 numpy>=1.20
@@ -8,3 +8,10 @@ pyyaml>=6.0
 matplotlib>=3.5
 pytest>=7.0
 rich>=13.0
+pydantic>=2.0
+
+# --- V5 stage 1 (nitrone [3+2] full-table mechanism and training) ---
+pandas>=2.0
+pyarrow>=12.0
+scikit-learn>=1.3
+openpyxl>=3.1

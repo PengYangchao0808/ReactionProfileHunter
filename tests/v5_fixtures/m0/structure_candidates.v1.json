@@ -1,0 +1,41 @@
+{
+  "schema_version": "structure_candidates.v1",
+  "note": "Synthetic M0 integration fixture. Structures are small model systems, not research data.",
+  "rows": [
+    {
+      "source_row_id": "row_001",
+      "experiment_id": "exp_001",
+      "substrate_smiles": "C=[N+]([O-])C.C=C",
+      "product_smiles": "CN1OCCC1",
+      "doi": "10.0000/v5.m0.001"
+    },
+    {
+      "source_row_id": "row_002",
+      "experiment_id": "exp_002",
+      "substrate_smiles": "C=[N+]([O-])C.CC=C",
+      "product_smiles": "CN1CCC(C)O1",
+      "doi": "10.0000/v5.m0.002"
+    },
+    {
+      "source_row_id": "row_003",
+      "experiment_id": "exp_002",
+      "substrate_smiles": "C=[N+]([O-])C.CC=C",
+      "product_smiles": "CN1CC(C)CO1",
+      "doi": "10.0000/v5.m0.002"
+    },
+    {
+      "source_row_id": "row_004",
+      "experiment_id": "exp_003",
+      "substrate_smiles": "C[CH]=[N+]([O-])CC[Si](C)(C)C",
+      "product_smiles": "CN1C(C)CCO1",
+      "doi": "10.0000/v5.m0.003"
+    },
+    {
+      "source_row_id": "row_005",
+      "experiment_id": "exp_004",
+      "substrate_smiles": "CC(=O)CC",
+      "product_smiles": "CC1CC1O",
+      "doi": "10.0000/v5.m0.004"
+    }
+  ]
+}

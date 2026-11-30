@@ -1,0 +1,221 @@
+"""``rph-c`` CLI: plan / run / resume for the V5 planning workstream.
+
+Thin argparse wrapper over :mod:`rph_core.v5.planning.api`.  Exit codes follow
+the V5 contract: ``0`` success, ``2`` contract/input error, ``3`` partial
+failure (at least one obligation failed or could not be admitted).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from rph_core.utils.config_loader import load_config
+from rph_core.v5 import contracts
+from rph_core.v5.planning import api
+from rph_core.v5.planning.obligations import OBLIGATIONS_SCHEMA, job_type_counts
+
+EXIT_OK = 0
+EXIT_INPUT_ERROR = 2
+EXIT_PARTIAL_FAILURE = 3
+
+
+def _read_graph(path: str) -> dict[str, Any]:
+    graph = contracts.read_json_mapping(Path(path))
+    contracts.validate_reaction_graph(graph)
+    return graph
+
+
+def _read_obligations(path: str) -> list[dict[str, Any]]:
+    payload = contracts.read_json(Path(path))
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, Mapping):
+        items = payload.get("obligations")
+    else:
+        raise contracts.ContractError(
+            "obligations file must contain a JSON array or an object with 'obligations'"
+        )
+    if not isinstance(items, list):
+        raise contracts.ContractError("obligations file has no 'obligations' array")
+    return [dict(item) for item in items if isinstance(item, Mapping)]
+
+
+def _read_resources(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {}
+    candidate = Path(value)
+    if candidate.exists():
+        payload = contracts.read_json(candidate)
+    else:
+        try:
+            payload = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise contracts.ContractError(f"--resources is neither a file nor JSON: {exc}") from exc
+    if not isinstance(payload, Mapping):
+        raise contracts.ContractError("--resources must resolve to a JSON object")
+    return dict(payload)
+
+
+def _load_profile_config(config_path: str | None) -> Mapping[str, Any]:
+    return load_config(Path(config_path) if config_path else None)
+
+
+def _emit(summary: Mapping[str, Any], *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+        return
+    command = summary.get("command")
+    if command == "plan":
+        print(
+            f"plan: {summary['obligations']} obligations "
+            f"({summary['level']}, {summary['profile_id']}) -> {summary['out']}"
+        )
+        for job_type, count in summary.get("job_type_counts", {}).items():
+            print(f"  {job_type:<18} {count}")
+        return
+    counts = summary.get("counts", {})
+    print(
+        f"{command}: {summary.get('status')} | "
+        f"done={counts.get('done', 0)} failed={counts.get('failed', 0)} "
+        f"skipped={counts.get('skipped', 0)} reused={counts.get('reused', 0)} "
+        f"| out={summary.get('out_dir')}"
+    )
+    for failure in summary.get("failures", []):
+        print(f"  failed: {failure.get('job_type')} {failure.get('job_key')}: {failure.get('error')}")
+
+
+def _cmd_plan(args: argparse.Namespace) -> int:
+    graph = _read_graph(args.graph)
+    config = _load_profile_config(args.config)
+    profile = api.load_profile(args.level, config=config)
+    obligations = api.plan_jobs(graph, profile)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": OBLIGATIONS_SCHEMA,
+        "graph_id": graph.get("graph_id"),
+        "graph_content_hash": graph.get("content_hash")
+        or f"sha256:{contracts.content_hash(graph)}",
+        "level": profile["level"],
+        "profile_id": profile["profile_id"],
+        "obligations": obligations,
+    }
+    contracts.write_json(out_dir / "obligations.json", payload)
+    summary = {
+        "command": "plan",
+        "out": str(out_dir),
+        "obligations_file": str(out_dir / "obligations.json"),
+        "graph_id": graph.get("graph_id"),
+        "level": profile["level"],
+        "profile_id": profile["profile_id"],
+        "obligations": len(obligations),
+        "job_type_counts": job_type_counts(obligations),
+    }
+    _emit(summary, as_json=bool(args.json))
+    return EXIT_OK
+
+
+def _run_common(args: argparse.Namespace, *, resume: bool) -> int:
+    graph = _read_graph(args.graph)
+    obligations = _read_obligations(args.obligations)
+    resources = _read_resources(args.resources)
+    executor: dict[str, Any] = {"kind": "dry_run"} if args.dry_run else {"kind": "real"}
+    result = api.run_pending(
+        obligations,
+        resources,
+        out_dir=Path(args.out),
+        graph=graph,
+        executor=executor,
+        resume=resume,
+    )
+    summary = dict(result)
+    summary["command"] = "resume" if resume else "run"
+    _emit(summary, as_json=bool(args.json))
+    if result.get("status") == "complete":
+        return EXIT_OK
+    return EXIT_PARTIAL_FAILURE
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    return _run_common(args, resume=bool(getattr(args, "resume", False)))
+
+
+def _cmd_resume(args: argparse.Namespace) -> int:
+    return _run_common(args, resume=True)
+
+
+def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--graph", required=True, help="reaction_graph.v1.json")
+    parser.add_argument("--obligations", required=True, help="obligations.json from 'plan'")
+    parser.add_argument("--out", required=True, help="output run directory")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="dry-run executor (default; no QC process is ever launched)",
+    )
+    parser.add_argument(
+        "--resources",
+        default=None,
+        help="resources JSON file or inline JSON object",
+    )
+    parser.add_argument("--json", action="store_true", help="print machine-readable summary")
+    parser.add_argument("--config", default=None, help="alternate defaults.yaml path")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rph-c",
+        description="ReactionProfileHunter V5 planning/execution (Agent C)",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    plan_parser = subparsers.add_parser("plan", help="expand a reaction graph into obligations")
+    plan_parser.add_argument("--graph", required=True, help="reaction_graph.v1.json")
+    plan_parser.add_argument(
+        "--level",
+        required=True,
+        choices=list(contracts.LEVELS),
+        help="V5 theory level",
+    )
+    plan_parser.add_argument("--out", required=True, help="output directory")
+    plan_parser.add_argument("--json", action="store_true", help="print machine-readable summary")
+    plan_parser.add_argument("--config", default=None, help="alternate defaults.yaml path")
+    plan_parser.set_defaults(handler=_cmd_plan)
+
+    run_parser = subparsers.add_parser("run", help="execute pending obligations (dry-run default)")
+    _add_run_arguments(run_parser)
+    run_parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="reuse completed jobs and retry only pending/failed ones",
+    )
+    run_parser.set_defaults(handler=_cmd_run)
+
+    resume_parser = subparsers.add_parser(
+        "resume", help="resume a previous run directory (implies --resume)"
+    )
+    _add_run_arguments(resume_parser)
+    resume_parser.set_defaults(handler=_cmd_resume)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    try:
+        return int(args.handler(args))
+    except contracts.ContractError as exc:
+        print(f"rph-c: contract error: {exc}", file=sys.stderr)
+        return EXIT_INPUT_ERROR
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print(f"rph-c: error: {exc}", file=sys.stderr)
+        return EXIT_INPUT_ERROR
+
+
+if __name__ == "__main__":  # pragma: no cover - CLI entry point
+    raise SystemExit(main())

@@ -775,3 +775,276 @@ orca_failure_classification:
   scan_tail_chars: 50000
   # Lines of context to retain around each evidence match.
   evidence_context_lines: 1
+
+# ===========================================================================
+# V5 stage-1 (Agent C: planning/execution) — additive section.
+#
+# The block above is the authoritative V4 configuration and is not modified by
+# V5.  Everything the V5 planning/execution workstream needs lives here so the
+# V4 `theory.*` keys stay untouched: V5 owns its own profile ids, levels and
+# per-level job specs.  `rph_core/v5/planning` never hardcodes a method name or
+# a basis set; it reads them from this section.
+#
+# Level semantics (plan section 5):
+#   L4  CREST/GFN2-xTB conformer search + r2SCAN-3c SP (B97-3c kept as an
+#       explicitly labelled optional choice)
+#   L3  ORCA XTB2 OptTS + NumFreq, r2SCAN-3c EnGrad/SP references
+#   L2  r2SCAN-3c Opt/OptTS/Freq + double-ended IRC; same-geometry r2SCAN-3c
+#       and wB97X-3c energies (bridge)
+#   L1  wB97X-D4/def2-SVP refinement + RI-revDSD-PBEP86-D4/2021/def2-TZVPP SP
+#       (def2-TZVP kept as an explicitly labelled optional choice for
+#       preregistered small molecules)
+# ===========================================================================
+v5:
+  schema_version: rph_v5_config_v1
+
+  units:
+    energy: hartree
+    distance: angstrom
+
+  # Engine-version labels recorded on every qc_asset entry for provenance.
+  # They are labels only: no QC process is launched during stage 1.
+  engine_versions:
+    orca: "6.1.1"
+    crest: "3.0.1"
+    xtb: "6.6.1"
+
+  # Planning/execution resource envelope.  `run_pending` plans its batch width
+  # from total cores/memory and per-worker demand (it never oversubscribes).
+  resources:
+    total_cores: 16
+    total_memory_gb: 32
+    cores_per_worker: 16
+    memory_gb_per_worker: 32
+    max_workers: 1
+    timeout_seconds: 864000
+    max_attempts: 2
+    lease_seconds: 900
+
+  planning:
+    reference_phase: gas
+    # Charged/radical species are declared by the graph; the planner does not
+    # guess them.  Solvent blocks are recorded from config for later input
+    # rendering.
+    default_solvent: acetone
+    default_solvent_model: CPCM
+    irc:
+      directions: both
+      max_iter: 50
+    conformer:
+      # L4 retention rule: relative electronic energy only.  Temperature
+      # populations and Gibbs corrections are intentionally not used.
+      retention_rule: electronic_energy_only
+      energy_window_kcal: 10.0
+      deduplicate: true
+
+  levels:
+    L4:
+      profile_id: v5_L4_crest_gfn2_r2scan3c_v1
+      description: >-
+        precursor/active-species conformers (CREST/GFN2-xTB search, r2SCAN-3c
+        single-point ranking)
+      jobs:
+        conformer_search:
+          engine: crest
+          task: conformer_search
+          method: GFN2-xTB
+          basis: ""
+          solvent: acetone
+          solvent_model: ALPB
+          energy_window_kcal: 10.0
+          retention_rule: electronic_energy_only
+          deduplicate: true
+        single_point:
+          engine: orca
+          task: sp
+          method: r2SCAN-3c
+          basis: ""
+          aux_basis: ""
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+      optional_jobs:
+        single_point_b97_3c:
+          label: b97_3c_optional
+          engine: orca
+          task: sp
+          method: B97-3c
+          basis: ""
+          aux_basis: ""
+          solvent: acetone
+          solvent_model: CPCM
+
+    L3:
+      profile_id: v5_L3_xtb2_optts_r2scan3c_v1
+      description: >-
+        fast path search (ORCA XTB2 OptTS + NumFreq, r2SCAN-3c EnGrad/SP
+        references at the same protocol)
+      jobs:
+        ts_opt:
+          engine: orca
+          task: opt_ts
+          route: OptTS
+          method: XTB2
+          basis: ""
+          max_cycles: 100
+          solvent: acetone
+          solvent_model: CPCM
+        frequency:
+          engine: orca
+          task: NumFreq
+          method: XTB2
+          basis: ""
+          solvent: acetone
+          solvent_model: CPCM
+        single_point:
+          engine: orca
+          task: sp
+          method: r2SCAN-3c
+          basis: ""
+          aux_basis: ""
+          route_extras: EnGrad
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        peb_scan:
+          engine: orca
+          task: scan
+          method: GFN2-xTB
+          basis: ""
+          solvent: acetone
+          solvent_model: ALPB
+          stretch_end_angstrom: 3.40
+          points: 17
+
+    L2:
+      profile_id: v5_L2_r2scan3c_irc_v1
+      description: >-
+        standard mechanism (r2SCAN-3c Opt/OptTS/Freq, double-ended IRC endpoint
+        validation, same-geometry r2SCAN-3c + wB97X-3c bridge energies)
+      jobs:
+        geometry_opt:
+          engine: orca
+          task: opt
+          route: Opt
+          method: r2SCAN-3c
+          basis: ""
+          max_cycles: 100
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        ts_opt:
+          engine: orca
+          task: opt_ts
+          route: OptTS
+          method: r2SCAN-3c
+          basis: ""
+          max_cycles: 100
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        frequency:
+          engine: orca
+          task: freq
+          method: r2SCAN-3c
+          basis: ""
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        single_point:
+          engine: orca
+          task: sp
+          method: r2SCAN-3c
+          basis: ""
+          aux_basis: ""
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        single_point_bridge:
+          label: bridge_wb97x_3c
+          engine: orca
+          task: sp
+          method: wB97X-3c
+          basis: ""
+          aux_basis: ""
+          grid: DefGrid3
+          solvent: acetone
+          solvent_model: CPCM
+        irc:
+          engine: orca
+          task: irc
+          method: r2SCAN-3c
+          basis: ""
+          directions: both
+          max_iter: 50
+          solvent: acetone
+          solvent_model: CPCM
+        peb_scan:
+          engine: orca
+          task: scan
+          method: GFN2-xTB
+          basis: ""
+          solvent: acetone
+          solvent_model: ALPB
+          stretch_end_angstrom: 3.40
+          points: 17
+
+    L1:
+      profile_id: v5_L1_wb97xd4_revdspbe_v1
+      description: >-
+        anchor refinement (wB97X-D4/def2-SVP Opt/OptTS/Freq,
+        RI-revDSD-PBEP86-D4/2021/def2-TZVPP single point)
+      jobs:
+        geometry_opt:
+          engine: orca
+          task: opt
+          route: Opt
+          method: wB97X-D4
+          basis: def2-SVP
+          max_cycles: 200
+          grid: DefGrid3
+          scf: TightSCF
+          solvent: acetone
+          solvent_model: CPCM
+        ts_opt:
+          engine: orca
+          task: opt_ts
+          route: OptTS
+          method: wB97X-D4
+          basis: def2-SVP
+          max_cycles: 200
+          grid: DefGrid3
+          scf: TightSCF
+          solvent: acetone
+          solvent_model: CPCM
+        frequency:
+          engine: orca
+          task: freq
+          method: wB97X-D4
+          basis: def2-SVP
+          grid: DefGrid3
+          scf: TightSCF
+          solvent: acetone
+          solvent_model: CPCM
+        single_point:
+          engine: orca
+          task: sp
+          method: RI-revDSD-PBEP86-D4/2021
+          basis: def2-TZVPP
+          aux_basis: def2/J
+          grid: DefGrid3
+          scf: TightSCF
+          solvent: acetone
+          solvent_model: CPCM
+      optional_jobs:
+        single_point_def2_tzvp:
+          label: def2_tzvp_optional_small_molecule
+          engine: orca
+          task: sp
+          method: RI-revDSD-PBEP86-D4/2021
+          basis: def2-TZVP
+          aux_basis: def2/J
+          grid: DefGrid3
+          scf: TightSCF
+          solvent: acetone
+          solvent_model: CPCM

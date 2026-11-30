@@ -1,0 +1,242 @@
+{
+  "schema_version": "reaction_graph.v1",
+  "graph_id": "rg_v5_planning_fixture",
+  "revision": 1,
+  "reaction_type": "[3+2]",
+  "template": {
+    "name": "nitrone_3_2_two_sigma_bonds",
+    "steps": 2,
+    "bond_edits_per_step": 2
+  },
+  "source": {
+    "rows": ["row_syn_001"]
+  },
+  "species": [
+    {
+      "species_id": "sp_precursor",
+      "role": "precursor",
+      "smiles": "CC=NO",
+      "mapped_smiles": "[CH3:1][CH:2]=[N:3][O:4]",
+      "canonical_smiles": "CC=NO",
+      "formula": "C2H5NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "identity_hash": "sha256:precursor"
+    },
+    {
+      "species_id": "sp_active",
+      "role": "active_species",
+      "smiles": "C[N+]([O-])=C",
+      "mapped_smiles": "[CH3:5][N+:6]([O-:7])=[CH2:8]",
+      "canonical_smiles": "C[N+]([O-])=C",
+      "formula": "C2H5NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:active"
+    },
+    {
+      "species_id": "sp_dipole",
+      "role": "dipolarophile",
+      "smiles": "C=CC",
+      "mapped_smiles": "[CH2:9]=[CH:10][CH3:11]",
+      "canonical_smiles": "C=CC",
+      "formula": "C3H6",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "identity_hash": "sha256:dipole"
+    },
+    {
+      "species_id": "sp_int",
+      "role": "intermediate",
+      "smiles": "CC1CC(C)ON1",
+      "mapped_smiles": "[CH3:1][CH:2]1[CH2:9][CH:10]([CH3:11])[O:4][N:3]1",
+      "canonical_smiles": "CC1CC(C)ON1",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:intermediate"
+    },
+    {
+      "species_id": "sp_product",
+      "role": "product",
+      "smiles": "CC1CC(C)ON1",
+      "mapped_smiles": "[CH3:1][CH:2]1[CH2:9][CH:10]([CH3:11])[O:4][N:3]1",
+      "canonical_smiles": "CC1CC(C)ON1",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:product"
+    },
+    {
+      "species_id": "sp_byproduct",
+      "role": "byproduct",
+      "smiles": "CC1C(C)CON1",
+      "mapped_smiles": "[CH3:1][CH:2]1[CH:12]([CH3:13])[CH2:14][O:4][N:3]1",
+      "canonical_smiles": "CC1C(C)CON1",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:byproduct"
+    },
+    {
+      "species_id": "sp_ts_a",
+      "role": "ts",
+      "smiles": "C[N+]([O-])(C1CC1)C",
+      "mapped_smiles": "[CH3:5][N+:6]([O-:7])([CH:10]1[CH2:9]1)[CH2:8]",
+      "canonical_smiles": "C[N+]([O-])(C1CC1)C",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:ts_a"
+    },
+    {
+      "species_id": "sp_ts_b",
+      "role": "ts",
+      "smiles": "C[N+]([O-])(C1CC1)C",
+      "mapped_smiles": "[CH3:1][CH:2]1[CH2:9][CH:10]([CH3:11])[O:4][N:3]1",
+      "canonical_smiles": "C[N+]([O-])(C1CC1)C",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:ts_b"
+    },
+    {
+      "species_id": "sp_ts_comp",
+      "role": "ts",
+      "smiles": "C[N+]([O-])(C1CC1)C",
+      "mapped_smiles": "[CH3:5][N+:6]([O-:7])([CH:12]1[CH2:14]1)[CH2:8]",
+      "canonical_smiles": "C[N+]([O-])(C1CC1)C",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:ts_comp"
+    },
+    {
+      "species_id": "sp_ts_pending",
+      "role": "ts",
+      "smiles": "C[N+]([O-])(C1CC1)C",
+      "mapped_smiles": "[CH3:5][N+:6]([O-:7])([CH:15]1[CH2:16]1)[CH2:8]",
+      "canonical_smiles": "C[N+]([O-])(C1CC1)C",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": true,
+      "identity_hash": "sha256:ts_pending"
+    },
+    {
+      "species_id": "sp_alt_product",
+      "role": "product",
+      "smiles": "CC1CCN1O",
+      "mapped_smiles": "[CH3:1][CH:2]1[CH2:9][CH2:10][N:3]1[O:4]",
+      "canonical_smiles": "CC1CCN1O",
+      "formula": "C5H11NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "identity_hash": "sha256:alt_product"
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "st_cycle_a",
+      "pathway_id": "pw_main",
+      "reactants": ["sp_active", "sp_dipole"],
+      "products": ["sp_int"],
+      "bond_edits": [
+        {"op": "form", "a": 6, "b": 10, "order": 1.0},
+        {"op": "form", "a": 8, "b": 9, "order": 1.0}
+      ],
+      "atom_map_pairs": [[6, 10], [8, 9]],
+      "transition_state_id": "sp_ts_a",
+      "template_rule": "nitrone_3_2_two_sigma_bonds",
+      "review_status": "approved"
+    },
+    {
+      "step_id": "st_cycle_b",
+      "pathway_id": "pw_main",
+      "reactants": ["sp_int"],
+      "products": ["sp_product"],
+      "bond_edits": [
+        {"op": "form", "a": 7, "b": 2, "order": 1.0},
+        {"op": "break", "a": 3, "b": 4, "order": 1.0}
+      ],
+      "atom_map_pairs": [[7, 2]],
+      "transition_state_id": "sp_ts_b",
+      "template_rule": "nitrone_3_2_two_sigma_bonds",
+      "review_status": "approved"
+    },
+    {
+      "step_id": "st_comp",
+      "pathway_id": "pw_competitive",
+      "reactants": ["sp_active", "sp_dipole"],
+      "products": ["sp_byproduct"],
+      "bond_edits": [
+        {"op": "form", "a": 6, "b": 12, "order": 1.0},
+        {"op": "form", "a": 8, "b": 14, "order": 1.0}
+      ],
+      "atom_map_pairs": [[6, 12], [8, 14]],
+      "transition_state_id": "sp_ts_comp",
+      "template_rule": "nitrone_3_2_two_sigma_bonds",
+      "review_status": "approved"
+    },
+    {
+      "step_id": "st_pending",
+      "pathway_id": "pw_pending",
+      "reactants": ["sp_active"],
+      "products": ["sp_alt_product"],
+      "bond_edits": [
+        {"op": "form", "a": 6, "b": 15, "order": 1.0}
+      ],
+      "atom_map_pairs": [[6, 15]],
+      "transition_state_id": "sp_ts_pending",
+      "template_rule": "nitrone_3_2_two_sigma_bonds",
+      "review_status": "pending"
+    }
+  ],
+  "pathways": [
+    {
+      "pathway_id": "pw_main",
+      "kind": "main",
+      "product_species_id": "sp_product",
+      "step_ids": ["st_cycle_a", "st_cycle_b"],
+      "source_rows": ["row_syn_001"],
+      "endpoint_basis": "explicit_product",
+      "review_status": "approved",
+      "notes": "synthetic two-step intramolecular test pathway"
+    },
+    {
+      "pathway_id": "pw_competitive",
+      "kind": "competitive",
+      "product_species_id": "sp_byproduct",
+      "step_ids": ["st_comp"],
+      "source_rows": ["row_syn_001"],
+      "endpoint_basis": "explicit_product",
+      "review_status": "approved",
+      "notes": "synthetic ordered competition partner"
+    },
+    {
+      "pathway_id": "pw_pending",
+      "kind": "alternative",
+      "product_species_id": "sp_alt_product",
+      "step_ids": ["st_pending"],
+      "source_rows": ["row_syn_002"],
+      "endpoint_basis": "explicit_product",
+      "review_status": "pending",
+      "notes": "synthetic unapproved branch: must not be planned"
+    }
+  ],
+  "review": {
+    "unresolved": [],
+    "divergent_pairs": [],
+    "pending_branches": [{"source_row_id": "row_syn_002", "reason": "unapproved_branch"}]
+  }
+}

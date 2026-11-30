@@ -1,0 +1,11 @@
+Synthetic Gaussian fchk fragment for RPH V5 feature tests only.
+Number of alpha electrons  I    5
+Number of beta electrons  I    5
+Atomic numbers  I  N=  6
+6 6 6 6 6 6
+Mulliken Charges  R  N=  6
+-0.200000  0.100000  0.050000  0.150000  -0.050000  -0.050000
+CM5 Charges  R  N=  6
+-0.180000  0.080000  0.040000  0.120000  -0.030000  -0.030000
+Orbital Energies  R  N=  8
+-0.700000  -0.600000  -0.550000  -0.500000  -0.400000  0.100000  0.150000  0.200000

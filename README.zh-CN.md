@@ -411,6 +411,41 @@ RPH_Postprocess 生成：
 
 这种分离使 RPH 专注于 DFT 计算，而 RPH_Postprocess 处理所有后期分析。
 
+### V5 第一阶段 — 硝酮 [3+2] 全表机理计算与训练
+
+V5 第一阶段把 V4 的单反应流水线扩展为四条资产驱动的工作流：化学定义（**P**）、
+理论级别规划/执行（**C**）、独立本征特征（**F**）、标签与训练（**T**）。四线通过
+版本化文件交换（`reaction_graph.v1.json`、`qc_asset.v1.json`、
+`*_features.parquet`、`observations.parquet`），schema 统一定义在
+`rph_core/v5/contracts.py`。
+
+```bash
+# 四个 CLI 入口（bin/ 下为薄壳）
+bin/rph-p compile --candidates <structure_candidates.v1.json> --edits <approved_edits.v1.json> \
+                  --template "[3+2]" --out <dir>
+bin/rph-c plan    --graph <reaction_graph.v1.json> --level L2 --out <dir>
+bin/rph-c run     --graph <reaction_graph.v1.json> --obligations <obligations.json> \
+                  --out <dir> --dry-run
+bin/rph-f extract --graph <reaction_graph.v1.json> --assets <qc_asset.v1.json> --out <dir>
+bin/rph-t import-workbook --workbook <workbook.xlsx> --out <dir>
+bin/rph-t fit     --observations <observations.parquet> --features <feature-dir> --out <dir>
+```
+
+**dry-run** 执行器只写符合契约的 QC 资产与确定性合成证据，不会启动 ORCA/CREST/xTB；
+它的作用是让 P→C→F→T 在没有算力时也能集成与测试。真实 L4 构象、L2 标准机理、
+L3 快速路径搜索、L1 锚点作业将在 WSL/HPC 上执行。
+
+合成夹具上的端到端演示：
+
+```bash
+python scripts/v5/m0_demo.py --out .v5_local/m0_demo
+```
+
+文档：[`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md)
+（计划）、[`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md)
+（交换格式）、[`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md)
+（实现状态与 M0 验证）。
+
 ---
 
 ## 配置指南
@@ -668,6 +703,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_V4_COMPLETION_MASTER_PLAN.md`](docs/RPH_V4_COMPLETION_MASTER_PLAN.md) | V4 架构主计划 |
 | [`docs/WSL_TEST_PLAN_V4.md`](docs/WSL_TEST_PLAN_V4.md) | WSL 测试计划与 T0-T6 关卡 |
 | [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 第一阶段大纲：硝酮 [3+2] 全表机理计算与训练 |
+| [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md) | V5 交换格式、schema 与 CLI 契约 |
+| [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md) | V5 第一阶段实现报告与 M0 验证 |
 
 ---
 

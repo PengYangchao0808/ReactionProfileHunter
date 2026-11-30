@@ -1,6 +1,8 @@
 {
   "include": [
     "rph_core",
+    "rph_features",
+    "rph_ml",
     "tests"
   ],
   "extraPaths": [

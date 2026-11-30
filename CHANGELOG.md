@@ -1,5 +1,49 @@
 # Changelog
 
+## [5.0.0-stage1] - 2026-11-30
+
+V5 stage 1: nitrone `[3+2]` full-table mechanism calculation and training
+(see `docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`).
+
+### Added
+
+- `rph_core/v5/contracts.py` — versioned exchange contracts (`reaction_graph.v1`,
+  `qc_asset.v1`, `features.v1`, `observations.v1`, `coverage.v1`), canonical
+  JSON/hash rules, enum vocabularies, parquet column contracts and artifact
+  validators shared by all four workstreams.
+- Agent P (`rph_core/v5/mechanism/`) — `compile_graph()` from structure
+  candidates + approved edits, conservation/atom-mapping checks, pathway kind
+  classification (main/competitive/alternative/side-reaction), unresolved and
+  divergent-review lists, provenance and label-invariant content hash; CLI
+  `rph-p compile`.
+- Agent C (`rph_core/v5/planning/`) — V5 L4/L3/L2/L1 theory profiles driven by
+  the new additive `v5:` section of `config/defaults.yaml`, obligation planning
+  (`plan_jobs`) with step-bound TS/frequency/IRC/bridge jobs, dry-run execution
+  (`run_pending`) with `qc_asset.v1.json` evidence, SQLite job ledger
+  (idempotency, leases, retries, resume), resource caps and evidence
+  validation; CLI `rph-c plan/run/resume`.
+- Agent F (`rph_features/`) — standalone F1 electronic-structure, F2 conformer
+  ensemble, F3 path and F4 competition feature extraction from QC assets with
+  explicit missing-value semantics and provenance; parquet bundle + feature
+  index; CLI `rph-f extract`; zero QC calls on re-extraction.
+- Agent T (`rph_ml/`) — workbook importer (merged cells, yield/dr label
+  classification, source audit, structure candidates), observations/folds/OOF
+  parquet artifacts, grouped-fold B0–B3 baselines, selectivity (`ln(A/B)` with
+  one-sided bounds), ablation and coverage reporting; CLI
+  `rph-t import-workbook/fit/evaluate/coverage`; `scripts/v5/audit_workbook.py`.
+- M0 integration: `tests/test_v5_m0_integration.py` and
+  `scripts/v5/m0_demo.py` run workbook import → compile → plan → dry-run →
+  features → fit/coverage on synthetic fixtures with no QC.
+- Docs: V5 implementation contract and implementation report; V5 sections in
+  `README.md` / `README.zh-CN.md`.
+
+### Fixed
+
+- Four V4 regression tests (`test_s0_record_restore`,
+  `test_v4_variant_orchestration` ×3) that constructed `V4Orchestrator` via
+  `object.__new__` without `rerun_failed_s3`/`rescue_only`; the plan's V4
+  regression set is now 59 passed.
+
 ## [4.0.1] - 2026-08-12
 
 ### Added

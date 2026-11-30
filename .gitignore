@@ -74,3 +74,7 @@ benchmark_shit/
 # Exploratory ML training scripts (out-of-scope for V4 pipeline; belong in RPH_Postprocess)
 scripts/audit/
 
+# V5 local-only run products (real research workbook derivatives; never commit)
+.v5_local/
+v5_output/
+*_v5_scratch/

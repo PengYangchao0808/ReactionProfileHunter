@@ -410,6 +410,43 @@ RPH_Postprocess produces:
 
 This separation keeps RPH focused on DFT computation while RPH_Postprocess handles all post-hoc analysis.
 
+### V5 stage 1 — nitrone [3+2] full-table mechanism and training
+
+V5 stage 1 turns the single-reaction V4 pipeline into a four-workstream, asset-driven
+pipeline for the nitrone `[3+2]` table: chemistry definition (**P**), theory-level
+planning/execution (**C**), independent intrinsic features (**F**) and label/training
+(**T**).  All four workstreams exchange versioned files (`reaction_graph.v1.json`,
+`qc_asset.v1.json`, `*_features.parquet`, `observations.parquet`) whose schemas live in
+`rph_core/v5/contracts.py`.
+
+```bash
+# Four CLI entry points (thin wrappers in bin/)
+bin/rph-p compile --candidates <structure_candidates.v1.json> --edits <approved_edits.v1.json> \
+                  --template "[3+2]" --out <dir>
+bin/rph-c plan    --graph <reaction_graph.v1.json> --level L2 --out <dir>
+bin/rph-c run     --graph <reaction_graph.v1.json> --obligations <obligations.json> \
+                  --out <dir> --dry-run
+bin/rph-f extract --graph <reaction_graph.v1.json> --assets <qc_asset.v1.json> --out <dir>
+bin/rph-t import-workbook --workbook <workbook.xlsx> --out <dir>
+bin/rph-t fit     --observations <observations.parquet> --features <feature-dir> --out <dir>
+```
+
+The **dry-run** executor records contract-shaped QC assets with deterministic synthetic
+evidence and never launches ORCA/CREST/xTB; it exists so P→C→F→T can be integrated and
+tested without compute.  Real level jobs (L4 conformers, L2 standard mechanism, L3 fast
+path search, L1 anchors) are planned for WSL/HPC execution.
+
+End-to-end demo on synthetic fixtures:
+
+```bash
+python scripts/v5/m0_demo.py --out .v5_local/m0_demo
+```
+
+Documentation: [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md)
+(plan), [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md)
+(exchange formats), [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md)
+(implementation status and M0 verification).
+
 ---
 
 ## Configuration guide
@@ -684,6 +721,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_V4_COMPLETION_MASTER_PLAN.md`](docs/RPH_V4_COMPLETION_MASTER_PLAN.md) | V4 architecture master plan |
 | [`docs/WSL_TEST_PLAN_V4.md`](docs/WSL_TEST_PLAN_V4.md) | WSL test plan and gates T0-T6 |
 | [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 stage-1 plan: nitrone [3+2] full-table mechanism jobs and training |
+| [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md) | V5 exchange formats, schemas and CLI contract |
+| [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md) | V5 stage-1 implementation report and M0 verification |
 
 ---
 

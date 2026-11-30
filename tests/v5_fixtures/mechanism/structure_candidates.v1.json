@@ -1,0 +1,55 @@
+{
+  "schema_version": "structure_candidates.v1",
+  "note": "Synthetic V5 Agent P fixtures. Small model systems only; contains no real workbook data.",
+  "rows": [
+    {
+      "source_row_id": "row_101",
+      "experiment_id": "exp_101",
+      "substrate_smiles": "C=[N+]([O-])C.C=C",
+      "product_smiles": "CN1OCCC1",
+      "doi": "10.0000/v5.p.101",
+      "yield": 0.55,
+      "dr": "1:1",
+      "note": "Label/condition fields are deliberately present: P must not consume them."
+    },
+    {
+      "source_row_id": "row_102",
+      "experiment_id": "exp_102",
+      "substrate_smiles": "C=[N+]([O-])C.CC=C",
+      "product_smiles": "CN1CCC(C)O1",
+      "doi": "10.0000/v5.p.102"
+    },
+    {
+      "source_row_id": "row_102",
+      "experiment_id": "exp_102",
+      "substrate_smiles": "C=[N+]([O-])C.CC=C",
+      "product_smiles": "CN1CC(C)CO1",
+      "doi": "10.0000/v5.p.102",
+      "note": "Second explicit product of the same source row (#31 style)."
+    },
+    {
+      "source_row_id": "row_103",
+      "experiment_id": "exp_103",
+      "substrate_smiles": "C[CH]=[N+]([O-])CC[Si](C)(C)C",
+      "product_smiles": "CN1C(C)CCO1",
+      "doi": "10.0000/v5.p.103",
+      "note": "In-situ / deprotection net-change predecessor (#33/#34 style)."
+    },
+    {
+      "source_row_id": "row_104",
+      "experiment_id": "exp_104",
+      "substrate_smiles": "C[NH+]([O-])C.C=C",
+      "product_smiles": "C=[N+]([O-])C",
+      "doi": "10.0000/v5.p.104",
+      "note": "Deliberately non-conserved activation: the H2 byproduct structure is missing."
+    },
+    {
+      "source_row_id": "row_105",
+      "experiment_id": "exp_105",
+      "substrate_smiles": "C=[N+]([O-])C.C=C",
+      "product_smiles": "CN1OCCC1",
+      "doi": "10.0000/v5.p.105",
+      "note": "No approved edit on purpose."
+    }
+  ]
+}
