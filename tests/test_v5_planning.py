@@ -1125,3 +1125,63 @@ def test_dry_run_evidence_drives_real_f3_values(tmp_path: Path) -> None:
     for species_id, row in homo.items():
         if row["status"] == "ok" and lumo[species_id]["status"] == "ok":
             assert float(row["value"]) < float(lumo[species_id]["value"])
+
+def test_cli_run_defaults_to_dry_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Without --dry-run the CLI must still be dry-run (help text is the contract)."""
+
+    out_dir = tmp_path / "cli_default"
+    graph_path = str(FIXTURE)
+    assert cli.main(["plan", "--graph", graph_path, "--level", "L2", "--out", str(out_dir)]) == 0
+    capsys.readouterr()
+
+    run_dir = out_dir / "run"
+    assert (
+        cli.main(
+            [
+                "run",
+                "--graph",
+                graph_path,
+                "--obligations",
+                str(out_dir / "obligations.json"),
+                "--out",
+                str(run_dir),
+                "--json",
+            ]
+        )
+        == 0
+    )
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["dry_run"] is True
+    assert summary["counts"]["failed"] == 0
+    assert summary["counts"]["done"] == 42
+    assets = _payload(run_dir)["assets"]
+    assert assets and all(asset.get("synthetic") is True for asset in assets)
+
+
+def test_cli_run_real_without_executable_is_an_input_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out_dir = tmp_path / "cli_real"
+    graph_path = str(FIXTURE)
+    assert cli.main(["plan", "--graph", graph_path, "--level", "L2", "--out", str(out_dir)]) == 0
+    capsys.readouterr()
+
+    assert (
+        cli.main(
+            [
+                "run",
+                "--graph",
+                graph_path,
+                "--obligations",
+                str(out_dir / "obligations.json"),
+                "--out",
+                str(out_dir / "run"),
+                "--real",
+                "--json",
+            ]
+        )
+        == cli.EXIT_INPUT_ERROR
+    )
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["status"] == "input_error"
+    assert "--executable" in summary["error"]

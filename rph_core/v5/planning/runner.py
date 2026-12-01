@@ -231,6 +231,7 @@ def run_pending(
     }
     resource_plan = resolve_resources(resources)
     executor_spec = _resolve_executor(executor)
+    synthetic_assets = executor_spec["kind"] == "dry_run"
     owner = f"rph5-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     max_attempts = int(resource_plan["max_attempts"])
     lease_seconds = int(resource_plan["lease_seconds"])
@@ -308,6 +309,7 @@ def run_pending(
                         attempt=total_attempts,
                         status="failed",
                         error=error,
+                        synthetic=synthetic_assets,
                     )
                     extra_assets.append(failure_asset)
                     store.record_attempt(
@@ -368,7 +370,12 @@ def run_pending(
 
                 if outcome["status"] == "done":
                     asset = asset_module.build_asset(
-                        obligation, graph=graph, run_id=run_id, attempt=attempt, status="done"
+                        obligation,
+                        graph=graph,
+                        run_id=run_id,
+                        attempt=attempt,
+                        status="done",
+                        synthetic=synthetic_assets,
                     )
                     # TS assets also get a deterministic minimal
                     # refinement_manifest_v1 sidecar for F3 validation.
@@ -395,6 +402,7 @@ def run_pending(
                         attempt=attempt,
                         status="skipped",
                         error=error,
+                        synthetic=synthetic_assets,
                     )
                     store.mark_skipped(job_key, error=error, owner=owner)
                     store.record_attempt(
@@ -412,6 +420,7 @@ def run_pending(
                         attempt=attempt,
                         status="failed",
                         error=error,
+                        synthetic=synthetic_assets,
                     )
                     store.mark_failed(job_key, error=error, owner=owner)
                     # The failed attempts (including this last one) were already

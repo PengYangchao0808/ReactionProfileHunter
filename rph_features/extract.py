@@ -557,6 +557,12 @@ def extract_features(
         "tables": tables,
         "missing_summary": _missing_summary(tables),
         "qc_calls": 0,
+        # Number of source assets that were fabricated without running QC.  A
+        # non-zero value means the feature bundle must not be presented as a
+        # computed result; consumers (T, reports) can gate on it.
+        "synthetic_assets": sum(
+            1 for asset in asset_ctx.assets if asset.get("synthetic") is True
+        ),
         "feature_specs": specs_bundle,
         "provenance": _provenance(ctx, tables),
     }

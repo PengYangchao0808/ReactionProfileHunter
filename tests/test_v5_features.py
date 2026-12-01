@@ -1802,3 +1802,35 @@ def test_default_feature_specs_are_versioned_and_detached() -> None:
     assert first["F4"]["swap_ab"] is False
     first["F2"]["geometry_rule"]["forming_distance_max_angstrom"] = 99.0
     assert default_feature_specs()["F2"]["geometry_rule"]["forming_distance_max_angstrom"] == 3.2
+
+
+def test_forming_pairs_never_use_atom_map_numbers_as_geometry_indices() -> None:
+    from rph_features import sources
+
+    step = {
+        "bond_edits": [
+            # Atom-map numbers only: the geometry index space is unresolved.
+            {"op": "form", "a": 1, "b": 5, "a_xyz_idx": None, "b_xyz_idx": None},
+            # Resolved edit: this is the only one that may produce a pair.
+            {"op": "form", "a": 2, "b": 6, "a_xyz_idx": 3, "b_xyz_idx": 7},
+        ]
+    }
+
+    assert sources.step_forming_pairs(step) == ((3, 7),)
+    pairs, reason = sources.step_forming_pairs_status(step)
+    assert pairs == ((3, 7),)
+    assert reason is None
+
+
+def test_forming_pairs_status_distinguishes_unindexed_from_undeclared() -> None:
+    from rph_features import sources
+
+    unindexed = {"bond_edits": [{"op": "form", "a": 1, "b": 5}]}
+    assert sources.step_forming_pairs(unindexed) == ()
+    assert sources.step_forming_pairs_status(unindexed) == ((), "forming_bonds_unindexed")
+
+    undeclared = {"bond_edits": []}
+    assert sources.step_forming_pairs_status(undeclared) == (
+        (),
+        "no_reaction_center_definition",
+    )

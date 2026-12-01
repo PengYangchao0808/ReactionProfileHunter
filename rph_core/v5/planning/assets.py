@@ -490,11 +490,17 @@ def build_asset(
     status: str = "done",
     error: str | None = None,
     created_utc: str | None = None,
+    synthetic: bool = True,
 ) -> dict[str, Any]:
     """Build one ``qc_asset.v1`` entry for ``obligation``.
 
     ``status`` is ``done``/``failed``/``skipped``; failed or skipped entries keep
     the failure text and never carry an energy (nothing was computed).
+
+    ``synthetic`` marks whether the entry was produced without running a QC
+    program (the dry-run executor).  Assets built by a real executor must pass
+    ``synthetic=False`` so downstream consumers can never mistake fabricated
+    evidence for a computed value.
     """
 
     del graph  # species/step identity is already embedded in the obligation
@@ -534,6 +540,7 @@ def build_asset(
         "files": _files_for(obligation, asset_id) if status == "done" else [],
         "energy": _energy_payload(obligation, status=status),
         "evidence": evidence,
+        "synthetic": bool(synthetic),
         "error": error,
         "created_utc": created_utc or contracts.utc_now_iso(),
         "attempt": int(attempt),

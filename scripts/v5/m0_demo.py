@@ -138,7 +138,10 @@ def run(out_dir: Path, *, fixtures: Path = FIXTURES) -> dict[str, Any]:
     }
 
     # --- F: intrinsic features ------------------------------------------
-    bundle = fapi.extract_features(graph, assets)
+    # Pass the run directory explicitly: relative file pointers in the asset
+    # index resolve against ``work_dir`` (defaulting to ``Path.cwd()`` would
+    # silently point every manifest at the repository root).
+    bundle = fapi.extract_features(graph, assets, work_dir=out_dir / "c" / "run")
     feature_index = fapi.write_feature_bundle(bundle, out_dir / "f")
     c.validate_features_index(feature_index)
     path_table = bundle["tables"]["path"]

@@ -61,6 +61,20 @@ def _read_resources(value: str | None) -> dict[str, Any]:
     return dict(payload)
 
 
+def _parse_executables(values: Sequence[str]) -> dict[str, str]:
+    """Parse repeated ``NAME=PATH`` options into an executable mapping."""
+
+    executables: dict[str, str] = {}
+    for value in values:
+        name, separator, path = str(value).partition("=")
+        if not separator or not name.strip() or not path.strip():
+            raise contracts.ContractError(
+                f"--executable expects NAME=PATH, got {value!r}"
+            )
+        executables[name.strip()] = path.strip()
+    return executables
+
+
 def _load_profile_config(config_path: str | None) -> Mapping[str, Any]:
     return load_config(Path(config_path) if config_path else None)
 
@@ -124,7 +138,25 @@ def _run_common(args: argparse.Namespace, *, resume: bool) -> int:
     graph = _read_graph(args.graph)
     obligations = _read_obligations(args.obligations)
     resources = _read_resources(args.resources)
-    executor: dict[str, Any] = {"kind": "dry_run"} if args.dry_run else {"kind": "real"}
+    # Dry-run is the default (and matches the help text): without an explicit
+    # --real the CLI must never claim to have executed anything.  --real selects
+    # the executable-validating skeleton, which needs at least one
+    # --executable NAME=PATH mapping to be usable.
+    use_real = bool(getattr(args, "real", False))
+    executables = _parse_executables(getattr(args, "executable", None) or [])
+    if use_real and not executables:
+        _emit(
+            {
+                "command": "resume" if resume else "run",
+                "status": "input_error",
+                "error": "--real requires at least one --executable NAME=PATH",
+            },
+            as_json=bool(getattr(args, "json", False)),
+        )
+        return EXIT_INPUT_ERROR
+    executor: dict[str, Any] = {"kind": "real" if use_real else "dry_run"}
+    if executables:
+        executor["executables"] = executables
     result = api.run_pending(
         obligations,
         resources,
@@ -156,7 +188,21 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="dry-run executor (default; no QC process is ever launched)",
+        help="dry-run executor (the default; kept for explicitness)",
+    )
+    parser.add_argument(
+        "--real",
+        action="store_true",
+        help=(
+            "use the executable-validating skeleton instead of dry-run; requires "
+            "at least one --executable NAME=PATH (no QC is launched yet)"
+        ),
+    )
+    parser.add_argument(
+        "--executable",
+        action="append",
+        metavar="NAME=PATH",
+        help="declare an engine executable for the --real skeleton (repeatable)",
     )
     parser.add_argument(
         "--resources",

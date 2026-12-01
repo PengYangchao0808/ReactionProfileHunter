@@ -633,7 +633,7 @@ def compute_step_features(
         if manifest_payload is not None
         else None
     )
-    pairs = sources.step_forming_pairs(step)
+    pairs, pairs_reason = sources.step_forming_pairs_status(step)
     results: dict[str, specs.FeatureValue] = {}
 
     def manifest_missing(reason: str) -> dict[str, specs.FeatureValue]:
@@ -782,7 +782,7 @@ def compute_step_features(
         | ({sources.asset_id(distance_asset)} if distance_asset else set())
     ))
     if not pairs:
-        distance_reason = "no_reaction_center_definition"
+        distance_reason = pairs_reason or "no_reaction_center_definition"
     elif distances is None:
         distance_reason = "geometry_unavailable"
     else:

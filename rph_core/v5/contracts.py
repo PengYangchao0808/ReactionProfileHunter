@@ -507,6 +507,12 @@ def ensure_relative_path(path_value: Any, *, label: str) -> str:
 
     text = str(path_value or "").replace("\\", "/").strip()
     require(bool(text), f"{label} must be a non-empty relative path")
+    # A Windows drive prefix ("C:/...") is absolute on Windows but plain text on
+    # POSIX, where Path.is_absolute() would accept it as a relative path.
+    require(
+        not re.match(r"^[A-Za-z]:", text),
+        f"{label} must be relative, got {text!r}",
+    )
     pure = Path(text)
     require(not pure.is_absolute(), f"{label} must be relative, got {text!r}")
     require(".." not in pure.parts, f"{label} must not escape its run directory: {text!r}")
@@ -649,6 +655,15 @@ def validate_qc_asset(payload: Mapping[str, Any]) -> None:
             require_keys(file_entry, ("kind", "path"), label=f"asset[{index}].files[{file_index}]")
             ensure_relative_path(file_entry["path"], label=f"asset[{index}].files[{file_index}].path")
         require_mapping(asset["evidence"], f"asset[{index}].evidence")
+        # ``synthetic`` is optional for backward compatibility with assets
+        # written before the marker existed, but when present it must be a bool:
+        # downstream consumers rely on it to separate fabricated evidence from
+        # values that a QC program actually computed.
+        if "synthetic" in asset:
+            require(
+                isinstance(asset["synthetic"], bool),
+                f"asset[{index}].synthetic must be a boolean",
+            )
 
 
 def validate_features_index(payload: Mapping[str, Any]) -> None:
@@ -661,6 +676,13 @@ def validate_features_index(payload: Mapping[str, Any]) -> None:
     tables = require_mapping(payload["tables"], "features index.tables")
     for name in ("species", "path", "pair"):
         require(name in tables, f"features index.tables is missing {name!r}")
+    if "synthetic_assets" in payload:
+        require(
+            isinstance(payload["synthetic_assets"], int)
+            and not isinstance(payload["synthetic_assets"], bool)
+            and payload["synthetic_assets"] >= 0,
+            "features index.synthetic_assets must be a non-negative integer",
+        )
 
 
 def validate_column_contract(columns: Iterable[str], required: Sequence[str], *, label: str) -> None:
@@ -719,7 +741,7 @@ __all__ = [
     "SCHEMA_COVERAGE",
     "SCHEMA_EVALUATION",
     "SCHEMA_FEATURES_INDEX",
-    "SCHEMA_FOLD_ASSIGNMENTS",
+    "SCHEMA_FOLDS",
     "SCHEMA_JOB_STATE",
     "SCHEMA_OBSERVATIONS",
     "SCHEMA_OOF",

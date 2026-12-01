@@ -252,3 +252,31 @@ def test_schema_constants_are_versioned() -> None:
     assert set(c.LEVELS) == {"L4", "L3", "L2", "L1"}
     assert "precursor" in c.SPECIES_ROLES and "ts" in c.SPECIES_ROLES
     assert "two_step_total" in c.VALUE_KINDS
+
+
+def test_qc_asset_synthetic_marker_must_be_boolean() -> None:
+    payload = _asset_payload()
+    payload["assets"][0]["synthetic"] = True
+    c.validate_qc_asset(payload)
+
+    payload["assets"][0]["synthetic"] = "yes"
+    with pytest.raises(c.ContractError):
+        c.validate_qc_asset(payload)
+
+
+def test_features_index_synthetic_count_must_be_non_negative_int() -> None:
+    payload = {
+        "schema_version": c.SCHEMA_FEATURES_INDEX,
+        "feature_version": "fv_test",
+        "profile_id": "profile_test",
+        "tables": {"species": [], "path": [], "pair": []},
+        "missing_summary": {},
+        "synthetic_assets": 3,
+    }
+    c.validate_features_index(payload)
+
+    for bad in (-1, True, "3"):
+        broken = dict(payload)
+        broken["synthetic_assets"] = bad
+        with pytest.raises(c.ContractError):
+            c.validate_features_index(broken)

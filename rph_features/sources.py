@@ -528,44 +528,80 @@ def pathway_by_id(graph: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {str(item.get("pathway_id")): item for item in graph_pathways(graph)}
 
 
-def step_forming_pairs(step: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
-    """Return the forming-bond atom pairs of a step in declaration order.
+def _geometry_index_pair(edit: Mapping[str, Any]) -> tuple[int, int] | None:
+    """Return the 0-based geometry pair of one bond edit, or ``None``.
 
-    ``a_xyz_idx``/``b_xyz_idx`` are preferred when present (the contract keeps
-    atom-map, SMILES and XYZ indices separate); otherwise the generic ``a``/``b``
-    indices are used.
+    ``a``/``b`` on a bond edit are **1-based atom-map numbers** (see
+    ``rph_core.v5.mechanism.models.BondEdit``); they are a different index space
+    from the geometry and must never be used as XYZ indices.  Only
+    ``a_xyz_idx``/``b_xyz_idx`` denote geometry positions, and they stay ``None``
+    until Agent C resolves them through the PEB pipeline.
+    """
+
+    left = edit.get("a_xyz_idx")
+    right = edit.get("b_xyz_idx")
+    if left is None or right is None:
+        return None
+    try:
+        atom_a = int(left)
+        atom_b = int(right)
+    except (TypeError, ValueError):
+        return None
+    if atom_a == atom_b or atom_a < 0 or atom_b < 0:
+        return None
+    return (atom_a, atom_b)
+
+
+def step_forming_pairs(step: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
+    """Return the forming-bond geometry pairs of a step in declaration order.
+
+    Only resolved XYZ indices count.  An edit whose ``a_xyz_idx``/``b_xyz_idx``
+    is still ``None`` is skipped instead of guessing, because the atom-map
+    numbers (``a``/``b``) live in a different index space and would silently
+    measure the wrong atoms.  Use :func:`step_forming_pairs_status` when the
+    caller needs to tell "no reaction center declared" apart from "declared but
+    not yet resolved".
     """
 
     pairs: list[tuple[int, int]] = []
-    for edit in step.get("bond_edits") or ():
-        if not isinstance(edit, Mapping):
-            continue
-        if str(edit.get("op") or "") not in ("form", "change_order"):
-            continue
-        try:
-            atom_a = int(edit.get("a_xyz_idx", edit.get("a")))
-            atom_b = int(edit.get("b_xyz_idx", edit.get("b")))
-        except (TypeError, ValueError):
-            continue
-        if atom_a == atom_b:
-            continue
-        pair = (atom_a, atom_b)
-        if pair not in pairs:
-            pairs.append(pair)
-    if not pairs:
-        # Fall back to any declared edit so a graph that only records generic
-        # edits still yields a usable reaction-center definition.
+
+    def _collect(ops: tuple[str, ...]) -> None:
         for edit in step.get("bond_edits") or ():
             if not isinstance(edit, Mapping):
                 continue
-            try:
-                atom_a = int(edit.get("a_xyz_idx", edit.get("a")))
-                atom_b = int(edit.get("b_xyz_idx", edit.get("b")))
-            except (TypeError, ValueError):
+            if ops and str(edit.get("op") or "") not in ops:
                 continue
-            if atom_a != atom_b and (atom_a, atom_b) not in pairs:
-                pairs.append((atom_a, atom_b))
+            pair = _geometry_index_pair(edit)
+            if pair is not None and pair not in pairs:
+                pairs.append(pair)
+
+    _collect(("form", "change_order"))
+    if not pairs:
+        # Fall back to any declared edit so a graph that only records, say,
+        # breaking bonds still yields a usable reaction-center definition.
+        _collect(())
     return tuple(pairs)
+
+
+def step_forming_pairs_status(
+    step: Mapping[str, Any],
+) -> tuple[tuple[tuple[int, int], ...], str | None]:
+    """Return ``(pairs, reason)`` for a step's forming bonds.
+
+    ``reason`` is ``None`` when geometry pairs resolved, ``"forming_bonds_unindexed"``
+    when the step declares bond edits that still lack XYZ indices, and
+    ``"no_reaction_center_definition"`` when no edit is declared at all.
+    """
+
+    pairs = step_forming_pairs(step)
+    if pairs:
+        return pairs, None
+    declared = [
+        edit for edit in (step.get("bond_edits") or ()) if isinstance(edit, Mapping)
+    ]
+    if declared:
+        return (), "forming_bonds_unindexed"
+    return (), "no_reaction_center_definition"
 
 
 def species_reaction_center_atoms(species: Mapping[str, Any]) -> tuple[int, ...] | None:
@@ -1143,5 +1179,6 @@ __all__ = [
     "species_reaction_center_bonds",
     "step_by_id",
     "step_forming_pairs",
+    "step_forming_pairs_status",
     "usable_assets",
 ]
