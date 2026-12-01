@@ -78,7 +78,9 @@ def test_irc_job_spec_defaults():
     spec = IRCJobSpec()
 
     assert spec.direction == "both"
-    assert spec.max_iter == 50
+    # IRCJobSpec's dataclass default is a short probe (5 steps); callers pass
+    # the configured ``irc.max_iter`` explicitly.
+    assert spec.max_iter == 5
     assert spec.init_hessian == "read"
     assert spec.hessian_filename is None
     assert spec.hessian_mode == 0

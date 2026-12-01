@@ -327,5 +327,7 @@ def test_fidelity_profile_defaults_match_plan() -> None:
     assert s4_profile.ts_trust_radius is None
     assert s4_profile.ts_rescue_recalc_hessian_interval == 5
     assert s4_profile.ts_rescue_trust_radius == pytest.approx(0.3)
-    assert s4_profile.irc_max_iter == 50
+    # ``refinement.irc.max_iter`` is 30 in config/defaults.yaml; the profile
+    # mirrors the config value rather than a hard-coded 50.
+    assert s4_profile.irc_max_iter == 30
     assert s4_profile.irc_direction == "both"

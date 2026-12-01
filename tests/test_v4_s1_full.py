@@ -271,11 +271,34 @@ def test_v4_orchestrator_runs_precursor_s1_before_variants(monkeypatch: pytest.M
             contents = Path(product_xyz).read_text(encoding="utf-8")
             ts_seed.write_text(contents, encoding="utf-8")
             intermediate_seed.write_text(contents, encoding="utf-8")
-            profile.write_text("{}", encoding="utf-8")
+            # Declare an explicit S3 dispatch: production S2 manifests always
+            # carry one, and Agent C only submits the intermediate when the
+            # dispatch asks for it.
+            profile.write_text(
+                json.dumps(
+                    {
+                        "s3_dispatch": {
+                            "resolution": "resolved",
+                            "submit_ts": True,
+                            "submit_intermediate": True,
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
             return ts_seed, intermediate_seed, intermediate_seed, tuple(forming_bonds), profile, "COMPLETE", "high", ()
 
     class FakeRefinementEngine(RefinementEngine):
-        def run(self, structures, output_dir: Path) -> Path:
+        def run(
+            self,
+            structures,
+            output_dir: Path,
+            event_callback=None,
+            *,
+            resume_incomplete: bool = False,
+            structure_ids=None,
+            rescue_only: bool = False,
+        ) -> Path:
             rows = list(structures)
             s3_structures.extend(rows)
             output_dir = Path(output_dir)

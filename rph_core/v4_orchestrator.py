@@ -58,6 +58,15 @@ class ResumeCheckpointError(RuntimeError):
 class V4Orchestrator:
     """Run S0–S4 using manifest-based handoffs and per-structure failures."""
 
+    # Class-level defaults for the S3 partial-rerun switches.  ``__init__``
+    # always assigns instance values, so normal construction is unaffected;
+    # these defaults only keep partially built instances (callers that create
+    # the object without ``__init__``, e.g. pipeline tests) from raising
+    # ``AttributeError`` before the first stage runs.
+    rerun_failed_s3: bool = False
+    rescue_only: bool = False
+    s3_structure_ids: Tuple[str, ...] = ()
+
     def __init__(
         self,
         config_path: Optional[Path] = None,
