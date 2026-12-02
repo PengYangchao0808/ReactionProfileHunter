@@ -723,6 +723,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 stage-1 plan: nitrone [3+2] full-table mechanism jobs and training |
 | [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md) | V5 exchange formats, schemas and CLI contract |
 | [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md) | V5 stage-1 implementation report and M0 verification |
+| [`docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md`](docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md) | Post-stage-1 research roadmap: WP0–WP10, falsifiable hypotheses H1–H6, M0–M6 gates, Phorbol prospective validation |
+| [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | Five-module agentic architecture spec: E/P/C/F/M boundaries, six iron rules, three-level physics equation IR, Orchestrator and Blackboard |
 
 ---
 

@@ -2,10 +2,11 @@
 ## 从 V5 Stage 1 到 Agentic Physical Organic Chemistry
 
 **文档性质**：研究设计与执行大纲，不是结果报告  
-**版本**：v0.1（2026-12-02）  
+**版本**：v0.2（2026-12-02）  
 **研究对象**：分子内及分子间 [3+2] 偶极环加成，首期以硝酮为核心  
 **最终验证场景**：Phorbol 全合成中的关键硝酮 [3+2] 环加成  
-**现有基线**：[V5 第一阶段开发计划](RPH_V5_STAGE1_DEVELOPMENT_PLAN.md)、[V5 实现契约](V5_STAGE1_IMPLEMENTATION_CONTRACT.md)、[V5 实现报告](V5_STAGE1_IMPLEMENTATION_REPORT.md)
+**现有基线**：[V5 第一阶段开发计划](RPH_V5_STAGE1_DEVELOPMENT_PLAN.md)、[V5 实现契约](V5_STAGE1_IMPLEMENTATION_CONTRACT.md)、[V5 实现报告](V5_STAGE1_IMPLEMENTATION_REPORT.md)  
+**配套架构规范**：[RPH V5 Agentic Architecture Spec](RPH_V5_Agentic_Architecture_Spec.md)（模块边界、铁律、方程 IR、Orchestrator、Blackboard）
 
 > 本文把“数学物理理论—可学习闭合函数—自主科研 Agent—Phorbol 实验验证”转化为后续工作包和阶段门。文中新增的包名、资产名、里程碑及实验设计均为**拟议方案**，需要经过契约评审和真实数据验证；不得把 dry-run 合成证据、拟议 Benchmark 或预期图组表述为已经获得的科学结果。
 
@@ -337,7 +338,7 @@ k_r(x,z,T)=k_r^{\mathrm{int}}(x,T)g_r(x,z,T).
 
 | 工具 | 研究任务 | 在 RPH 中的位置 |
 |---|---|---|
-| Laplace 变换/预解算子 | 线性瞬态网络产率与终态分布；设 \(A\) 为瞬态生成矩阵、\(B\) 为吸收产物通量矩阵，在全部瞬态最终衰减时，以 \(\mathbf Y_\infty=\boldsymbol\alpha(-A)^{-1}B\) 等解析结果校验数值求解 | 物理算符与测试基准 |
+| Laplace 变换/预解算子 | 线性瞬态网络产率与终态分布；设 \(A\) 为瞬态生成矩阵、\(B\) 为吸收产物通量矩阵，在全部瞬态最终衰减时，以 \(\mathbf Y_\infty=\boldsymbol\alpha(-A)^{-1}B\) 等解析结果校验数值求解（代码契约采用相位型分布标准记法 \(Q/\boldsymbol\pi_0/B\)，见架构规范 D-6） | 物理算符与测试基准 |
 | 留数定理/谱分析 | 提取主导时间尺度、识别速率控制与低维动力学 | 网络降维和机理分析 |
 | 奇异摄动/拟稳态近似 | 原位偶极体生成、二聚竞争及快慢尺度约化 | 近似模型及其误差界研究 |
 | Mellin 变换/不确定性传播 | 传播乘性生存因子和独立参数不确定性 | 产率概率模型，不强行进入每次训练前向图 |

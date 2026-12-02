@@ -705,6 +705,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md) | V5 第一阶段大纲：硝酮 [3+2] 全表机理计算与训练 |
 | [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md) | V5 交换格式、schema 与 CLI 契约 |
 | [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md) | V5 第一阶段实现报告与 M0 验证 |
+| [`docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md`](docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md) | V5 之后的科学研究大纲：WP0–WP10 工作包、H1–H6 假设、M0–M6 阶段门与 Phorbol 前瞻验证 |
+| [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | 五模块 Agent 架构开发总纲：E/P/C/F/M 边界、六条铁律、三级物理方程 IR、Orchestrator 与 Blackboard |
 
 ---
 

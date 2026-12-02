@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added (documentation)
+
+- `docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md` — post-stage-1 research roadmap:
+  WP0–WP10 work packages, falsifiable hypotheses H1–H6, identifiability
+  requirements, M0–M6 stage gates, near-term tasks RPH-NEXT-01..13 and the
+  Phorbol prospective-validation protocol. Design document only.
+- `docs/RPH_V5_Agentic_Architecture_Spec.md` — five-module (E/P/C/F/M)
+  agentic architecture development spec: six architectural iron rules,
+  three-level physics equation IR (Graph → Kinetic → Dissipation), deterministic
+  Orchestrator with three-layer state machine, SQLite WAL blackboard,
+  PREDICTIVE/EXPLANATORY isolation, residual-driven reverse loops and
+  AM0–AM4 milestones. Records four open conflicts (D-1..D-4) found in the
+  current V5 config/contracts. Design document only; no code changes.
+- Documentation index entries for both documents in `README.md` /
+  `README.zh-CN.md`.
+
 ## [5.0.0-stage1] - 2026-11-30
 
 V5 stage 1: nitrone `[3+2]` full-table mechanism calculation and training
