@@ -185,6 +185,8 @@ operation_protocol:
 
 ## 4. RPH-P：反应图编译器与物理方程编译器（Preparation）
 
+> **V5.2 修订**：RPH-P 的默认枚举范围、Pathway 定义、状态机与数学约定已由 [RPH-P V5.2 开发方案](RPH_P_V5.2_DEVELOPMENT_PLAN.md) 进一步冻结（ADR-025–027、ADR-P-01–21）。本章保留通用编译器职责；冲突处以 V5.2 方案为准。
+
 ### 4.1 科学目标
 
 RPH-P 是整个系统最重要的理论模块，承担类编译器职责：
@@ -1193,6 +1195,11 @@ RPH/
 | ADR-022 | 二聚等二级过程不入 K0 常数 \(\xi\)；含二级边的网络 solver ≥ K2 | 冻结 |
 | ADR-023 | 控制系数报告必附 \(\sum_r C_r=0\) 守恒检查 | 冻结 |
 | ADR-024 | 术语：\(-\log Y\) 称“对数产率损失”，不称“耗散” | 冻结 |
+| ADR-025 | 核心图完备性 = 声明搜索范围内的产物身份完整枚举，不含副反应（V5.2） | 冻结 |
+| ADR-026 | 同一 ReactionSystem 的 ConditionRun 共享本征图与计算任务（V5.2） | 冻结 |
+| ADR-027 | PREDICTIVE 模式枚举来源行未出现产物，`endpoint_basis: enumerated_candidate`（V5.2） | 冻结 |
+
+RPH-P 专属决策 ADR-P-01–21 见 [V5.2 开发方案 §13](RPH_P_V5.2_DEVELOPMENT_PLAN.md)。
 
 ---
 

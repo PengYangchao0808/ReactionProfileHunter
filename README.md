@@ -725,6 +725,7 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md) | V5 stage-1 implementation report and M0 verification |
 | [`docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md`](docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md) | Post-stage-1 research roadmap: WP0–WP10, falsifiable hypotheses H1–H6, M0–M6 gates, Phorbol prospective validation |
 | [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | Five-module agentic architecture spec: E/P/C/F/M boundaries, six iron rules, three-level physics equation IR, Orchestrator and Blackboard |
+| [`docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md`](docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md) | RPH-P V5.2 development plan: minimal reaction classification, core competition graph, effective terminal-state model, residual-driven recursion and the `rph-p/5.2` contract |
 
 ---
 

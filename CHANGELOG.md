@@ -15,7 +15,17 @@
   PREDICTIVE/EXPLANATORY isolation, residual-driven reverse loops and
   AM0–AM4 milestones. Records four open conflicts (D-1..D-4) found in the
   current V5 config/contracts. Design document only; no code changes.
-- Documentation index entries for both documents in `README.md` /
+- `docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md` — RPH-P V5.2 development plan:
+  minimal four-axis reaction classification, layered Pathway definition
+  (ReactantState × Approach → TS → Product), effective terminal-state model
+  Levels 0–2b, residual-driven recursive computation R0–R3, `rph-p/5.2`
+  contract and the `enumerated_candidate` endpoint basis. Corrections from an
+  independent math review: g_j ≡ 1 when TS conformers are explicitly
+  enumerated, Σ_j δG_j = 0 gauge, L_gen + L_periph only additive across
+  different intermediates, VoI (not ΔI) for recursion, Curtin–Hammett regime
+  declared per system, ASSEMBLED join state and re-entrant COMPILED.
+  ADR-025..027 added to the architecture spec. Design document only.
+- Documentation index entries for all three documents in `README.md` /
   `README.zh-CN.md`.
 
 ## [5.0.0-stage1] - 2026-11-30
