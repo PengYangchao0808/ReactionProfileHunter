@@ -28,7 +28,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from rph_core.v5.contracts import ContractError
-from rph_ml.features import FeatureMatrices, build_feature_matrices
+from rph_ml.features import FeatureMatrices, apply_feature_aliases, build_feature_matrices
 from rph_ml.folds import (
     DEFAULT_INNER_SEED,
     DEFAULT_INNER_SPLITS,
@@ -231,6 +231,238 @@ def _trainable_mask(observations: pd.DataFrame, *, target: str) -> pd.Series:
     raise ContractError(f"unsupported fit target {target!r}; only 'yield' uses the B0-B3 baselines")
 
 
+def _selectivity_features(features: Any, aliases: Mapping[str, Any] | None) -> Any:
+    """Give the selectivity model the same aliased feature tables as the fit."""
+
+    if not aliases or features is None:
+        return features
+    return apply_feature_aliases(features, aliases)
+
+
+def _fit_degenerate(
+    frame: pd.DataFrame,
+    trainable: pd.DataFrame,
+    *,
+    features: Any,
+    target: str,
+    models: Sequence[str],
+    families: Sequence[str] | None,
+    folds: Any,
+    n_splits: int,
+    seed: int,
+    alpha: float,
+    condition_features: Any,
+    aliases: Mapping[str, Any] | None,
+    min_trainable: int,
+) -> dict[str, Any]:
+    """Build matrices/OOF for a ledger below the 3-row baseline minimum.
+
+    Nothing is fabricated here: the matrices and feature joins are real, but a
+    fold whose outer training side is empty yields ``y_pred = NaN`` rather than
+    an in-sample estimate dressed up as an out-of-fold prediction.  The result
+    is explicitly marked ``degenerate`` and records that no leakage-producing
+    fit happened (``leakage_scope = "none"``).
+    """
+
+    n_trainable = int(len(trainable))
+    provided_folds = load_folds(folds)
+    fold_note: str | None = None
+    if provided_folds is not None:
+        fold_frame = attach_folds(frame, provided_folds)
+    else:
+        try:
+            fold_frame = make_folds(frame, n_splits=n_splits, seed=seed)
+        except ContractError as exc:
+            # A single-system ledger cannot supply the two groups that grouped
+            # folds require; keep one explicit fold so the refusal is auditable.
+            fold_frame = pd.DataFrame(
+                {
+                    "observation_id": frame["observation_id"].astype(str).tolist(),
+                    "group_id": frame["group_id"].astype(str).tolist(),
+                    "fold_id": ["outer_degenerate"] * int(len(frame)),
+                    "split_role": ["outer"] * int(len(frame)),
+                }
+            )
+            fold_note = f"single outer fold fallback: {exc}"
+    fold_frame = split_role_frame(frame, fold_frame)
+    fold_lookup = dict(zip(fold_frame["observation_id"].astype(str), fold_frame["fold_id"].astype(str)))
+
+    matrices: FeatureMatrices = build_feature_matrices(
+        frame,
+        features,
+        families=families,
+        condition_features=condition_features,
+        aliases=aliases,
+    )
+    ids = trainable["observation_id"].astype(str).tolist()
+    intrinsic = matrices.intrinsic.reindex(ids).fillna(np.nan)
+    condition = matrices.condition.reindex(ids).fillna(np.nan)
+    y = trainable["value"].to_numpy(dtype=float)
+    groups = trainable["group_id"].astype(str).tolist()
+    fold_ids = [fold_lookup.get(observation_id, "excluded") for observation_id in ids]
+
+    fit_result = cross_fit(
+        intrinsic,
+        condition,
+        y,
+        groups,
+        fold_ids,
+        models=models,
+        alpha=alpha,
+        inner_n_splits=DEFAULT_INNER_SPLITS,
+        inner_seed=DEFAULT_INNER_SEED,
+    )
+
+    fold_training_rows = {
+        str(fold): int(report.get("n_train", 0)) for fold, report in fit_result["fold_report"].items()
+    }
+    folds_with_training_data = sorted(fold for fold, count in fold_training_rows.items() if count > 0)
+    records: list[dict[str, Any]] = []
+    for position, observation_id in enumerate(ids):
+        for model in models:
+            prediction = float(fit_result["predictions"][str(model)][position])
+            fitted = bool(np.isfinite(prediction))
+            records.append(
+                {
+                    "observation_id": observation_id,
+                    "model_id": str(model),
+                    "fold_id": str(fold_ids[position]),
+                    "y_true": float(y[position]),
+                    "y_pred": prediction if fitted else float("nan"),
+                    "residual": float(y[position]) - prediction if fitted else float("nan"),
+                    "y_kind": "percent_point",
+                    "split_role": "outer",
+                }
+            )
+    oof_yield = build_oof_frame(records)
+    n_fitted_rows = int(sum(1 for record in records if np.isfinite(float(record["y_pred"]))))
+    metrics = summarize_oof(oof_yield, observations=frame)
+    degenerate_reason = (
+        f"only {n_trainable} trainable point observation(s); the B0-B3 baselines need at least 3"
+    )
+    if not folds_with_training_data:
+        degenerate_reason += (
+            "; every outer fold had an empty training side, so no OOF prediction could be fitted"
+        )
+    metrics.update(
+        {
+            "leakage_scope": "none",
+            "fold_training_rows": fold_training_rows,
+            "folds_with_training_data": folds_with_training_data,
+            "n_fitted_rows": n_fitted_rows,
+            "degenerate_reason": degenerate_reason,
+            "n_trainable": n_trainable,
+            "min_trainable": int(min_trainable),
+        }
+    )
+    selectivity = fit_selectivity(frame, _selectivity_features(features, aliases))
+    all_records = records + list(selectivity.get("oof", []))
+    oof_all = build_oof_frame(all_records)
+
+    family_columns = {family: columns for family, columns in matrices.family_columns.items() if columns}
+    note_list = list(fit_result["notes"])
+    if folds_with_training_data:
+        note_list.append(
+            "degenerate tiny-n fit: below the 3-row baseline minimum; predictions come from "
+            "outer folds with very few training rows and must not be read as validated skill"
+        )
+    else:
+        note_list.append(
+            "degenerate tiny-n fit: matrices/OOF rows are written, but no outer fold had "
+            "usable training data; y_pred stays NaN instead of an in-sample estimate"
+        )
+    if fold_note is not None:
+        note_list.append(fold_note)
+    if not matrices.has_intrinsic:
+        note_list.append("intrinsic features unavailable: B2/B3 not estimated")
+    intrinsic_status = {
+        "status": "available" if matrices.has_intrinsic else "unavailable",
+        "n_columns": int(fit_result["n_intrinsic_columns"]),
+        "reason": None
+        if matrices.has_intrinsic
+        else matrices.missing_reasons.get("intrinsic_features", {}).get(
+            "reason", "intrinsic features unavailable"
+        ),
+        "note": "B2/B3 require intrinsic features; B0/B1 remain available",
+    }
+    oof_rows_by_model = {
+        str(model): int((oof_yield["model_id"].astype(str) == str(model)).sum()) for model in models
+    }
+    model_configs = {
+        "B0": {"type": "train_fold_mean", "inputs": []},
+        "B1": {
+            "type": "ridge",
+            "inputs": "condition",
+            "alpha": float(alpha),
+            "preprocessing": "median impute + standard scale fitted on the training fold",
+            "n_columns": int(fit_result["n_condition_columns"]),
+        },
+        "B2": {
+            "type": "ridge",
+            "inputs": "intrinsic",
+            "alpha": float(alpha),
+            "preprocessing": "median impute + standard scale fitted on the training fold",
+            "n_columns": int(fit_result["n_intrinsic_columns"]),
+        },
+        "B3": {
+            "type": "intrinsic_ridge_plus_condition_residual_ridge",
+            "inputs": "intrinsic+condition",
+            "alpha": float(alpha),
+            "inner_group_folds": int(DEFAULT_INNER_SPLITS),
+            "preprocessing": "fold-local median impute + standard scale for both stages",
+            "n_columns": int(fit_result["n_intrinsic_columns"]),
+        },
+    }
+
+    result: dict[str, Any] = {
+        "status": "degenerate",
+        "degenerate_reason": degenerate_reason,
+        "target": target,
+        "models_requested": [str(model) for model in models],
+        "n_observations": int(len(frame)),
+        "n_trainable": n_trainable,
+        "min_trainable": int(min_trainable),
+        "folds": fold_frame,
+        "fold_fingerprint": fold_fingerprint(fold_frame),
+        "fold_report": fit_result["fold_report"],
+        "oof": oof_all,
+        "oof_yield": oof_yield,
+        "oof_rows_by_model": oof_rows_by_model,
+        "metrics": metrics,
+        "labels": label_summary(frame),
+        "feature_report": {
+            "tables_found": matrices.tables_found,
+            "intrinsic_features_available": matrices.has_intrinsic,
+            "intrinsic_status": intrinsic_status,
+            "intrinsic_columns": list(matrices.intrinsic.columns),
+            "condition_columns": list(matrices.condition.columns),
+            "family_columns": family_columns,
+            "missing_reasons": matrices.missing_reasons,
+            "notes": matrices.notes,
+        },
+        "selectivity": selectivity,
+        "model_configs": {model: model_configs[model] for model in models if model in model_configs},
+        "notes": note_list,
+    }
+    if aliases:
+        result["feature_report"]["identity_aliases"] = matrices.alias_report
+        columns_with_values = [
+            column
+            for column in matrices.intrinsic.columns
+            if matrices.intrinsic[column].notna().any()
+        ]
+        result["feature_report"]["intrinsic_columns_with_values"] = columns_with_values
+        result["feature_report"]["n_intrinsic_columns_with_values"] = len(columns_with_values)
+    logger.info(
+        "fit_core degenerate: target=%s trainable=%d fitted_rows=%d folds_with_training=%s",
+        target,
+        n_trainable,
+        n_fitted_rows,
+        folds_with_training_data,
+    )
+    return result
+
+
 def fit_core(
     observations: pd.DataFrame | Mapping[str, Any] | Any,
     features: Any = None,
@@ -243,21 +475,49 @@ def fit_core(
     seed: int = DEFAULT_SEED,
     alpha: float = DEFAULT_ALPHA,
     condition_features: Any = None,
+    aliases: Mapping[str, Any] | None = None,
+    min_trainable: int = 3,
 ) -> dict[str, Any]:
-    """Fit the fold-aware baselines and return OOF/metrics without writing files."""
+    """Fit the fold-aware baselines and return OOF/metrics without writing files.
+
+    ``min_trainable`` is the explicit fleet floor (default 3).  Lowering it to
+    the number of available real rows does **not** fabricate metrics: the fit is
+    reported as ``degenerate``, with ``NaN`` predictions for folds that had no
+    training data (see :func:`_fit_degenerate`).
+    """
 
     frame = load_observations(observations)
     mask = _trainable_mask(frame, target=target)
     trainable = frame.loc[mask].reset_index(drop=True)
     n_trainable = int(len(trainable))
-    if n_trainable < 3:
+    min_trainable = int(min_trainable)
+    if min_trainable < 1:
+        raise ContractError(f"min_trainable must be >= 1, got {min_trainable!r}")
+    if n_trainable < min_trainable:
         return {
             "status": "not_estimable",
-            "reason": f"only {n_trainable} trainable point observations; at least 3 are required",
+            "reason": f"only {n_trainable} trainable point observations; at least {min_trainable} are required",
             "target": target,
             "n_observations": int(len(frame)),
             "n_trainable": n_trainable,
+            "min_trainable": min_trainable,
         }
+    if n_trainable < 3:
+        return _fit_degenerate(
+            frame,
+            trainable,
+            features=features,
+            target=target,
+            models=models,
+            families=families,
+            folds=folds,
+            n_splits=n_splits,
+            seed=seed,
+            alpha=alpha,
+            condition_features=condition_features,
+            aliases=aliases,
+            min_trainable=min_trainable,
+        )
 
     provided_folds = load_folds(folds)
     fold_frame = attach_folds(frame, provided_folds) if provided_folds is not None else make_folds(
@@ -267,7 +527,11 @@ def fit_core(
     fold_lookup = dict(zip(fold_frame["observation_id"].astype(str), fold_frame["fold_id"].astype(str)))
 
     matrices: FeatureMatrices = build_feature_matrices(
-        frame, features, families=families, condition_features=condition_features
+        frame,
+        features,
+        families=families,
+        condition_features=condition_features,
+        aliases=aliases,
     )
     ids = trainable["observation_id"].astype(str).tolist()
     intrinsic = matrices.intrinsic.reindex(ids).fillna(np.nan)
@@ -313,7 +577,7 @@ def fit_core(
             )
     oof_yield = build_oof_frame(records)
     metrics = summarize_oof(oof_yield, observations=frame)
-    selectivity = fit_selectivity(frame, features)
+    selectivity = fit_selectivity(frame, _selectivity_features(features, aliases))
     all_records = records + list(selectivity.get("oof", []))
     oof_all = build_oof_frame(all_records)
 
@@ -392,6 +656,15 @@ def fit_core(
         "model_configs": {model: model_configs[model] for model in models if model in model_configs},
         "notes": note_list,
     }
+    if aliases:
+        result["feature_report"]["identity_aliases"] = matrices.alias_report
+        columns_with_values = [
+            column
+            for column in matrices.intrinsic.columns
+            if matrices.intrinsic[column].notna().any()
+        ]
+        result["feature_report"]["intrinsic_columns_with_values"] = columns_with_values
+        result["feature_report"]["n_intrinsic_columns_with_values"] = len(columns_with_values)
     logger.info(
         "fit_core done: target=%s trainable=%d folds=%d oof_rows=%d models=%s",
         target,

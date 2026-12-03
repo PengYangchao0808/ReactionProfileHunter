@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from rph_core.v5.contracts import ContractError
-from rph_ml.api import coverage_report, evaluate, fit_models, import_workbook
+from rph_ml.api import coverage_report, evaluate, fit_models, import_workbook, link_identity_bridge
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,15 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("--header-row", type=int, default=2)
     _add_common(importer)
 
+    link = subparsers.add_parser(
+        "link",
+        help="derive identity_bridge.v1 linking reaction-graph entities to observations",
+    )
+    link.add_argument("--graph", required=True, help="reaction_graph.v1.json")
+    link.add_argument("--observations", required=True, help="observations.parquet")
+    link.add_argument("--out", required=True, help="output directory")
+    _add_common(link)
+
     fit = subparsers.add_parser("fit", help="fit B0-B3 fold-aware baselines")
     fit.add_argument("--observations", required=True, help="observations.parquet")
     fit.add_argument("--features", required=True, help="F feature bundle directory or parquet")
@@ -76,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
     fit.add_argument("--target", default="yield")
     fit.add_argument("--models", default=None, help="comma separated subset of B0,B1,B2,B3")
     fit.add_argument("--folds", default=None, help="optional existing fold_assignments.parquet")
+    fit.add_argument("--bridge", default=None, help="optional identity_bridge.v1.json")
+    fit.add_argument(
+        "--min-trainable",
+        type=int,
+        default=3,
+        help="minimum trainable rows; lowering it enables the explicit degenerate tiny-n path",
+    )
     _add_common(fit)
 
     evaluate_parser = subparsers.add_parser("evaluate", help="write evaluation.v1.json")
@@ -85,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_parser.add_argument("--target", default="yield")
     evaluate_parser.add_argument("--models", default=None)
     evaluate_parser.add_argument("--folds", default=None)
+    evaluate_parser.add_argument("--bridge", default=None, help="optional identity_bridge.v1.json")
+    evaluate_parser.add_argument("--min-trainable", type=int, default=3)
     _add_common(evaluate_parser)
 
     coverage = subparsers.add_parser("coverage", help="write coverage.v1.json")
@@ -123,6 +141,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             _emit(summary, as_json=args.json)
             return 0
 
+        if args.command == "link":
+            result = link_identity_bridge(Path(args.graph), Path(args.observations), Path(args.out))
+            links = [
+                {
+                    "entity_id": link["entity_id"],
+                    "entity_kind": link["entity_kind"],
+                    "status": link["status"],
+                    "matched_sides": link.get("matched_sides"),
+                    "aliases": [alias.get("value") for alias in link.get("aliases", [])],
+                    "observation_ids": link.get("observation_ids", []),
+                    "reason": link.get("reason"),
+                }
+                for link in result["links"]
+            ]
+            summary = {
+                "command": "link",
+                "graph_id": result["graph_id"],
+                "summary": result["summary"],
+                "links": links,
+                "artifact": result["artifact"],
+            }
+            _emit(summary, as_json=args.json)
+            return 0
+
         if args.command == "fit":
             models = _parse_models(args.models)
             result = fit_models(
@@ -132,15 +174,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                 target=args.target,
                 models=models,
                 folds=Path(args.folds) if args.folds else None,
+                bridge=Path(args.bridge) if args.bridge else None,
+                min_trainable=args.min_trainable,
             )
+            feature_report = result.get("feature_report", {}) or {}
+            family_columns = feature_report.get("family_columns", {}) or {}
+            intrinsic_columns = feature_report.get("intrinsic_columns", []) or []
             summary = {
                 "command": "fit",
                 "status": result.get("status"),
                 "n_trainable": result.get("n_trainable"),
+                "min_trainable": result.get("min_trainable", args.min_trainable),
+                "degenerate_reason": result.get("degenerate_reason"),
                 "models": list(result.get("metrics", {}).get("models", {})),
                 "fold_fingerprint": result.get("fold_fingerprint"),
+                "feature_join": {
+                    "n_intrinsic_columns": len(intrinsic_columns),
+                    "n_intrinsic_columns_with_values": feature_report.get(
+                        "n_intrinsic_columns_with_values"
+                    ),
+                    "n_condition_columns": len(feature_report.get("condition_columns", []) or []),
+                    "by_family": {family: len(columns) for family, columns in family_columns.items()},
+                    "intrinsic_status": feature_report.get("intrinsic_status"),
+                    "identity_aliases": feature_report.get("identity_aliases"),
+                },
+                "identity_bridge": result.get("identity_bridge"),
+                "oof_rows": int(len(result.get("oof_yield", [])))
+                if result.get("oof_yield") is not None
+                else 0,
                 "artifacts": result.get("artifacts"),
-                "missing_reasons": (result.get("feature_report", {}) or {}).get("missing_reasons"),
+                "missing_reasons": feature_report.get("missing_reasons"),
             }
             _emit(summary, as_json=args.json)
             return 0 if result.get("status") == "ok" else 3
@@ -154,14 +217,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 target=args.target,
                 models=models,
                 folds=Path(args.folds) if args.folds else None,
+                bridge=Path(args.bridge) if args.bridge else None,
+                min_trainable=args.min_trainable,
             )
             summary = {
                 "command": "evaluate",
                 "status": payload.get("status"),
                 "n_trainable": payload.get("n_trainable"),
+                "degenerate_reason": payload.get("degenerate_reason"),
                 "models": list(payload.get("models", {})),
                 "fold_fingerprint": payload.get("fold_fingerprint"),
                 "ablation_steps": len(payload.get("ablation", {}).get("steps", [])),
+                "identity_bridge": payload.get("identity_bridge"),
                 "artifact": str(Path(args.out) / "evaluation.v1.json"),
             }
             _emit(summary, as_json=args.json)

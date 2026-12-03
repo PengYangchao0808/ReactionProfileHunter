@@ -44,8 +44,14 @@ from rph_core.v5.contracts import (
 )
 from rph_ml.ablation import run_ablation
 from rph_ml.baselines import DEFAULT_ALPHA, DEFAULT_MODELS, fit_core
+from rph_ml.bridge import (
+    aliases_from_bridge,
+    build_identity_bridge,
+    load_identity_bridge,
+    write_identity_bridge,
+)
 from rph_ml.coverage import coverage_report as _coverage_report_impl
-from rph_ml.features import build_feature_matrices
+from rph_ml.features import apply_feature_aliases, build_feature_matrices
 from rph_ml.folds import (
     DEFAULT_N_SPLITS,
     DEFAULT_SEED,
@@ -147,6 +153,58 @@ def import_workbook(
 
 
 # ---------------------------------------------------------------------------
+# identity bridge (F -> T hand-off)
+# ---------------------------------------------------------------------------
+
+
+def link_identity_bridge(
+    graph: Any,
+    observations: Any,
+    out_dir: Path | str,
+) -> dict[str, Any]:
+    """Build and write ``identity_bridge.v1.json`` for one graph/ledger pair."""
+
+    bridge = build_identity_bridge(graph, observations)
+    path = write_identity_bridge(bridge, Path(out_dir))
+    result = dict(bridge)
+    result["artifact"] = str(path)
+    logger.info(
+        "link_identity_bridge -> %s: linked=%d ambiguous=%d unmatched=%d",
+        path,
+        bridge["summary"]["linked"],
+        bridge["summary"]["ambiguous"],
+        bridge["summary"]["unmatched"],
+    )
+    return result
+
+
+def _resolve_bridge(
+    bridge: Any,
+    aliases: Mapping[str, Any] | None,
+) -> tuple[dict[str, Any] | None, Mapping[str, Any] | None]:
+    """Resolve ``bridge`` into (payload, aliases); keep the no-bridge path exact."""
+
+    if bridge is None:
+        return None, aliases
+    if aliases is not None:
+        raise ContractError("pass either 'bridge' or 'aliases', not both")
+    payload = load_identity_bridge(bridge)
+    return payload, aliases_from_bridge(payload)
+
+
+def _bridge_summary(payload: Mapping[str, Any], source: Any) -> dict[str, Any]:
+    summary = dict(payload.get("summary", {}) or {})
+    return {
+        "graph_id": payload.get("graph_id"),
+        "source": str(source) if isinstance(source, (str, Path)) else None,
+        "linked": summary.get("linked"),
+        "ambiguous": summary.get("ambiguous"),
+        "unmatched": summary.get("unmatched"),
+        "observation_ids": list(summary.get("observation_ids", [])),
+    }
+
+
+# ---------------------------------------------------------------------------
 # fit
 # ---------------------------------------------------------------------------
 
@@ -183,11 +241,21 @@ def fit_models(
     n_splits: int = DEFAULT_N_SPLITS,
     seed: int = DEFAULT_SEED,
     alpha: float = DEFAULT_ALPHA,
+    bridge: Any = None,
+    aliases: Mapping[str, Any] | None = None,
+    min_trainable: int = 3,
 ) -> dict[str, Any]:
-    """Fit the fold-aware B0-B3 baselines and write the OOF/fold artifacts."""
+    """Fit the fold-aware B0-B3 baselines and write the OOF/fold artifacts.
+
+    ``bridge`` is an ``identity_bridge.v1`` payload or JSON path; it is turned
+    into the ``entity_id`` aliases that let graph-native F features join the
+    hash-keyed observation ledger.  ``min_trainable`` below 3 only enables the
+    explicit ``degenerate`` tiny-n path (never in-sample metrics).
+    """
 
     frame = _resolve_observations(observations)
     target_dir = Path(out_dir)
+    bridge_payload, bridge_aliases = _resolve_bridge(bridge, aliases)
     result = fit_core(
         frame,
         features,
@@ -197,7 +265,12 @@ def fit_models(
         n_splits=n_splits,
         seed=seed,
         alpha=alpha,
+        aliases=bridge_aliases,
+        min_trainable=min_trainable,
     )
+    if bridge_payload is not None:
+        result = dict(result)
+        result["identity_bridge"] = _bridge_summary(bridge_payload, bridge)
     artifacts = _write_fit_artifacts(result, target_dir)
     if result.get("status") == "ok":
         selectivity = result.get("selectivity", {}) or {}
@@ -246,12 +319,19 @@ def evaluate(
     n_splits: int = DEFAULT_N_SPLITS,
     seed: int = DEFAULT_SEED,
     alpha: float = DEFAULT_ALPHA,
+    bridge: Any = None,
+    aliases: Mapping[str, Any] | None = None,
+    min_trainable: int = 3,
 ) -> dict[str, Any]:
     """Write ``evaluation.v1.json`` (metrics, residuals, ablation, selectivity)."""
 
     frame = _resolve_observations(observations)
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
+    bridge_payload, bridge_aliases = _resolve_bridge(bridge, aliases)
+    evaluation_features = features
+    if bridge_aliases and features is not None:
+        evaluation_features = apply_feature_aliases(features, bridge_aliases)
 
     oof_path = target_dir / FILE_OOF_PREDICTIONS
     folds_path = target_dir / FILE_FOLD_ASSIGNMENTS
@@ -269,6 +349,8 @@ def evaluate(
             n_splits=n_splits,
             seed=seed,
             alpha=alpha,
+            aliases=bridge_aliases,
+            min_trainable=min_trainable,
         )
         if fold_frame is None and isinstance(core_result.get("folds"), pd.DataFrame):
             fold_frame = core_result["folds"]
@@ -281,8 +363,13 @@ def evaluate(
                 "target": target,
                 "status": core_result.get("status", "not_estimable"),
                 "reason": core_result.get("reason"),
+                "degenerate_reason": core_result.get("degenerate_reason"),
+                "n_trainable": core_result.get("n_trainable"),
+                "min_trainable": core_result.get("min_trainable"),
                 "notes": core_result.get("notes", []),
             }
+            if bridge_payload is not None:
+                payload["identity_bridge"] = _bridge_summary(bridge_payload, bridge)
             write_json(target_dir / FILE_EVALUATION, payload)
             payload["artifact"] = str(target_dir / FILE_EVALUATION)
             return payload
@@ -329,7 +416,7 @@ def evaluate(
     if features is not None:
         ablation = run_ablation(
             frame,
-            features,
+            evaluation_features,
             out_dir=None,
             models=("B2", "B3"),
             folds=fold_frame,
@@ -343,7 +430,7 @@ def evaluate(
             "reason": "no features were provided; the F1-F4 ablation cannot be evaluated",
         }
 
-    selectivity = fit_selectivity(frame, features)
+    selectivity = fit_selectivity(frame, evaluation_features)
     labels = label_summary(frame)
 
     per_group_residuals = {
@@ -377,6 +464,8 @@ def evaluate(
             "residuals_by_group": str(residual_path),
         },
     }
+    if bridge_payload is not None:
+        payload["identity_bridge"] = _bridge_summary(bridge_payload, bridge)
     write_json(target_dir / FILE_EVALUATION, payload)
     logger.info(
         "evaluate -> %s: models=%s ablation_steps=%d",
@@ -420,4 +509,5 @@ __all__ = [
     "evaluate",
     "fit_models",
     "import_workbook",
+    "link_identity_bridge",
 ]

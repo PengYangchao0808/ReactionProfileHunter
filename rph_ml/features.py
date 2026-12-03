@@ -16,6 +16,12 @@ The training view is deliberately assembled here rather than inside sklearn:
   feature can be joined, B2/B3 are marked "intrinsic features unavailable" but
   B0/B1 still run.
 * Combined-source/experiment identifiers are never used as features.
+* ``aliases`` (entity id -> observation-scoped id, or a sequence of ids) is an
+  optional identity bridge produced by :mod:`rph_ml.bridge`.  It rewrites (and,
+  for ambiguous/multi-target entities, duplicates) the long-table ``entity_id``
+  values before joining, so graph-native entity ids can meet the hash-based ids
+  of the observation ledger.  The caller's tables are never mutated and the
+  no-alias code path is unchanged.
 """
 
 from __future__ import annotations
@@ -60,6 +66,7 @@ class FeatureMatrices:
     missing_reasons: dict[str, Any] = field(default_factory=dict)
     tables_found: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    alias_report: dict[str, Any] = field(default_factory=dict)
 
     @property
     def has_intrinsic(self) -> bool:
@@ -191,6 +198,107 @@ def _hash_token(token: str, *, dim: int = _ENGINE_CONDITION_HASH_DIM) -> dict[st
     return {f"token_hash_{bucket:02d}": 1.0}
 
 
+# ---------------------------------------------------------------------------
+# identity aliases (graph-native entity id -> observation-scoped id)
+# ---------------------------------------------------------------------------
+
+
+def _normalize_aliases(aliases: Mapping[str, Any] | None) -> dict[str, list[str]]:
+    """Normalize ``entity_id -> id | [ids]`` to a deterministic mapping."""
+
+    if not aliases:
+        return {}
+    if not isinstance(aliases, Mapping):
+        raise ContractError("aliases must be a mapping of entity_id to observation-scoped id(s)")
+    normalized: dict[str, list[str]] = {}
+    for entity_id, targets in aliases.items():
+        if targets is None:
+            continue
+        if isinstance(targets, str):
+            values = [targets]
+        elif isinstance(targets, (list, tuple, set, frozenset)):
+            values = [str(value) for value in targets if value is not None]
+        else:
+            values = [str(targets)]
+        targets_clean = sorted(dict.fromkeys(value for value in values if value))
+        if targets_clean:
+            normalized[str(entity_id)] = targets_clean
+    return normalized
+
+
+def _apply_table_aliases(
+    table: pd.DataFrame,
+    alias_map: Mapping[str, Sequence[str]],
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Return a copy of ``table`` with aliased ``entity_id`` values expanded.
+
+    Rows whose ``entity_id`` appears in ``alias_map`` are rewritten to each
+    target id (in the target order), which duplicates a row when an entity maps
+    to several observation-scoped ids.  Rows without an alias keep their
+    original order and value, and the caller's frame is never mutated.
+    """
+
+    empty_stats: dict[str, Any] = {
+        "entities_matched": 0,
+        "source_rows": 0,
+        "output_rows": int(len(table)),
+        "duplicated_rows": 0,
+    }
+    if not alias_map or table.empty or "entity_id" not in table.columns:
+        return table, empty_stats
+
+    original_entities = table["entity_id"].astype(str).tolist()
+    positions: list[int] = []
+    targets: list[str] = []
+    matched_rows = 0
+    matched_entities: set[str] = set()
+    for position, entity_id in enumerate(original_entities):
+        wanted = [target for target in alias_map.get(entity_id, ()) if str(target) != entity_id]
+        if not wanted:
+            positions.append(position)
+            targets.append(entity_id)
+            continue
+        matched_rows += 1
+        matched_entities.add(entity_id)
+        for target in wanted:
+            positions.append(position)
+            targets.append(str(target))
+    if not matched_entities:
+        return table, empty_stats
+
+    frame = table.iloc[positions].copy().reset_index(drop=True)
+    frame["entity_id"] = pd.Series(targets, dtype=object)
+    stats = {
+        "entities_matched": len(matched_entities),
+        "source_rows": matched_rows,
+        "output_rows": int(len(frame)),
+        "duplicated_rows": int(len(frame) - len(table)),
+    }
+    return frame, stats
+
+
+def apply_feature_aliases(
+    features: Any,
+    aliases: Mapping[str, Any] | None,
+) -> dict[str, pd.DataFrame]:
+    """Resolve ``features`` and return normalized tables with aliases applied.
+
+    Only the intrinsic long tables (``species`` / ``path`` / ``pair`` / ``E2``)
+    are rewritten; ``E1`` condition tables and the identity of every row are
+    preserved.  With no aliases this is exactly :func:`resolve_feature_tables`.
+    """
+
+    tables = resolve_feature_tables(features)
+    alias_map = _normalize_aliases(aliases)
+    if not alias_map:
+        return tables
+    result = dict(tables)
+    for kind, table in tables.items():
+        if kind in {"species", "path", "pair", "E2"}:
+            result[kind] = _apply_table_aliases(table, alias_map)[0]
+    return result
+
+
 def _tokens(text: Any) -> list[str]:
     if text is None or (isinstance(text, float) and np.isnan(text)):
         return []
@@ -274,8 +382,13 @@ def build_feature_matrices(
     *,
     families: Sequence[str] | None = None,
     condition_features: Any = None,
+    aliases: Mapping[str, Any] | None = None,
 ) -> FeatureMatrices:
-    """Build the aligned intrinsic and condition design matrices."""
+    """Build the aligned intrinsic and condition design matrices.
+
+    ``aliases`` optionally rewrites graph-native entity ids to the
+    observation-scoped ids they were bridged to (see :mod:`rph_ml.bridge`).
+    """
 
     frame = load_observations(observations)
     tables = resolve_feature_tables(features)
@@ -290,6 +403,24 @@ def build_feature_matrices(
         for kind, table in tables.items()
         if kind in {"species", "path", "pair", "E2"}
     }
+    alias_map = _normalize_aliases(aliases)
+    alias_report: dict[str, Any] = {}
+    if alias_map:
+        aliased_tables: dict[str, pd.DataFrame] = {}
+        present_entities: set[str] = set()
+        entity_table_hits = 0
+        for kind, table in intrinsic_tables.items():
+            if "entity_id" in table.columns:
+                present_entities.update(table["entity_id"].astype(str))
+            aliased_table, stats = _apply_table_aliases(table, alias_map)
+            aliased_tables[kind] = aliased_table
+            if stats["entities_matched"]:
+                alias_report[kind] = stats
+                entity_table_hits += int(stats["entities_matched"])
+        intrinsic_tables = aliased_tables
+        alias_report["entity_table_hits"] = entity_table_hits
+        alias_report["n_entities_provided"] = len(alias_map)
+        alias_report["unused_entities"] = sorted(set(alias_map) - present_entities)
     notes: list[str] = []
     missing_reasons: dict[str, Any] = {}
 
@@ -383,10 +514,19 @@ def build_feature_matrices(
         }
     pathway_values = frame["pathway_id"].dropna()
     if pathway_values.empty:
-        missing_reasons["pathway_join"] = {
-            "status": "missing",
-            "reason": "observations.pathway_id is empty; path/pair feature joins are unavailable",
-        }
+        if alias_map and (alias_report.get("path") or alias_report.get("pair")):
+            missing_reasons["pathway_join"] = {
+                "status": "aliased",
+                "reason": (
+                    "observations.pathway_id is empty; path/pair feature rows joined through "
+                    "observation-scoped identity aliases instead of a pathway id"
+                ),
+            }
+        else:
+            missing_reasons["pathway_join"] = {
+                "status": "missing",
+                "reason": "observations.pathway_id is empty; path/pair feature joins are unavailable",
+            }
     entity_ids = frame["substrate_id"].dropna()
     if entity_ids.empty:
         missing_reasons["entity_join"] = {
@@ -438,6 +578,7 @@ def build_feature_matrices(
         missing_reasons=missing_reasons,
         tables_found=sorted(tables),
         notes=notes,
+        alias_report=alias_report,
     )
     logger.info(
         "built design matrices: observations=%d intrinsic_columns=%d condition_columns=%d families=%s",
@@ -463,6 +604,7 @@ def family_definitions() -> dict[str, tuple[str, ...]]:
 __all__ = [
     "FEATURE_TABLE_KEYS",
     "FeatureMatrices",
+    "apply_feature_aliases",
     "build_feature_matrices",
     "engine_condition_matrix",
     "family_definitions",
