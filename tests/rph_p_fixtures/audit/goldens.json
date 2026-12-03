@@ -1,0 +1,99 @@
+{
+  "schema_version": "rph_p_goldens.v1",
+  "description": "Independent-audit goldens for RPH-P Minimal V1.0. Derived from the frozen Wave-0 core/completed fixtures (tests/rph_p_fixtures/*.json); this directory is intentionally a sub-directory so the frozen Wave-0 manifest test (which enumerates the top-level *.json files) keeps passing.",
+  "source": {
+    "fixture_manifest": "tests/rph_p_fixtures/fixtures.json",
+    "rule_set_version": "rph-p-minimal-rules-1.0.0"
+  },
+  "goldens": {
+    "core_graph_direct_nitrone.json": {
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2,
+      "expected_path_ids": [
+        "path_4406e4c3d1ba",
+        "path_b40fb31f95f5"
+      ],
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ]
+    },
+    "completed_graph_direct_nitrone.json": {
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2,
+      "expected_path_ids": [
+        "path_4406e4c3d1ba",
+        "path_b40fb31f95f5"
+      ],
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ],
+      "expected_full_core_pes_paths": 2,
+      "expected_dissipation_edges": 3,
+      "hash_policy": "no content hashes are hardcoded: a contract revision re-baselines them, so the benchmark/tests derive hashes from the loaded fixture"
+    }
+  },
+  "record_expectations": {
+    "record_direct_predict.json": {
+      "golden_source": "core_graph_direct_nitrone.json",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2
+    },
+    "record_direct_explain.json": {
+      "golden_source": "core_graph_direct_nitrone.json",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2
+    }
+  },
+  "fault_classes": {
+    "element_isotope_change": {
+      "class_id": 1,
+      "description": "product element/isotope change (product formula mismatch)",
+      "expected_check_ids": [
+        "species.formula"
+      ]
+    },
+    "charge_destruction": {
+      "class_id": 2,
+      "description": "total charge is not conserved across the step",
+      "expected_check_ids": [
+        "core.conservation_charge"
+      ]
+    },
+    "bad_atom_mapping": {
+      "class_id": 3,
+      "description": "non-bijective atom maps or mismatched atom-map endpoints",
+      "expected_check_ids": [
+        "species.atom_maps",
+        "core.atom_map_endpoints"
+      ]
+    },
+    "spectator_skeleton_change": {
+      "class_id": 4,
+      "description": "extra bond edit on a non-centre spectator atom",
+      "expected_check_ids": [
+        "core.spectator_skeleton"
+      ]
+    },
+    "spectator_stereo_flip": {
+      "class_id": 5,
+      "description": "stereo configuration flipped on a spectator atom",
+      "expected_check_ids": [
+        "core.spectator_stereo"
+      ]
+    },
+    "missing_legal_enumeration": {
+      "class_id": 6,
+      "description": "a registered golden path is missing from the enumeration",
+      "expected_check_ids": [
+        "golden.path_count",
+        "golden.path_ids"
+      ]
+    }
+  }
+}
