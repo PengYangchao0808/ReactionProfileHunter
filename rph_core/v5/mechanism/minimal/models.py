@@ -276,6 +276,14 @@ def core_graph_hash(graph: Mapping[str, Any]) -> str:
                     for change in _seq(item.get("bond_changes"))
                     if isinstance(change, Mapping)
                 ],
+                "charge_changes": [
+                    {
+                        "atom": str(change.get("atom")),
+                        "to": _int(change.get("to")),
+                    }
+                    for change in _seq(item.get("charge_changes"))
+                    if isinstance(change, Mapping)
+                ],
                 "site_id": _text(item.get("site_id")),
                 "regio_id": _text(item.get("regio_id")),
                 "stereo_id": _text(item.get("stereo_id")),
@@ -582,6 +590,10 @@ class ReactionStep:
     transition_state_id: str | None = None
     review_status: str = "approved"
     description: str = ""
+    #: Formal-charge changes that are part of the elementary step (e.g. nitrone
+    #: N+/O- neutralisation).  Each entry is ``{"atom": <AtomUID>, "to": <int>}``.
+    #: This is part of the chemistry: it enters :func:`core_graph_hash`.
+    charge_changes: tuple[Mapping[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -590,6 +602,7 @@ class ReactionStep:
             "reactants": list(self.reactants),
             "products": list(self.products),
             "bond_changes": [change.to_dict() for change in self.bond_changes],
+            "charge_changes": [dict(item) for item in self.charge_changes],
             "site_id": self.site_id,
             "regio_id": self.regio_id,
             "stereo_id": self.stereo_id,
@@ -618,6 +631,9 @@ class ReactionStep:
             transition_state_id=_optional_text(payload.get("transition_state_id")),
             review_status=_text(payload.get("review_status"), "approved") or "approved",
             description=_text(payload.get("description")),
+            charge_changes=tuple(
+                dict(item) for item in _seq(payload.get("charge_changes")) if _is_mapping(item)
+            ),
         )
 
 
@@ -861,6 +877,9 @@ class SpeciesCandidates:
     diagnostics: tuple[Mapping[str, Any], ...] = ()
     coverage: Mapping[str, Any] = field(default_factory=dict)
     rules: tuple[Mapping[str, Any], ...] = ()
+    #: Reaction family carried from the record.  ``identify_center`` uses it to
+    #: restrict rule matching to the recorded family; empty means "unknown".
+    reaction_type: str = ""
     #: EXPLAIN endpoint carried from the record (observed product), so that
     #: ``identify_center`` can match enumerated products without re-reading the
     #: record.  Empty for PREDICT.
@@ -874,6 +893,7 @@ class SpeciesCandidates:
             "mode": self.mode,
             "status": self.status,
             "activation_mode": self.activation_mode,
+            "reaction_type": self.reaction_type,
             "candidates": [candidate.to_dict() for candidate in self.candidates],
             "role_assignments": dict(self.role_assignments),
             "recovery": dict(self.recovery),
@@ -1281,6 +1301,11 @@ def validate_species_candidates(payload: Mapping[str, Any]) -> None:
         validate_species(candidate, label=f"species candidates.candidates[{index}]")
     observed = payload.get("observed", {})
     contracts.require_mapping(observed, "species candidates.observed")
+    reaction_type = _text(payload.get("reaction_type"))
+    if reaction_type and reaction_type not in REACTION_TYPES:
+        raise contracts.ContractError(
+            f"species candidates.reaction_type must be one of {list(REACTION_TYPES)}"
+        )
     _validate_diagnostics(payload.get("diagnostics", []), "species candidates.diagnostics")
     _validate_rule_refs(payload.get("rules", []), "species candidates.rules")
 
@@ -1330,6 +1355,23 @@ def _validate_core_graph_structure(payload: Mapping[str, Any], *, label: str) ->
             raise contracts.ContractError(
                 f"{step_label} bond-change endpoints reference undeclared species"
             )
+        for charge_index, change in enumerate(
+            contracts.require_sequence(item.get("charge_changes", []), f"{step_label}.charge_changes")
+        ):
+            change_label = f"{step_label}.charge_changes[{charge_index}]"
+            contracts.require_mapping(change, change_label)
+            _require_keys(change, ("atom", "to"), change_label)
+            atom = AtomUID.parse(change["atom"])
+            if atom.species_id not in (
+                set(map(str, reactants)) | set(map(str, products))
+            ):
+                raise contracts.ContractError(
+                    f"{change_label} references species {atom.species_id!r} outside the step"
+                )
+            try:
+                int(change["to"])
+            except (TypeError, ValueError):
+                raise contracts.ContractError(f"{change_label}.to must be an integer") from None
         if str(item.get("review_status") or "approved") not in REVIEW_STATUSES:
             raise contracts.ContractError(f"{step_label} has unknown review_status")
     for index, item in enumerate(pathways):

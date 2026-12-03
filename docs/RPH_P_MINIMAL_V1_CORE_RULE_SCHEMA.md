@@ -76,6 +76,8 @@ matched atom of the current SMARTS match.  Labels must be unique per side.
 
 For a `species_candidates` payload (roles from the record):
 
+0. `species_candidates.reaction_type`, when present, restricts rule matching to
+   that family; rules whose `content.reaction_type` differs are skipped.
 1. Match `active_species.smarts` against every candidate whose role is
    `active_species`; match `dipolarophile.smarts` against every candidate whose
    role is `dipolarophile`.
@@ -113,6 +115,24 @@ For a `species_candidates` payload (roles from the record):
 9. Coverage: every matched site that the rule cannot support (e.g. an
    unsupported stereo combination) is a `COVERAGE_TRUNCATED` diagnostic and
    the graph `coverage.complete` is `false`; never silently drop a site.
+
+### Step charge changes (contract revision 2)
+
+Formal-charge edits are part of the elementary step and are recorded on the
+step as::
+
+    "charge_changes": [{"atom": "<AtomUID>", "to": 0}, ...]
+
+They are validated by `models.validate_core_graph`, participate in
+`models.core_graph_hash`, and must be applied by any independent replay (see
+`molecule.replay_step` / the audit workstream).  This closes the contract gap
+that let nitrone N+/O- neutralisation escape the content hash.
+
+### Rule label arity
+
+`atom_labels` must list **exactly one label per SMARTS atom, in SMARTS atom
+order**; the executor resolves labels positionally.  A shorter/longer list is
+a contract error at execution time, not a fuzzy match.
 
 ### Status rules for `identify_center`
 

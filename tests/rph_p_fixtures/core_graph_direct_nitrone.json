@@ -1,7 +1,7 @@
 {
   "schema_version": "core_reaction_graph.v1",
-  "graph_id": "cg_248225093b74",
-  "core_graph_hash": "sha256:fe982efac3dec0f2fbc5d8ee018f1564e07e096e0bcec155712d2e0594f86617",
+  "graph_id": "cg_7c298a022704",
+  "core_graph_hash": "sha256:b1c7ea8a2ae0daa7a3d42a0aaf8dbc37a0ac63524f423ef56ab132278aae90fc",
   "reaction_type": "nitrone_3_2",
   "template_rule": "nitrone_3_2_direct",
   "activation_mode": "DIRECT",
@@ -153,6 +153,7 @@
           "b_xyz_index": null
         }
       ],
+      "charge_changes": [],
       "site_id": "nitrone_C=N+-O-",
       "regio_id": "O-W",
       "stereo_id": "re",
@@ -205,6 +206,7 @@
           "b_xyz_index": null
         }
       ],
+      "charge_changes": [],
       "site_id": "nitrone_C=N+-O-",
       "regio_id": "O-W",
       "stereo_id": "si",

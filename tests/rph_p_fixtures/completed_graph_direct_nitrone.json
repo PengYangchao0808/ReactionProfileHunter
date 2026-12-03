@@ -1,13 +1,13 @@
 {
   "schema_version": "completed_reaction_graph.v1",
-  "graph_id": "crg_604391e8bb93",
-  "completed_graph_hash": "sha256:55c253a8fd5a6b83788102910f4ce0d64af0aacded41e154f67e74959766cb5e",
-  "core_graph_hash": "sha256:fe982efac3dec0f2fbc5d8ee018f1564e07e096e0bcec155712d2e0594f86617",
+  "graph_id": "crg_995f9e3d7a89",
+  "completed_graph_hash": "sha256:c1bf478ac40a28114c808319f3c8e063f85c0848513cd79c42ac38af8287dea2",
+  "core_graph_hash": "sha256:b1c7ea8a2ae0daa7a3d42a0aaf8dbc37a0ac63524f423ef56ab132278aae90fc",
   "status": "READY",
   "core_graph": {
     "schema_version": "core_reaction_graph.v1",
-    "graph_id": "cg_248225093b74",
-    "core_graph_hash": "sha256:fe982efac3dec0f2fbc5d8ee018f1564e07e096e0bcec155712d2e0594f86617",
+    "graph_id": "cg_7c298a022704",
+    "core_graph_hash": "sha256:b1c7ea8a2ae0daa7a3d42a0aaf8dbc37a0ac63524f423ef56ab132278aae90fc",
     "reaction_type": "nitrone_3_2",
     "template_rule": "nitrone_3_2_direct",
     "activation_mode": "DIRECT",
@@ -159,6 +159,7 @@
             "b_xyz_index": null
           }
         ],
+        "charge_changes": [],
         "site_id": "nitrone_C=N+-O-",
         "regio_id": "O-W",
         "stereo_id": "re",
@@ -211,6 +212,7 @@
             "b_xyz_index": null
           }
         ],
+        "charge_changes": [],
         "site_id": "nitrone_C=N+-O-",
         "regio_id": "O-W",
         "stereo_id": "si",

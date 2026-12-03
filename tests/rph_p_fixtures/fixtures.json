@@ -49,8 +49,8 @@
     }
   },
   "goldens": {
-    "direct_core_graph_hash": "sha256:fe982efac3dec0f2fbc5d8ee018f1564e07e096e0bcec155712d2e0594f86617",
-    "direct_completed_graph_hash": "sha256:55c253a8fd5a6b83788102910f4ce0d64af0aacded41e154f67e74959766cb5e",
+    "direct_core_graph_hash": "sha256:b1c7ea8a2ae0daa7a3d42a0aaf8dbc37a0ac63524f423ef56ab132278aae90fc",
+    "direct_completed_graph_hash": "sha256:c1bf478ac40a28114c808319f3c8e063f85c0848513cd79c42ac38af8287dea2",
     "direct_product_species_id": "sp_90effaabd8e4",
     "direct_path_ids": [
       "path_4406e4c3d1ba",

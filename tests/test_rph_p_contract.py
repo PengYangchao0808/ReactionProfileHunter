@@ -169,6 +169,38 @@ def test_core_graph_hash_detects_bond_change_edits() -> None:
     assert models.core_graph_hash(mutated) != baseline
 
 
+def test_core_graph_hash_detects_charge_changes() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    graph["steps"][0]["charge_changes"] = [
+        {"atom": graph["steps"][0]["bond_changes"][0]["a"], "to": 0}
+    ]
+    baseline = models.core_graph_hash(graph)
+    graph["steps"][0]["charge_changes"][0]["to"] = 1
+    assert models.core_graph_hash(graph) != baseline
+
+
+def test_core_graph_validates_charge_changes() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    graph["steps"][0]["charge_changes"] = [
+        {"atom": graph["steps"][0]["bond_changes"][0]["a"], "to": 0}
+    ]
+    graph["core_graph_hash"] = models.core_graph_hash(graph)
+    models.validate_core_graph(graph)
+    graph["steps"][0]["charge_changes"][0]["atom"] = "sp_unknown:0"
+    graph["core_graph_hash"] = models.core_graph_hash(graph)
+    with pytest.raises(contracts.ContractError):
+        models.validate_core_graph(graph)
+
+
+def test_species_candidates_reaction_type_is_scoped() -> None:
+    candidates = load("species_candidates_direct.json")
+    candidates["reaction_type"] = "nitrone_3_2"
+    models.validate_species_candidates(candidates)
+    candidates["reaction_type"] = "not_a_family"
+    with pytest.raises(contracts.ContractError):
+        models.validate_species_candidates(candidates)
+
+
 # ---------------------------------------------------------------------------
 # legacy projection + planning (the early acceptance item)
 # ---------------------------------------------------------------------------
