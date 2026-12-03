@@ -160,6 +160,16 @@ def _merge_sides(*sides: Iterable[Any]) -> list[dict[str, Any]]:
     ]
 
 
+#: Dissipation edge kind -> reaction-node evidence state vocabulary.  The
+#: dissipation spec keeps its own edge evidence wording ("pending"), while the
+#: completed graph (and the independent audit) uses the frozen node vocabulary.
+NODE_EVIDENCE_STATE_BY_EDGE_KIND = {
+    "EXPLICIT_EDGE": "confirmed",
+    "HYPOTHETICAL_EDGE": "hypothetical",
+    "EFFECTIVE_CHANNEL": "effective",
+}
+
+
 def _evidence_state_for_edge(edge: Mapping[str, Any]) -> str:
     """Evidence state implied by a dissipation edge, enforcing its own kind.
 
@@ -190,7 +200,7 @@ def _evidence_state_for_edge(edge: Mapping[str, Any]) -> str:
             raise contracts.ContractError(
                 f"explicit dissipation edge {edge.get('edge_id')!r} failed element conservation"
             )
-    return expected
+    return NODE_EVIDENCE_STATE_BY_EDGE_KIND[kind]
 
 
 def _evaluation_protocol() -> dict[str, Any]:
@@ -504,7 +514,11 @@ def _dissipation_nodes(
                 path_ids=[],
                 edge_ids=[edge_id],
                 evidence_state=_evidence_state_for_edge(edge),
-                trigger=dict(edge.get("trigger") or {}),
+                trigger={
+                    **dict(edge.get("trigger") or {}),
+                    "loss_type": str(edge["loss_type"]),
+                    "edge_kind": str(edge["kind"]),
+                },
                 description=f"{edge['kind']}: {edge['loss_type']}",
             )
         )

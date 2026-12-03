@@ -92,42 +92,46 @@ def main(argv: list[str] | None = None) -> int:
     direct_predict = load("record_direct_predict.json")
     direct_explain = load("record_direct_explain.json")
     condensation_explain = load("record_condensation_explain.json")
+    runs: dict[str, dict[str, Any]] = {}
 
     # -- baseline contract imports -----------------------------------------
     checks.check("contract imports", lambda: f"{models.RULE_SET_VERSION}")
 
-    def run_record(record: dict[str, Any], name: str) -> dict[str, Any]:
-        return api.run_record(record, mode=record.get("mode", "predict"), out_dir=out_dir / name)
+    def run_record(record: dict[str, Any], name: str) -> str:
+        runs[name] = api.run_record(
+            record, mode=record.get("mode", "predict"), out_dir=out_dir / name
+        )
+        return _run(runs[name])
 
-    direct_predict_run = checks.check(
-        "direct PREDICT full pipeline", lambda: _run(run_record(direct_predict, "direct_predict"))
+    checks.check(
+        "direct PREDICT full pipeline", lambda: run_record(direct_predict, "direct_predict")
     )
-    direct_explain_run = checks.check(
-        "direct EXPLAIN full pipeline", lambda: _run(run_record(direct_explain, "direct_explain"))
+    checks.check(
+        "direct EXPLAIN full pipeline", lambda: run_record(direct_explain, "direct_explain")
     )
-    condensation_run = checks.check(
+    checks.check(
         "condensation EXPLAIN full pipeline",
-        lambda: _run(run_record(condensation_explain, "condensation_explain")),
+        lambda: run_record(condensation_explain, "condensation_explain"),
     )
 
-    if direct_predict_run and direct_explain_run:
+    if "direct_predict" in runs and "direct_explain" in runs:
         checks.check(
             "PREDICT/EXPLAIN enumerate the same core chemistry",
-            lambda: _same_core(direct_predict_run, direct_explain_run),
+            lambda: _same_core(runs["direct_predict"], runs["direct_explain"]),
         )
         checks.check(
             "two attack paths -> two independent TS work orders",
-            lambda: _plan(direct_explain_run, args.level),
+            lambda: _plan(runs["direct_explain"], args.level),
         )
         checks.check(
             "audited graph projects for computation",
-            lambda: _project(direct_explain_run),
+            lambda: _project(runs["direct_explain"]),
         )
 
-    if condensation_run:
+    if "condensation_explain" in runs:
         checks.check(
             "in-situ condensation reaches an audited core mapping",
-            lambda: _condensation(condensation_run),
+            lambda: _condensation(runs["condensation_explain"]),
         )
 
     summary["checks"] = checks.rows

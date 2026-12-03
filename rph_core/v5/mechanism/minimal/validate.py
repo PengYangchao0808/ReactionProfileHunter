@@ -1649,8 +1649,15 @@ def _check_completed(
     denominator_sets = [
         item for item in _as_list(model_spec.get("denominator_sets")) if isinstance(item, Mapping)
     ]
-    if not denominator_sets:
-        denominator_issues.append("model_spec.denominator_sets is empty")
+    approved_core_paths = [
+        path
+        for path in _as_list(core.get("pathways"))
+        if isinstance(path, Mapping) and _text(path.get("review_status") or "approved") == "approved"
+    ]
+    if not denominator_sets and approved_core_paths:
+        denominator_issues.append(
+            "model_spec.denominator_sets is empty while the core graph has approved paths"
+        )
     for entry in denominator_sets:
         set_id = _text(entry.get("set_id"))
         if not set_id:
@@ -1720,7 +1727,16 @@ def _check_completed(
                     for ref in _as_list(reaction.get("reactants"))
                 )
             )
-            key = (stage, _text(trigger.get("rule_id")), reactants)
+            # A loss account is unique per (stage, rule, loss type, reactants).
+            # The compiler records the edge's loss type in the reaction trigger;
+            # without it, distinct stage-3 channels on the same species would be
+            # indistinguishable and wrongly reported as double counting.
+            key = (
+                stage,
+                _text(trigger.get("rule_id")),
+                _text(trigger.get("loss_type")),
+                reactants,
+            )
             if key in loss_accounts:
                 evidence_issues.append(
                     f"loss {key!r} is accounted twice "

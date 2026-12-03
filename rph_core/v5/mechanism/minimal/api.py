@@ -25,7 +25,7 @@ import inspect as _pyinspect
 import json
 import logging
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from rph_core.v5 import contracts
 from rph_core.v5.mechanism.minimal import models
@@ -265,7 +265,19 @@ def run_record(
     core_graph = identify_center(candidates, mode=mode)
     artifacts["core_graph"] = core_graph
     if core_graph["status"] != "READY":
+        # Never fabricate peripheral/compilation artifacts for chemistry that was
+        # not even enumerated: downstream consumers must see the unresolved gap.
         unresolved.append(_unresolved(record_id, "identify", core_graph["status"], core_graph))
+        if out_dir is not None:
+            _write_artifacts(artifacts, Path(out_dir), unresolved)
+        return {
+            "record_id": record_id,
+            "mode": mode,
+            "status": core_graph["status"],
+            "artifacts": artifacts,
+            "validation": {},
+            "unresolved": unresolved,
+        }
 
     dissipation = enumerate_dissipation(core_graph, inspection, candidates)
     artifacts["dissipation"] = dissipation
@@ -283,15 +295,7 @@ def run_record(
         status = "INVALID"
 
     if out_dir is not None:
-        target = Path(out_dir)
-        for kind, payload in artifacts.items():
-            write_artifact(kind, payload, target)
-        unresolved_path = target / models.FILE_UNRESOLVED
-        unresolved_path.parent.mkdir(parents=True, exist_ok=True)
-        unresolved_path.write_text(
-            "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in unresolved),
-            encoding="utf-8",
-        )
+        _write_artifacts(artifacts, Path(out_dir), unresolved)
 
     return {
         "record_id": record_id,
@@ -301,6 +305,21 @@ def run_record(
         "validation": validation,
         "unresolved": unresolved,
     }
+
+
+def _write_artifacts(
+    artifacts: Mapping[str, Mapping[str, Any]],
+    target: Path,
+    unresolved: Sequence[Mapping[str, Any]],
+) -> None:
+    for kind, payload in artifacts.items():
+        write_artifact(kind, payload, target)
+    unresolved_path = target / models.FILE_UNRESOLVED
+    unresolved_path.parent.mkdir(parents=True, exist_ok=True)
+    unresolved_path.write_text(
+        "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in unresolved),
+        encoding="utf-8",
+    )
 
 
 def _unresolved(

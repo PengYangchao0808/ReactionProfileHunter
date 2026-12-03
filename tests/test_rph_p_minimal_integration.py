@@ -194,6 +194,30 @@ def _mutate_step_product(graph: dict) -> dict:
     return _refresh_hash(graph)
 
 
+def _mutate_atom_maps(graph: dict) -> dict:
+    """Non-bijective external atom mapping (contract-level corruption)."""
+    active = next(item for item in graph["species"] if item["role"] == "active_species")
+    active["atom_maps"][1] = active["atom_maps"][0]
+    return _refresh_hash(graph)
+
+
+def _mutate_spectator_bond(graph: dict) -> dict:
+    """Undeclared change on a spectator (phenyl) bond inside the product."""
+    product = next(item for item in graph["species"] if item["role"] == "product")
+    species_id = product["species_id"]
+    graph["steps"][0]["bond_changes"].append(
+        {
+            "op": "change_order",
+            "a": f"{species_id}:6",
+            "b": f"{species_id}:7",
+            "order": 2.0,
+            "a_xyz_index": None,
+            "b_xyz_index": None,
+        }
+    )
+    return _refresh_hash(graph)
+
+
 # ---------------------------------------------------------------------------
 # Wave 2 — diagnosis and recovery
 # ---------------------------------------------------------------------------

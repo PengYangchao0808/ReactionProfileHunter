@@ -415,14 +415,20 @@ def _evidence_match(product: Mapping[str, Any], observed_smiles: str) -> str:
         return "none"
     try:
         observed = molecule.parse_smiles(observed_smiles)
+        observed_canonical = molecule.canonical_smiles(observed_smiles)
     except ValueError:
         return "none"
     product_smiles = str(product.get("smiles") or "")
-    if bool(product.get("stereo_defined")):
-        try:
-            return "exact" if molecule.canonical_smiles(observed_smiles) == product_smiles else "none"
-        except ValueError:  # pragma: no cover - defensive
-            return "none"
+    if observed_canonical == product_smiles and bool(product.get("stereo_defined")):
+        # "exact" is reserved for a full isomeric match of a stereo-defined
+        # product; otherwise the honest verdict is a connectivity match.
+        return "exact"
+    # A constructed product may carry defined stereo inherited from the
+    # substrate while newly formed centres stay unspecified (the rule declares
+    # ``product_stereo: unspecified``).  The connectivity match is therefore
+    # attempted regardless of the constructed product's stereo flag; an
+    # observed stereo configuration that the rule does not enumerate is a
+    # coverage question, not a "wrong product" verdict.
     product_connectivity = Chem.MolToSmiles(
         molecule.parse_smiles(product_smiles), isomericSmiles=False
     )

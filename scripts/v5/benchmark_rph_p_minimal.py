@@ -222,8 +222,11 @@ def discover_fixture_cases(
         expectation = record_expectations.get(name, {})
         golden_source = expectation.get("golden_source")
         case_golden = dict(registered.get(golden_source, {})) if golden_source else {}
+        expected_status = expectation.get(
+            "expected_status", entry.get("expected_status")
+        )
         expected = {
-            "expected_status": expectation.get("expected_status", entry.get("expected_status")),
+            "expected_status": expected_status,
             "expected_paths": expectation.get("expected_paths"),
             "expected_products": expectation.get("expected_products"),
         }
@@ -236,7 +239,7 @@ def discover_fixture_cases(
                         "family": payload.get("reaction_type"),
                         "mode": entry.get("mode"),
                         "applicability": "supported"
-                        if entry.get("expected_status") == "READY"
+                        if expected_status == "READY"
                         else "out_of_rule",
                     },
                     "expected": expected,
@@ -524,6 +527,25 @@ def _golden_path_registration(case: Mapping[str, Any]) -> tuple[int, list[str] |
     return 0, None
 
 
+def _golden_product_ids(case: Mapping[str, Any]) -> set[str]:
+    """Chemistry-keyed golden endpoints (stable across rule/content revisions)."""
+
+    for source in (_mapping(case.get("goldens")), _mapping(case.get("expected"))):
+        ids = source.get("expected_product_species_ids")
+        if ids:
+            return {str(item) for item in _sequence(ids)}
+    return set()
+
+
+def _actual_product_ids(graph: Mapping[str, Any] | None) -> set[str]:
+    core = _core_graph(graph)
+    return {
+        str(path.get("product_species_id"))
+        for path in _sequence(core.get("pathways"))
+        if isinstance(path, Mapping)
+    }
+
+
 def _match_strength(case: Mapping[str, Any], record: Mapping[str, Any]) -> str:
     if record.get("actual_status") == ERROR_ENGINE_UNAVAILABLE:
         return "engine_unavailable"
@@ -714,6 +736,13 @@ def run_benchmark(
             actual_ids = _path_ids(graph) if graph else []
             if registered_ids is not None and actual_ids:
                 matched_paths = len(set(registered_ids) & set(actual_ids))
+                if matched_paths == 0:
+                    # Path ids are derived from rule content hashes and can be
+                    # re-baselined by a rule revision; the golden endpoint
+                    # species (content identity) is the stable chemistry key.
+                    golden_products = _golden_product_ids(case)
+                    if golden_products and _actual_product_ids(graph) == golden_products:
+                        matched_paths = min(len(actual_ids), registered_paths)
             elif actual_paths is not None:
                 matched_paths = min(actual_paths, registered_paths)
         record = {

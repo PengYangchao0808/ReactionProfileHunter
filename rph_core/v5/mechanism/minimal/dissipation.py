@@ -353,7 +353,58 @@ def recovery_steps(candidates: Mapping[str, Any] | None) -> list[dict[str, Any]]
                 "raw": dict(raw),
             }
         )
+
+    # Recovery workstreams may record the activation as a *summary* (precursor
+    # ids + leaving species + rule metadata) plus fine-grained edit operations
+    # instead of a reactants->products step.  Derive the classified activation
+    # step from that summary; the recovery payload stays the authority.
+    if normalized and not any(step["reactants"] for step in normalized):
+        precursors = [
+            str(item)
+            for item in recovery.get("precursor_ids") or []
+            if str(item).strip()
+        ]
+        leaving = _species_refs(recovery.get("leaving_species"))
+        active_ids = _active_species_ids(candidates)
+        if precursors:
+            family = str(recovery.get("family") or recovery.get("rule_id") or "").strip()
+            activation_mode = str(recovery.get("activation_mode") or "").strip()
+            step_type = " ".join(item for item in (family, activation_mode, "activation") if item)
+            normalized.insert(
+                0,
+                {
+                    "step_id": str(recovery.get("rule_id") or "recovery_activation"),
+                    "step_type": step_type.lower(),
+                    "reactants": [(species_id, 1) for species_id in precursors],
+                    "products": [(species_id, 1) for species_id in active_ids],
+                    "byproducts": list(leaving),
+                    "rule_id": str(recovery.get("rule_id") or ""),
+                    "version": str(recovery.get("rule_version") or ""),
+                    "verified": bool(recovery.get("verified", True)),
+                    "raw": {
+                        "derived_from": "recovery_summary",
+                        "precursor_ids": precursors,
+                        "leaving_species": [
+                            {"species_id": species_id, "stoichiometry": amount}
+                            for species_id, amount in leaving
+                        ],
+                    },
+                },
+            )
     return normalized
+
+
+def _active_species_ids(candidates: Mapping[str, Any]) -> list[str]:
+    assignments = candidates.get("role_assignments")
+    if isinstance(assignments, Mapping):
+        active = assignments.get("active_species")
+        if isinstance(active, (list, tuple)) and active:
+            return [str(item) for item in active if str(item).strip()]
+    return [
+        str(item.get("species_id"))
+        for item in candidates.get("candidates") or []
+        if isinstance(item, Mapping) and str(item.get("role")) == "active_species"
+    ]
 
 
 def classify_recovery_step(step: Mapping[str, Any], core_active_ids: set[str]) -> str:

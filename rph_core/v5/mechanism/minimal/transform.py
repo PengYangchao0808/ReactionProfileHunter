@@ -605,6 +605,7 @@ def _condense(
     return {
         "nitrone": nitrone,
         "water": water,
+        "precursors": [dict(hydroxylamine), dict(aldehyde)],
         "steps": steps,
         "atom_provenance": {
             nitrone_id: atom_provenance,
@@ -820,7 +821,7 @@ def _condensation_water(
     water = primary["water"]
     _assign_reactant_maps([nitrone] + dipolarophile)
 
-    candidates = [nitrone] + dipolarophile + [water]
+    candidates = [nitrone] + dipolarophile + [water] + list(primary.get("precursors") or [])
     product, product_diagnostics, _byproducts, product_invalid = _observed_product(record, mode)
     diagnostics.extend(product_diagnostics)
     if mode == "explain" and product is None:

@@ -40,14 +40,40 @@
       "expected_status": "READY",
       "expected_paths": 2,
       "expected_products": 1,
-      "expected_forming_bonds_per_path": 2
+      "expected_forming_bonds_per_path": 2,
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ]
     },
     "record_direct_explain.json": {
       "golden_source": "core_graph_direct_nitrone.json",
       "expected_status": "READY",
       "expected_paths": 2,
       "expected_products": 1,
-      "expected_forming_bonds_per_path": 2
+      "expected_forming_bonds_per_path": 2,
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ]
+    },
+    "record_condensation_predict.json": {
+      "golden_source": "core_graph_direct_nitrone.json",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2,
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ]
+    },
+    "record_condensation_explain.json": {
+      "golden_source": "core_graph_direct_nitrone.json",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2,
+      "expected_product_species_ids": [
+        "sp_90effaabd8e4"
+      ]
     }
   },
   "fault_classes": {

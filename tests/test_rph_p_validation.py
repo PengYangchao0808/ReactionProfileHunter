@@ -1116,13 +1116,16 @@ def test_discover_fixture_cases_uses_goldens_and_manifest() -> None:
     assert "record_direct_predict" in by_id
     assert "record_condensation_predict" in by_id
     assert by_id["record_direct_predict"]["pre_labelled_applicability"] == "supported"
-    assert by_id["record_condensation_predict"]["pre_labelled_applicability"] == "out_of_rule"
-    # the direct record expectations register the two golden attack paths so the
-    # golden-enumeration ratio has a real denominator once the pipeline runs
+    # The in-situ condensation record is recovered by the registered
+    # nitrone_condensation transform, so it reaches the same verified core
+    # golden as the direct record (Wave 2 integration).
+    assert by_id["record_condensation_predict"]["pre_labelled_applicability"] == "supported"
     direct = by_id["record_direct_predict"]
     assert direct["expected"]["expected_paths"] == 2
     assert direct["goldens"]["expected_paths"] == 2
-    assert by_id["record_condensation_predict"]["goldens"] == {}
+    condensation = by_id["record_condensation_predict"]
+    assert condensation["expected"]["expected_paths"] == 2
+    assert condensation["goldens"]["expected_product_species_ids"] == ["sp_90effaabd8e4"]
 
 
 
