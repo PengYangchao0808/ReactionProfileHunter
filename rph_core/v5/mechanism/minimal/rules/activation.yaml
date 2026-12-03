@@ -1,0 +1,264 @@
+# RPH-P Minimal V1.0 -- activation (precursor -> active species) transform rules.
+#
+# Owner: Workstream B (`rph-p/recovery`); write scope is limited to this file and
+# `postprocessing.yaml`.  Every file uses the frozen `rph_p_rule.v1` envelope
+# (see `minimal/rules.py`) and is accepted by `rules.load_rule_document`.
+#
+# CONTRACT GAP (reported to the integration lead): the frozen
+# `rules.load_rule_document` uses `yaml.safe_load`, i.e. exactly ONE rule document
+# per file, while this workstream owns exactly two rule files and needs five
+# transform rules.  The two files therefore carry a *family bundle* inside the
+# single envelope: `content.rules` maps `rule_id -> rule body`.  The recovery
+# loader (`inspect.load_transform_rules`) expands each bundle body into a normal
+# `rph_p_rule.v1` envelope with `rules.rule_document(...)`, so every rule still
+# has its own `rule_id`, `version`, `content_hash` and appears as a normal rule
+# reference in the `rules` block of every artifact.
+#
+# Rule body fields (owned by this workstream):
+#   stage, family, reaction_type, activation_mode, executor, requires_roles,
+#   optional_explain_roles, precursor_patterns (SMARTS + labelled atoms),
+#   product_pattern (active-species SMARTS + labelled atoms),
+#   leaving_species, preconditions, applicability (description + counterexamples),
+#   verified, verified_scope, diagnostic_codes.
+#
+# `verified: true`  -> executor path has a synthetic regression fixture.
+# `verified: false` -> registered for review only; the executor refuses it
+#                      (`UNSUPPORTED`) instead of guessing.
+#
+# Diagnostic codes used by this family (all frozen in `models.py`):
+#   INVALID_STRUCTURE, ELEMENT_DIFFERENCE, CHARGE_DIFFERENCE, SPIN_DIFFERENCE,
+#   MISSING_ROLE, MISSING_ACTIVE_SPECIES, SUSPECTED_MISSING_REAGENT,
+#   UNDEFINED_STEREOCHEMISTRY, NO_COMPATIBLE_RULE, MULTIPLE_COMPATIBLE_CANDIDATES,
+#   PRODUCT_MISMATCH, UNRECOVERABLE_POSTPROCESSING, COVERAGE_TRUNCATED
+
+schema_version: rph_p_rule.v1
+rule_id: activation_rules
+version: 1.0.0
+kind: transform
+family: activation
+description: >-
+  Registered activation transform rules (DIRECT passthrough, in-situ nitrone
+  condensation, bounded hydroxylamine oxidation).  Family bundle; see file
+  header for the one-document-per-file loader limitation.
+content:
+  bundle_schema: rph_p_transform_rule_bundle.v1
+  rules:
+    direct_active_species:
+      version: 1.0.0
+      family: direct
+      description: >-
+        Direct activation route: the record already carries the active species
+        and the dipolarophile.  No precursor chemistry is inferred; the executor
+        only rebuilds the declared species and, for EXPLAIN, attaches the
+        observed product endpoint.
+      stage: activation
+      reaction_type: nitrone_3_2
+      activation_mode: DIRECT
+      executor: direct_passthrough
+      requires_roles:
+        - active_species
+        - dipolarophile
+      optional_explain_roles:
+        - product
+      precursor_patterns: []
+      # For DIRECT the "product pattern" documents the motif the input active
+      # species must already present; it is not constructed by the executor.
+      product_pattern:
+        role: active_species
+        smarts: "[N+]([O-])=[C]"
+        atom_labels:
+          - N
+          - O
+          - C
+        constructed_from_precursors: false
+      leaving_species: []
+      preconditions:
+        - code: ACTIVE_SPECIES_PRESENT
+          description: the record must already declare the active 1,3-dipole.
+          required_roles:
+            - active_species
+        - code: DIPOLAROPHILE_PRESENT
+          description: the record must declare the 2-pi dipolarophile.
+          required_roles:
+            - dipolarophile
+      applicability:
+        description: >-
+          Registered direct nitrone [3+2] entry.  The active nitrone is a
+          declared compound; chemistry is never invented for this route.
+        counterexamples:
+          - a CONDENSATION record whose active nitrone is missing (see nitrone_condensation)
+          - a record whose "active_species" compound does not match the nitrone motif
+          - a record where the dipolarophile is absent (diagnosed NEEDS_COMPLETION)
+      verified: true
+      verified_scope: >-
+        Synthetic Wave-0 direct nitrone fixture
+        (tests/rph_p_fixtures/record_direct_{predict,explain}.json); endpoint
+        identities must stay content-identical to
+        tests/rph_p_fixtures/core_graph_direct_nitrone.json.
+      diagnostic_codes:
+        - MISSING_ROLE
+        - MISSING_ACTIVE_SPECIES
+        - PRODUCT_MISMATCH
+
+    nitrone_condensation:
+      version: 1.0.0
+      family: condensation
+      description: >-
+        In-situ nitrone formation: an N-alkyl/aryl hydroxylamine condenses with
+        an aldehyde to give the nitrone (active species) plus water.  The
+        recovered nitrone inherits the hydroxylamine N/O atoms and the aldehyde
+        carbonyl carbon; the aldehyde oxygen leaves as the water byproduct.
+      stage: activation
+      reaction_type: nitrone_3_2
+      activation_mode: CONDENSATION
+      executor: condensation_water
+      requires_roles:
+        - precursor
+        - precursor
+        - dipolarophile
+      optional_explain_roles:
+        - product
+      precursor_patterns:
+        - kind: hydroxylamine
+          role: precursor
+          smarts: "[NX3;H1][OX2;H1]"
+          atom_labels:
+            - N
+            - O
+          description: >-
+            N-alkyl/aryl hydroxylamine: neutral trivalent N bearing one hydrogen
+            and a neutral O-H.  N may be substituted by C/H; the executor keeps
+            the N-substituent untouched.
+        - kind: aldehyde
+          role: precursor
+          smarts: "[CX3;H1](=[OX1])[#6]"
+          atom_labels:
+            - C
+            - O
+            - R
+          description: >-
+            Aldehyde (not a ketone): trigonal carbonyl carbon bearing one
+            hydrogen and one carbon/heteroatom substituent.
+      # Labelled active-species product pattern.  Labels follow SMARTS atom
+      # order and must match the atoms the executor relabels.
+      product_pattern:
+        role: active_species
+        smarts: "[N+]([O-])=[C]"
+        atom_labels:
+          - N
+          - O
+          - C
+        constructed_from_precursors: true
+      leaving_species:
+        - name: water
+          smiles: "O"
+          formula: H2O
+          elements:
+            H: 2
+            O: 1
+          # The water oxygen is the aldehyde carbonyl oxygen (see provenance).
+      preconditions:
+        - code: HYDROXYLAMINE_PRECURSOR
+          description: one precursor must match the N-alkyl/aryl hydroxylamine SMARTS.
+        - code: ALDEHYDE_PRECURSOR
+          description: one precursor must be an aldehyde (ketones are rejected).
+        - code: WATER_ONLY_LEAVING_GROUP
+          description: >-
+            the only registered leaving species is water; an O-protected
+            hydroxylamine or an activated carbonyl releasing another molecule is
+            outside the verified scope.
+      applicability:
+        description: >-
+          In-situ nitrone condensation route for the synthetic Wave-2 fixture:
+          an N-methylhydroxylamine and an aromatic aldehyde condense to the same
+          C-phenyl-N-methylnitrone used by the direct fixture.
+        counterexamples:
+          - a ketone in place of the aldehyde (no water-only condensation)
+          - an O-protected hydroxylamine (different leaving group; see postprocessing)
+          - a hydroxylamine without an N-H (a quaternary N-oxide cannot condense)
+          - more than one compatible precursor pairing (reported REVIEW_REQUIRED)
+      verified: true
+      verified_scope: >-
+        Synthetic in-situ fixture
+        tests/rph_p_fixtures/record_condensation_{predict,explain}.json verified
+        end to end: the recovered nitrone species_id must equal the core graph
+        active species sp_6f30ccc74518 (content identity) with the aldehyde
+        oxygen retained as the water byproduct.  Real-data scope is not yet
+        audited; the rule is provisional outside the registered fixture.
+      diagnostic_codes:
+        - MISSING_ACTIVE_SPECIES
+        - MISSING_ROLE
+        - SUSPECTED_MISSING_REAGENT
+        - MULTIPLE_COMPATIBLE_CANDIDATES
+        - UNDEFINED_STEREOCHEMISTRY
+        - NO_COMPATIBLE_RULE
+
+    nitrone_oxidation:
+      version: 1.0.0
+      family: oxidation
+      description: >-
+        Bounded oxidation-like precursor activation: an N-alkyl hydroxylamine is
+        dehydrogenated (an N-H and a C-H on the N-substituent) to the nitrone.
+        The two hydrogen atoms are accepted by a declared external oxidant; no
+        oxidant-derived species is invented by the executor, and a record
+        without a declared oxidant stays NEEDS_COMPLETION.
+      stage: activation
+      reaction_type: nitrone_3_2
+      activation_mode: OXIDATION
+      executor: oxidation_dehydrogenation
+      requires_roles:
+        - precursor
+        - dipolarophile
+      optional_explain_roles:
+        - product
+      precursor_patterns:
+        - kind: hydroxylamine
+          role: precursor
+          smarts: "[NX3;H1][OX2;H1]"
+          atom_labels:
+            - N
+            - O
+          description: neutral N-alkyl hydroxylamine (N bears one H and an O-H).
+      product_pattern:
+        role: active_species
+        smarts: "[N+]([O-])=[C]"
+        atom_labels:
+          - N
+          - O
+          - C
+        constructed_from_precursors: true
+      # Dehydrogenation: two H atoms leave to the external oxidant, which is a
+      # bounded condition, not a modelled species.  Registering it as a leaving
+      # species would require inventing a reduced oxidant structure.
+      leaving_species: []
+      preconditions:
+        - code: EXTERNAL_OXIDANT
+          description: >-
+            the record must declare an external oxidant/oxidising condition.  The
+            oxidant is recorded as a bounded condition and is never converted
+            into a guessed product species.
+          required_conditions:
+            - oxidant
+        - code: N_ALKYL_HYDROXYLAMINE
+          description: >-
+            the hydroxylamine N must carry a carbon substituent with at least one
+            hydrogen that can become the nitrone C=N carbon.
+      applicability:
+        description: >-
+          Registered oxidation activation route.  Only the N-alkyl
+          hydroxylamine -> nitrone dehydrogenation is modelled; the oxidant
+          identity stays a condition and may not change the active-species
+          identity.
+        counterexamples:
+          - a record without a declared oxidant condition (stays NEEDS_COMPLETION)
+          - a hydroxylamine whose N-substituent has no C-H (no nitrone C=N can form)
+          - an O-protected hydroxylamine (needs postprocessing first)
+          - a record whose target is a different reaction family
+      verified: false
+      verified_scope: >-
+        PROVISIONAL: registered and executable only with an explicit oxidant
+        condition; no literature-verified instance has been audited in Wave 2.
+        The synthetic self-test is a unit-level check, not a chemical validation.
+      diagnostic_codes:
+        - SUSPECTED_MISSING_REAGENT
+        - NO_COMPATIBLE_RULE
