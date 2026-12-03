@@ -552,6 +552,177 @@ def _geometry_index_pair(edit: Mapping[str, Any]) -> tuple[int, int] | None:
     return (atom_a, atom_b)
 
 
+#: Bond-edit operations whose atom pair is a *forming/breaking contact*: the
+#: distance between the two atoms is the chemically meaningful TS coordinate.
+FORMING_EDIT_OPS: tuple[str, ...] = ("form", "break")
+
+#: Every operation that touches a bond.  ``change_order`` defines reaction-centre
+#: atoms but is **not** a forming distance.
+REACTION_CENTER_EDIT_OPS: tuple[str, ...] = ("form", "break", "change_order")
+
+
+def map_table_from_mapped_smiles(mapped_smiles: Any) -> dict[int, int]:
+    """Return ``{atom-map number: heavy-atom index}`` for a mapped SMILES.
+
+    V5's geometry provider (:mod:`rph_core.v5.planning.geometry`) keeps the
+    heavy-atom order of the mapped SMILES and appends hydrogens last, so for any
+    geometry derived from that SMILES the XYZ index of the atom carrying map
+    number ``n`` is that atom's index in the SMILES itself.  This is what makes
+    the atom-map -> XYZ resolution deterministic instead of a guess.
+
+    Returns ``{}`` when RDKit is unavailable, the SMILES is invalid, or it
+    carries no atom maps.
+    """
+
+    text = str(mapped_smiles or "").strip()
+    if not text:
+        return {}
+    try:  # RDKit is a declared dependency, but F must not hard-fail without it.
+        from rdkit import Chem
+    except ImportError:  # pragma: no cover - RDKit ships with the project venv
+        logger.debug("RDKit unavailable; cannot build a map table")
+        return {}
+    molecule = Chem.MolFromSmiles(text)
+    if molecule is None:
+        logger.debug("unparsable mapped SMILES; no map table")
+        return {}
+    table: dict[int, int] = {}
+    for index, atom in enumerate(molecule.GetAtoms()):
+        number = int(atom.GetAtomMapNum())
+        if number > 0:
+            table.setdefault(number, index)
+    return table
+
+
+def species_map_table(species: Mapping[str, Any]) -> dict[int, int]:
+    """Map table of one species' own geometry order."""
+
+    if not isinstance(species, Mapping):
+        return {}
+    candidates: list[Any] = [species.get("mapped_smiles")]
+    origin = _as_mapping(species.get("origin"))
+    candidates.extend([origin.get("mapped_smiles"), origin.get("map_to_xyz")])
+    for candidate in candidates:
+        if isinstance(candidate, Mapping):
+            table: dict[int, int] = {}
+            for key, value in candidate.items():
+                try:
+                    table[int(key)] = int(value)
+                except (TypeError, ValueError):
+                    table = {}
+                    break
+            if table:
+                return table
+            continue
+        table = map_table_from_mapped_smiles(candidate)
+        if table:
+            return table
+    return {}
+
+
+def step_reactant_map_table(
+    step: Mapping[str, Any],
+    species_lookup: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[int, int]:
+    """Map table of the geometry a step's TS is built from.
+
+    The real executor embeds the step's reactants in declared order (a
+    bimolecular step is embedded as ``"reactant_a.reactant_b"``), so the TS
+    geometry and the single-reactant active-species geometry share one index
+    space: the react side's mapped-SMILES order.
+    """
+
+    if not isinstance(step, Mapping):
+        return {}
+    lookup = species_lookup or {}
+    reactant_ids = [str(item) for item in step.get("reactants") or () if str(item)]
+    if not reactant_ids:
+        return {}
+    molecules: list[str] = []
+    for species_id in reactant_ids:
+        species = lookup.get(species_id)
+        mapped = "" if species is None else str(species.get("mapped_smiles") or "")
+        if not mapped:
+            return {}
+        molecules.append(mapped.strip())
+    if len(molecules) == 1:
+        return map_table_from_mapped_smiles(molecules[0])
+    return map_table_from_mapped_smiles(".".join(molecules))
+
+
+def resolve_edit_geometry_pair(
+    edit: Mapping[str, Any],
+    map_table: Mapping[int, int] | None = None,
+) -> tuple[int, int] | None:
+    """Resolve one bond edit to a 0-based geometry pair.
+
+    Priority: the explicitly resolved ``a_xyz_idx``/``b_xyz_idx`` (what Agent C
+    records once a real geometry exists), then the atom-map numbers translated
+    through ``map_table``.  The raw ``a``/``b`` are never returned as geometry
+    indices -- that is the index-space bug this helper exists to prevent.
+    """
+
+    explicit = _geometry_index_pair(edit)
+    if explicit is not None:
+        return explicit
+    if not map_table:
+        return None
+    try:
+        atom_a = int(edit.get("a"))
+        atom_b = int(edit.get("b"))
+    except (TypeError, ValueError):
+        return None
+    left = map_table.get(atom_a)
+    right = map_table.get(atom_b)
+    if left is None or right is None:
+        return None
+    if int(left) == int(right) or int(left) < 0 or int(right) < 0:
+        return None
+    return (int(left), int(right))
+
+
+def pairs_for_map_table(
+    step: Mapping[str, Any],
+    map_table: Mapping[int, int] | None = None,
+    *,
+    ops: Sequence[str] = FORMING_EDIT_OPS,
+    natoms: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], str | None]:
+    """Resolve a step's bond edits to geometry pairs in one index space.
+
+    Returns ``(pairs, reason)``.  ``reason`` is ``None`` on success,
+    ``"forming_bonds_unindexed"`` when at least one selected edit cannot be
+    resolved (partial resolution is never returned -- a half-resolved pair set
+    would silently compute half the chemistry), ``"geometry_index_invalid"``
+    when a resolved pair exceeds ``natoms``, and ``"no_reaction_center_definition"``
+    when the step declares no edit for the requested operations.
+    """
+
+    if not isinstance(step, Mapping):
+        return (), "no_reaction_center_definition"
+    editable = [edit for edit in (step.get("bond_edits") or ()) if isinstance(edit, Mapping)]
+    selected = (
+        [edit for edit in editable if str(edit.get("op") or "") in set(ops)]
+        if ops
+        else editable
+    )
+    if not selected:
+        return (), "no_reaction_center_definition"
+
+    pairs: list[tuple[int, int]] = []
+    for edit in selected:
+        pair = resolve_edit_geometry_pair(edit, map_table)
+        if pair is None:
+            return (), "forming_bonds_unindexed"
+        if natoms is not None and (max(pair) >= int(natoms) or min(pair) < 0):
+            return (), "geometry_index_invalid"
+        if pair not in pairs and (pair[1], pair[0]) not in pairs:
+            pairs.append(pair)
+    if not pairs:
+        return (), "no_reaction_center_definition"
+    return tuple(pairs), None
+
+
 def step_forming_pairs(step: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
     """Return the forming-bond geometry pairs of a step in declaration order.
 
@@ -560,7 +731,8 @@ def step_forming_pairs(step: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
     numbers (``a``/``b``) live in a different index space and would silently
     measure the wrong atoms.  Use :func:`step_forming_pairs_status` when the
     caller needs to tell "no reaction center declared" apart from "declared but
-    not yet resolved".
+    not yet resolved", and prefer :func:`step_forming_pairs_resolved` when the
+    graph and the species' mapped SMILES are both available.
     """
 
     pairs: list[tuple[int, int]] = []
@@ -583,24 +755,162 @@ def step_forming_pairs(step: Mapping[str, Any]) -> tuple[tuple[int, int], ...]:
     return tuple(pairs)
 
 
+def _lenient_pairs(
+    step: Mapping[str, Any],
+    map_table: Mapping[int, int] | None,
+    *,
+    ops: Sequence[str],
+    natoms: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], bool]:
+    """Collect every *resolvable* edit pair, skipping unresolved ones.
+
+    Returns ``(pairs, out_of_range)``.  This is the historical "best effort"
+    behaviour used to declare a reaction centre; forming distances use the
+    stricter :func:`pairs_for_map_table` instead.
+    """
+
+    if not isinstance(step, Mapping):
+        return (), False
+    pairs: list[tuple[int, int]] = []
+    out_of_range = False
+    for edit in step.get("bond_edits") or ():
+        if not isinstance(edit, Mapping):
+            continue
+        if ops and str(edit.get("op") or "") not in set(ops):
+            continue
+        pair = resolve_edit_geometry_pair(edit, map_table)
+        if pair is None:
+            continue
+        if natoms is not None and (max(pair) >= int(natoms) or min(pair) < 0):
+            out_of_range = True
+            continue
+        if pair not in pairs and (pair[1], pair[0]) not in pairs:
+            pairs.append(pair)
+    return tuple(pairs), out_of_range
+
+
 def step_forming_pairs_status(
     step: Mapping[str, Any],
+    *,
+    species_lookup: Mapping[str, Mapping[str, Any]] | None = None,
+    natoms: int | None = None,
 ) -> tuple[tuple[tuple[int, int], ...], str | None]:
-    """Return ``(pairs, reason)`` for a step's forming bonds.
+    """Return ``(pairs, reason)`` for a step's reaction-centre bonds.
 
     ``reason`` is ``None`` when geometry pairs resolved, ``"forming_bonds_unindexed"``
     when the step declares bond edits that still lack XYZ indices, and
     ``"no_reaction_center_definition"`` when no edit is declared at all.
+    Resolved edits are kept even when a sibling edit is unresolved (the
+    historical reaction-centre behaviour); use
+    :func:`step_forming_pairs_resolved` when a fully resolved forming-contact
+    set is required.
+
+    When ``species_lookup`` is supplied and the graph has no resolved
+    ``a_xyz_idx`` yet, the pairs are resolved through the step's reactant
+    mapped SMILES (see :func:`map_table_from_mapped_smiles`).  The two index
+    spaces are never mixed: a pair is either explicit geometry or a translated
+    atom-map pair.
     """
 
-    pairs = step_forming_pairs(step)
+    table = step_reactant_map_table(step, species_lookup) if species_lookup else {}
+    pairs, out_of_range = _lenient_pairs(
+        step, table, ops=REACTION_CENTER_EDIT_OPS, natoms=natoms
+    )
     if pairs:
         return pairs, None
+    if out_of_range:
+        return (), "geometry_index_invalid"
+    fallback, fallback_out_of_range = _lenient_pairs(
+        step, table, ops=(), natoms=natoms
+    )
+    if fallback:
+        return fallback, None
+    if fallback_out_of_range:
+        return (), "geometry_index_invalid"
     declared = [
         edit for edit in (step.get("bond_edits") or ()) if isinstance(edit, Mapping)
     ]
     if declared:
         return (), "forming_bonds_unindexed"
+    return (), "no_reaction_center_definition"
+
+
+def step_forming_pairs_resolved(
+    step: Mapping[str, Any],
+    species_lookup: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    ops: Sequence[str] = FORMING_EDIT_OPS,
+    natoms: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], str | None, str | None]:
+    """Return ``(pairs, reason, space)`` for a step's forming/breaking contacts.
+
+    ``space`` is ``"explicit_xyz"`` when every pair came from
+    ``a_xyz_idx``/``b_xyz_idx``, ``"mapped_smiles"`` when the atom-map numbers
+    were translated through the step's reactant map table, and ``None`` when
+    nothing resolved.  Callers that write evidence should record ``space`` so a
+    reader can audit which index space the distances belong to.
+    """
+
+    explicit, explicit_reason = pairs_for_map_table(
+        step, None, ops=ops, natoms=natoms
+    )
+    if explicit_reason is None and explicit:
+        return explicit, None, "explicit_xyz"
+    table = step_reactant_map_table(step, species_lookup) if species_lookup else {}
+    if table:
+        translated, translated_reason = pairs_for_map_table(
+            step, table, ops=ops, natoms=natoms
+        )
+        if translated_reason is None and translated:
+            return translated, None, "mapped_smiles"
+        if translated_reason is not None:
+            return (), translated_reason, None
+    return (), explicit_reason or "no_reaction_center_definition", None
+
+
+def species_forming_pairs_status(
+    species: Mapping[str, Any],
+    step: Mapping[str, Any],
+    *,
+    natoms: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], str | None]:
+    """Resolve a step's forming pairs in *one species'* geometry index space.
+
+    F2 measures the reaction-centre geometry of a species' own conformers, and
+    a conformer keeps its species' mapped-SMILES order; the product's geometry
+    therefore needs the product's map table, not the reactant's.
+    """
+
+    table = species_map_table(species)
+    if not table:
+        return species_forming_pairs_bonds_only(species, natoms=natoms)
+    pairs, reason = pairs_for_map_table(
+        step, table, ops=FORMING_EDIT_OPS, natoms=natoms
+    )
+    if reason is None and pairs:
+        return pairs, None
+    pairs, reason = pairs_for_map_table(
+        step, table, ops=REACTION_CENTER_EDIT_OPS, natoms=natoms
+    )
+    if reason is None and pairs:
+        return pairs, None
+    return (), reason or "forming_bonds_unindexed"
+
+
+def species_forming_pairs_bonds_only(
+    species: Mapping[str, Any],
+    *,
+    natoms: int | None = None,
+) -> tuple[tuple[tuple[int, int], ...], str | None]:
+    """Fall back to reaction-centre bonds declared on the species/asset evidence."""
+
+    declared = species_reaction_center_bonds(species)
+    if declared:
+        if natoms is not None and any(
+            max(pair) >= int(natoms) or min(pair) < 0 for pair in declared
+        ):
+            return (), "geometry_index_invalid"
+        return declared, None
     return (), "no_reaction_center_definition"
 
 

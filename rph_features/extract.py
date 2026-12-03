@@ -13,7 +13,8 @@ measured values; those belong to Agent T.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import pandas as pd
@@ -41,6 +42,7 @@ class ExtractionContext:
     manifest_validation: dict[str, dict[str, Any]] = field(default_factory=dict)
     manifest_seen: set[str] = field(default_factory=set)
     f3_evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
+    f2_ensembles: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -139,6 +141,42 @@ def _candidate_assets(
     return method_candidates, None
 
 
+def _derived_center_declaration(
+    ctx: ExtractionContext,
+    species: Mapping[str, Any],
+) -> tuple[tuple[int, ...] | None, tuple[tuple[int, int], ...] | None, str | None]:
+    """Derive the reaction centre from the step's bond edits in the species' space.
+
+    ``resolve_species_center_atoms``/``_bonds`` only read *declared* atom/pair
+    lists, so a graph that declares its chemistry as bond edits (the normal V5
+    output) leaves F1's charge/bond-order features reporting
+    ``no_reaction_center_definition`` even though the reaction centre is fully
+    defined.  Resolving the edits through the species' own mapped-SMILES index
+    space gives the same indices a conformer or optimised geometry uses.
+
+    Returns ``(atoms, pairs, reason)`` where ``reason`` is only set when nothing
+    could be derived.
+    """
+
+    species_id = str(species.get("species_id") or "")
+    if not species_id:
+        return None, None, "no_reaction_center_definition"
+    graph = ctx.graph if isinstance(ctx.graph, Mapping) else {}
+    reason: str | None = "no_reaction_center_definition"
+    for step in sources.graph_steps(graph):
+        reactants = {str(item) for item in step.get("reactants") or ()}
+        products = {str(item) for item in step.get("products") or ()}
+        if species_id not in reactants and species_id not in products:
+            continue
+        pairs, step_reason = sources.species_forming_pairs_status(species, step)
+        if pairs:
+            atoms = tuple(sorted({int(atom) for pair in pairs for atom in pair}))
+            return atoms, pairs, None
+        if step_reason:
+            reason = step_reason
+    return None, None, reason
+
+
 def _f1_features(
     ctx: ExtractionContext,
     species: Mapping[str, Any],
@@ -206,9 +244,17 @@ def _f1_features(
 
     # --- reaction-center charge --------------------------------------
     center_atoms = sources.resolve_species_center_atoms(ctx.assets, species, assets)
+    derived_atoms: tuple[int, ...] | None = None
+    derived_bonds: tuple[tuple[int, int], ...] | None = None
+    derived_reason: str | None = None
+    if not center_atoms:
+        derived_atoms, derived_bonds, derived_reason = _derived_center_declaration(
+            ctx, species
+        )
+        center_atoms = derived_atoms
     if not center_atoms:
         results["F1.center_charge_e"] = _MISSING(
-            "no_reaction_center_definition", level=level_hint
+            derived_reason or "no_reaction_center_definition", level=level_hint
         )
     else:
         charge_value: specs.FeatureValue | None = None
@@ -239,9 +285,11 @@ def _f1_features(
 
     # --- reaction-center bond order ----------------------------------
     center_bonds = sources.resolve_species_center_bonds(ctx.assets, species, assets)
+    if not center_bonds and derived_bonds:
+        center_bonds = derived_bonds
     if not center_bonds:
         results["F1.center_bond_order"] = _MISSING(
-            "no_reaction_center_definition", level=level_hint
+            derived_reason or "no_reaction_center_definition", level=level_hint
         )
     else:
         bond_value: specs.FeatureValue | None = None
@@ -378,6 +426,7 @@ def _provenance(
         "f2_geometry_rule": dict(
             sources.as_mapping(ctx.specs.get("F2")).get("geometry_rule") or {}
         ),
+        "f2_conformer_ensembles": dict(sorted(ctx.f2_ensembles.items())),
         "f4_swap_ab": bool(sources.as_mapping(ctx.specs.get("F4")).get("swap_ab", False)),
         "f4_pairing": str(
             sources.as_mapping(ctx.specs.get("F4")).get("pair_by")
@@ -397,6 +446,151 @@ def _provenance(
         },
         "qc_calls": 0,
     }
+
+
+# ---------------------------------------------------------------------------
+# Asset index merging (repeatable ``--assets``)
+# ---------------------------------------------------------------------------
+
+#: Marker used for ``run_id`` when several merged payloads carry none.
+MERGED_RUN_ID = "merged:qc_assets"
+
+
+def merge_asset_payloads(
+    payloads: Sequence[Mapping[str, Any]],
+    *,
+    source_dirs: Sequence[Any] | None = None,
+) -> dict[str, Any]:
+    """Merge several ``qc_asset.v1.json`` payloads into one asset index.
+
+    F is routinely handed one asset file per fidelity level (L2 assets plus the
+    L4 CREST assets), so the payloads must be merged *without* flattening away
+    which run directory each asset came from:
+
+    * ``assets`` becomes the ordered union of every payload's assets (a
+      duplicate ``asset_id`` is kept once, first occurrence wins);
+    * each asset keeps its own ``level`` and ``profile_id`` untouched;
+    * ``profile_ids`` is the ordered unique union of the payload and asset
+      profile ids, so provenance never hides the mixed-fidelity bundle;
+    * ``run_id`` is the first non-empty payload run id (or
+      :data:`MERGED_RUN_ID`);
+    * ``asset_work_dirs`` records ``asset_id -> source directory`` so the
+      conventional ``work/jobs/<obligation_id>/`` ensemble layout still
+      resolves when the files live in different run directories.
+
+    A payload that declares no ``assets`` key is treated as an empty index.
+    """
+
+    if not payloads:
+        raise contracts.ContractError("at least one qc asset index payload is required")
+    directories = list(source_dirs or ())
+    ordered_profile_ids: list[str] = []
+    run_ids: list[str] = []
+    schema_versions: list[str] = []
+    graph_ids: list[str] = []
+    levels: list[str] = []
+    created: list[str] = []
+    units: dict[str, Any] = {}
+    assets: list[Mapping[str, Any]] = []
+    asset_work_dirs: dict[str, str] = {}
+    seen_assets: set[str] = set()
+
+    def _remember_profile(value: Any) -> None:
+        text = str(value or "").strip()
+        if text and text not in ordered_profile_ids:
+            ordered_profile_ids.append(text)
+
+    for index, payload in enumerate(payloads):
+        if not isinstance(payload, Mapping):
+            raise contracts.ContractError(
+                f"asset index payload[{index}] must be a JSON object"
+            )
+        entries = payload.get("assets") or ()
+        if not isinstance(entries, Sequence) or isinstance(entries, (str, bytes)):
+            raise contracts.ContractError(
+                f"asset index payload[{index}].assets must be a JSON array"
+            )
+        _remember_profile(payload.get("profile_id"))
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                raise contracts.ContractError(
+                    f"asset index payload[{index}].assets entries must be JSON objects"
+                )
+            asset = dict(entry)
+            identifier = sources.asset_id(asset)
+            if identifier and identifier in seen_assets:
+                logger.warning(
+                    "merging asset index payloads: dropping duplicate asset_id %s", identifier
+                )
+                continue
+            if identifier:
+                seen_assets.add(identifier)
+                if index < len(directories) and directories[index]:
+                    asset_work_dirs[identifier] = str(Path(directories[index]))
+            _remember_profile(asset.get("profile_id"))
+            assets.append(asset)
+        for key, bucket in (
+            ("run_id", run_ids),
+            ("schema_version", schema_versions),
+            ("graph_id", graph_ids),
+            ("level", levels),
+            ("created_utc", created),
+        ):
+            value = str(payload.get(key) or "").strip()
+            if value:
+                bucket.append(value)
+        for key, value in sources.as_mapping(payload.get("units")).items():
+            units.setdefault(str(key), value)
+
+    if len(set(schema_versions)) > 1:
+        raise contracts.ContractError(
+            "cannot merge asset index files with different schema versions: "
+            + ", ".join(sorted(set(schema_versions)))
+        )
+    if len(set(graph_ids)) > 1:
+        raise contracts.ContractError(
+            "cannot merge asset index files that describe different graphs: "
+            + ", ".join(sorted(set(graph_ids)))
+        )
+
+    if len(ordered_profile_ids) == 1:
+        profile_id = ordered_profile_ids[0]
+    else:
+        profile_id = "+".join(ordered_profile_ids) or "unprofiled"
+    unique_levels = sorted(set(levels))
+    merged: dict[str, Any] = {
+        "schema_version": schema_versions[0] if schema_versions else contracts.SCHEMA_QC_ASSET,
+        "run_id": run_ids[0] if run_ids else MERGED_RUN_ID,
+        "profile_id": profile_id,
+        "profile_ids": list(ordered_profile_ids),
+        "units": units,
+        "assets": assets,
+    }
+    if len(unique_levels) == 1:
+        merged["level"] = unique_levels[0]
+    if graph_ids:
+        merged["graph_id"] = graph_ids[0]
+    if created:
+        merged["created_utc"] = max(created)
+    if asset_work_dirs:
+        merged["asset_work_dirs"] = asset_work_dirs
+    return merged
+
+
+def _declared_profile_ids(asset_index: Any) -> tuple[str, ...]:
+    """Return the ordered ``profile_ids`` declared by a merged payload."""
+
+    if not isinstance(asset_index, Mapping):
+        return ()
+    raw = asset_index.get("profile_ids")
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return ()
+    ordered: list[str] = []
+    for item in raw:
+        text = str(item or "").strip()
+        if text and text not in ordered:
+            ordered.append(text)
+    return tuple(ordered)
 
 
 # ---------------------------------------------------------------------------
@@ -431,6 +625,11 @@ def extract_features(
     _require_graph(graph)
     specs_bundle = specs.resolve_feature_specs(feature_specs)
     asset_ctx = sources.normalize_asset_index(asset_index, work_dir=work_dir)
+    declared_profile_ids = _declared_profile_ids(asset_index)
+    if declared_profile_ids:
+        # A merged bundle declares the ordered union; keep it as encountered
+        # instead of the alphabetically sorted asset-level fallback.
+        asset_ctx = replace(asset_ctx, profile_ids=declared_profile_ids)
     reference_method = sources.as_mapping(specs_bundle.get("F1")).get("reference_method")
     if reference_method:
         reference_method = str(reference_method)
@@ -454,7 +653,11 @@ def extract_features(
         results = _f1_features(ctx, species)
         results.update(
             conformal.compute_conformer_features(
-                asset_ctx, graph, species, specs_bundle
+                asset_ctx,
+                graph,
+                species,
+                specs_bundle,
+                provenance=ctx.f2_ensembles,
             )
         )
         species_rows.extend(
@@ -628,4 +831,4 @@ def _validate_frame(name: str, frame: pd.DataFrame) -> None:
         raise contracts.ContractError(f"{name} feature table has non-numeric ok values")
 
 
-__all__ = ["ExtractionContext", "extract_features"]
+__all__ = ["ExtractionContext", "extract_features", "merge_asset_payloads"]

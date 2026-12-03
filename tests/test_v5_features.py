@@ -975,7 +975,7 @@ def test_bundle_schema_and_exact_table_columns(workspace: dict) -> None:
         workspace["graph"], workspace["assets"], work_dir=workspace["run"]
     )
     assert bundle["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
-    assert bundle["feature_version"] == "f1.1.0"
+    assert bundle["feature_version"] == "f1.2.0"
     assert bundle["profile_id"] == PROFILE_ID
     assert bundle["qc_calls"] == 0
     assert set(bundle["tables"]) == {"species", "path", "pair"}
@@ -1727,7 +1727,7 @@ def test_cli_extract_writes_bundle_and_json_summary(workspace: dict) -> None:
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary["status"] == "ok"
     assert summary["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
-    assert summary["feature_version"] == "f1.1.0"
+    assert summary["feature_version"] == "f1.2.0"
     assert summary["qc_calls"] == 0
     index_path = workspace["out_dir"] / contracts.FILE_FEATURES_INDEX
     assert index_path.is_file()
@@ -1796,9 +1796,11 @@ def test_default_feature_specs_are_versioned_and_detached() -> None:
     first = default_feature_specs()
     second = default_feature_specs()
     assert first == second
-    assert first["feature_version"] == "f1.1.0"
+    assert first["feature_version"] == "f1.2.0"
     assert first["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
-    assert first["F2"]["geometry_rule"]["rule_version"] == "geomrule.1"
+    assert first["F2"]["geometry_rule"]["rule_version"] == "geomrule.2"
+    # A forming contact shorter than a covalent bond is not "forming".
+    assert first["F2"]["geometry_rule"]["forming_distance_min_angstrom"] == 1.75
     assert first["F4"]["swap_ab"] is False
     first["F2"]["geometry_rule"]["forming_distance_max_angstrom"] = 99.0
     assert default_feature_specs()["F2"]["geometry_rule"]["forming_distance_max_angstrom"] == 3.2
@@ -1834,3 +1836,357 @@ def test_forming_pairs_status_distinguishes_unindexed_from_undeclared() -> None:
         (),
         "no_reaction_center_definition",
     )
+
+
+def test_f3_irc_endpoint_prefers_a_usable_ts_asset(tmp_path: Path) -> None:
+    """A failed attempt must not out-rank the done IRC/TS evidence (w2-irc).
+
+    The failed asset sorts *before* the done one (same level/job type, earlier
+    ``asset_id``), which used to pin ``F3.irc_endpoint_ok`` to 0.0 forever.
+    """
+
+    workspace = build_step_ts_fallback_workspace(tmp_path)
+    workspace["assets"]["assets"].append(
+        _asset(
+            "qc_aaa_ts_failed",
+            species_id=None,
+            step_id="st_main",
+            job_type="ts_opt",
+            role="ts",
+            status="failed",
+            evidence={
+                "endpoint_ok": False,
+                "irc_endpoints": {"forward": None, "reverse": None},
+                "error": "injected IRC failure",
+            },
+        )
+    )
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    row = _row(bundle, "path", "F3.irc_endpoint_ok", entity_id="st_main")
+    assert row["status"] == "ok", row["reason"]
+    assert float(row["value"]) == 1.0
+    # The value came from the done asset, and the feature says so.
+    assert list(row["source_asset_ids"]) == ["qc_ts_step"]
+
+
+def test_f3_irc_endpoint_falls_back_to_failed_evidence_when_nothing_is_usable(
+    tmp_path: Path,
+) -> None:
+    workspace = build_step_ts_fallback_workspace(tmp_path)
+    ts_asset = next(
+        item for item in workspace["assets"]["assets"] if item["asset_id"] == "qc_ts_step"
+    )
+    ts_asset["status"] = "failed"
+    ts_asset["evidence"]["endpoint_ok"] = False
+    ts_asset["evidence"]["irc_endpoints"] = {"forward": None, "reverse": None}
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    # A genuinely failed endpoint declaration is 0.0, never ``missing``.
+    assert _ok_value(bundle, "path", "F3.irc_endpoint_ok", entity_id="st_main") == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Forming-bond index space: atom-map number -> XYZ index
+# ---------------------------------------------------------------------------
+
+
+def _forming_geometry(
+    d_first: float, d_second: float
+) -> list[tuple[str, float, float, float]]:
+    """8 heavy/H atoms: atom 2 at the origin, atoms 0/1 at the given distances."""
+
+    angle = math.radians(110.0)
+    return [
+        ("C", d_first, 0.0, 0.0),
+        ("C", d_second * math.cos(angle), d_second * math.sin(angle), 0.0),
+        ("O", 0.0, 0.0, 0.0),
+        ("H", 0.0, 0.0, 1.0),
+        ("H", 0.0, 1.0, 0.0),
+        ("H", 0.0, 0.0, -1.0),
+        ("H", 1.0, 0.0, 0.0),
+        ("H", -1.0, 0.0, 0.0),
+    ]
+
+
+def _mapped_step_graph(*, mapped_smiles: str | None) -> dict:
+    """One step whose ``a_xyz_idx`` are null; resolution must go through maps."""
+
+    species = [
+        {
+            "species_id": "sp_react",
+            "role": "active_species",
+            "smiles": "CCCO",
+            "formula": "C3H8O",
+            "charge": 0,
+            "multiplicity": 1,
+        },
+        {
+            "species_id": "sp_prod",
+            "role": "product",
+            "smiles": "CCCO",
+            "formula": "C3H8O",
+            "charge": 0,
+            "multiplicity": 1,
+        },
+    ]
+    if mapped_smiles is not None:
+        species[0]["mapped_smiles"] = mapped_smiles
+    graph: dict = {
+        "schema_version": "reaction_graph.v1",
+        "graph_id": "rg_f3_mapped",
+        "revision": 1,
+        "reaction_type": "[3+2]",
+        "template": {"name": "nitrone_3_2", "steps": 1, "bond_edits_per_step": 2},
+        "source": {"rows": ["row_syn_mapped"]},
+        "species": species,
+        "steps": [
+            {
+                "step_id": "st_main",
+                "pathway_id": "pw_main",
+                "reactants": ["sp_react"],
+                "products": ["sp_prod"],
+                "bond_edits": [
+                    # Atom-map numbers only: a_xyz_idx stays null, so the raw
+                    # numbers (8, 2) must never be used as geometry indices.
+                    {"op": "form", "a": 8, "b": 2, "order": 1.0, "a_xyz_idx": None, "b_xyz_idx": None},
+                    {"op": "form", "a": 5, "b": 2, "order": 1.0, "a_xyz_idx": None, "b_xyz_idx": None},
+                ],
+                "review_status": "approved",
+            }
+        ],
+        "pathways": [
+            {
+                "pathway_id": "pw_main",
+                "kind": "main",
+                "product_species_id": "sp_prod",
+                "step_ids": ["st_main"],
+                "endpoint_basis": "explicit_product",
+                "review_status": "approved",
+            }
+        ],
+        "review": {"unresolved": [], "divergent_pairs": [], "pending_branches": []},
+    }
+    graph["content_hash"] = "sha256:" + contracts.content_hash(graph)
+    return graph
+
+
+def _mapped_forming_workspace(
+    root: Path,
+    *,
+    mapped_smiles: str | None = "[CH3:8][CH2:5][OH:2]",
+    graph: dict | None = None,
+    with_bridge_single_point: bool = False,
+) -> dict:
+    run = root
+    graph = graph if graph is not None else _mapped_step_graph(mapped_smiles=mapped_smiles)
+    ts_xyz = _write_xyz(run / "ts.xyz", _forming_geometry(3.0, 3.4))
+    assets = [
+        _asset(
+            "qc_ts_step",
+            species_id=None,
+            step_id="st_main",
+            job_type="ts_opt",
+            role="ts",
+            hartree=-100.0,
+            evidence={
+                "frequencies_cm1": [-350.0, 120.0, 150.0],
+                "n_imag": 1,
+                "ts_mode_valid": True,
+                "irc_endpoints": {"forward": "f", "reverse": "r"},
+                "endpoint_ok": True,
+            },
+            files=[{"kind": "opt_xyz", "path": ts_xyz.relative_to(run).as_posix()}],
+        )
+    ]
+    if with_bridge_single_point:
+        # Same-geometry bridge SP: its file is a *different* geometry and its
+        # job type out-sorts ``ts_opt`` in the raw asset order.
+        bridge_xyz = _write_xyz(run / "bridge.xyz", _forming_geometry(4.0, 4.2))
+        assets.append(
+            _asset(
+                "qc_ts_bridge",
+                species_id=None,
+                step_id="st_main",
+                job_type="single_point",
+                role="ts",
+                hartree=-100.0,
+                evidence={"multiplicity": 1},
+                files=[{"kind": "input_xyz", "path": bridge_xyz.relative_to(run).as_posix()}],
+            )
+        )
+    return {
+        "root": run,
+        "graph": graph,
+        "assets": {
+            "schema_version": "qc_asset.v1",
+            "run_id": "v5-mapped-run",
+            "profile_id": PROFILE_ID,
+            "graph_id": graph["graph_id"],
+            "assets": assets,
+        },
+        "run": run,
+    }
+
+
+def test_f3_resolves_forming_distances_through_mapped_smiles(tmp_path: Path) -> None:
+    """Null ``a_xyz_idx`` must resolve map 8->0 / 5->1 / 2->2, not raw numbers."""
+
+    workspace = _mapped_forming_workspace(tmp_path)
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    assert _ok_value(
+        bundle, "path", "F3.ts_forming_distance_1_angstrom", entity_id="st_main"
+    ) == pytest.approx(3.0, abs=1e-6)
+    assert _ok_value(
+        bundle, "path", "F3.ts_forming_distance_2_angstrom", entity_id="st_main"
+    ) == pytest.approx(3.4, abs=1e-6)
+    assert _ok_value(
+        bundle, "path", "F3.ts_asynchronicity_angstrom", entity_id="st_main"
+    ) == pytest.approx(0.4, abs=1e-6)
+    # The unrelated F3 rows are unaffected by the index-space resolution.
+    assert _ok_value(bundle, "path", "F3.ts_mode_valid", entity_id="st_main") == 1.0
+
+
+def test_f3_forming_distances_use_the_ts_structure_not_a_bridge_sp(
+    tmp_path: Path,
+) -> None:
+    """A supporting single-point asset must not out-sort the TS structure."""
+
+    workspace = _mapped_forming_workspace(tmp_path, with_bridge_single_point=True)
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    assert _ok_value(
+        bundle, "path", "F3.ts_forming_distance_1_angstrom", entity_id="st_main"
+    ) == pytest.approx(3.0, abs=1e-6)
+    assert _ok_value(
+        bundle, "path", "F3.ts_forming_distance_2_angstrom", entity_id="st_main"
+    ) == pytest.approx(3.4, abs=1e-6)
+
+
+def test_f3_unresolvable_forming_bonds_still_report_unindexed(tmp_path: Path) -> None:
+    """No mapped SMILES + null XYZ indices: the honest reason is preserved."""
+
+    workspace = _mapped_forming_workspace(tmp_path, mapped_smiles=None)
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    for feature_id in (
+        "F3.ts_forming_distance_1_angstrom",
+        "F3.ts_forming_distance_2_angstrom",
+        "F3.ts_asynchronicity_angstrom",
+    ):
+        assert (
+            _missing_reason(bundle, "path", feature_id, entity_id="st_main")
+            == "forming_bonds_unindexed"
+        )
+
+
+def test_f3_change_order_edits_are_not_forming_distances(tmp_path: Path) -> None:
+    """A ``change_order`` pair defines reaction-centre bonds, not a distance."""
+
+    graph = _mapped_step_graph(mapped_smiles="[CH3:8][CH2:5][OH:2]")
+    graph["steps"][0]["bond_edits"] = [
+        {"op": "change_order", "a": 8, "b": 2, "order": 1.0, "a_xyz_idx": 0, "b_xyz_idx": 2}
+    ]
+    graph["content_hash"] = "sha256:" + contracts.content_hash(graph)
+    workspace = _mapped_forming_workspace(tmp_path, graph=graph)
+    bundle = extract_features(
+        workspace["graph"], workspace["assets"], work_dir=workspace["run"]
+    )
+    assert (
+        _missing_reason(
+            bundle, "path", "F3.ts_forming_distance_1_angstrom", entity_id="st_main"
+        )
+        == "no_reaction_center_definition"
+    )
+
+
+def _synthetic_obligation(
+    step_edits: list[dict],
+    *,
+    atom_count: int = 6,
+    reaction_center_atoms: tuple[int, ...] = (),
+    reaction_center_bonds: tuple[tuple[int, int], ...] = (),
+) -> dict:
+    from rph_core.v5.planning import assets as asset_module  # noqa: F401  (documented dependency)
+
+    identity = contracts.hash_json({"edits": step_edits})
+    return {
+        "obligation_id": "ob_syn_" + identity[:12],
+        "job_key": "job_" + identity,
+        "level": "L2",
+        "profile_id": PROFILE_ID,
+        "job_type": "ts_opt",
+        "job_spec": "ts_opt",
+        "role": "ts",
+        "species_id": None,
+        "step_id": "st_syn",
+        "pathway_id": "pw_syn",
+        "reactants": ["sp_a"],
+        "products": ["sp_b"],
+        "expected_atom_count": atom_count,
+        "reaction_center_atoms": list(reaction_center_atoms),
+        "reaction_center_bonds": [list(pair) for pair in reaction_center_bonds],
+        "cache_key": {
+            "graph": {"content_hash": "sha256:" + "0" * 64},
+            "step": {"step_id": "st_syn", "bond_edits": step_edits},
+        },
+        "units": {},
+        "engine": "orca",
+        "job_options": {},
+        "expected_artifacts": [],
+        "method": "r2SCAN-3c",
+        "basis": None,
+    }
+
+
+def test_dry_run_assets_never_label_map_numbers_as_forming_bonds() -> None:
+    from rph_core.v5.planning import assets as asset_module
+
+    obligation = _synthetic_obligation(
+        [{"op": "form", "a": 5, "b": 2, "order": 1.0, "a_xyz_idx": None, "b_xyz_idx": None}]
+    )
+    asset = asset_module.build_asset(obligation, status="done", synthetic=True)
+    evidence = asset["evidence"]
+    assert evidence["forming_map_pairs"] == [[5, 2]]
+    assert "forming_bonds" not in evidence
+    assert evidence["reaction_center_bonds_index_space"] == "map_number"
+
+
+def test_dry_run_assets_emit_geometry_forming_bonds_only_when_resolved() -> None:
+    from rph_core.v5.planning import assets as asset_module
+
+    obligation = _synthetic_obligation(
+        [{"op": "form", "a": 5, "b": 2, "order": 1.0, "a_xyz_idx": 1, "b_xyz_idx": 4}]
+    )
+    asset = asset_module.build_asset(obligation, status="done", synthetic=True)
+    evidence = asset["evidence"]
+    assert evidence["forming_bonds"] == [[1, 4]]
+    assert "forming_map_pairs" not in evidence
+    manifest = asset_module.refinement_manifest_payload(asset)
+    assert manifest is not None
+    assert manifest["structures"][0]["forming_bonds"] == [[1, 4]]
+
+
+def test_dry_run_assets_drop_and_report_out_of_range_indices() -> None:
+    from rph_core.v5.planning import assets as asset_module
+
+    obligation = _synthetic_obligation(
+        [{"op": "form", "a": 5, "b": 2, "order": 1.0, "a_xyz_idx": 1, "b_xyz_idx": 9}],
+        reaction_center_atoms=(7,),
+        reaction_center_bonds=((1, 9),),
+    )
+    evidence = asset_module.build_asset(
+        obligation, status="done", synthetic=True
+    )["evidence"]
+    # No silent modulo wrapping: (1, 9) is dropped, not folded to (1, 3).
+    assert "forming_bonds" not in evidence
+    assert "forming_map_pairs" not in evidence
+    assert evidence["dropped_out_of_range_bonds"] == [[1, 9]]
+    assert evidence["dropped_out_of_range_atoms"] == [7]
+    assert all(max(pair) < 6 for pair in evidence["reaction_center_bonds"])

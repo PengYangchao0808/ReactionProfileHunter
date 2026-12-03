@@ -5,6 +5,10 @@ Contract (V5 implementation contract, section 3.5)::
     rph-f extract --graph <reaction_graph.v1.json> --assets <qc_asset.v1.json> \
                   --out <dir> [--json]
 
+``--assets`` may be repeated to merge one asset file per fidelity level (for
+example the L2 electronic-structure assets plus the L4 conformer assets); the
+payloads are merged by :func:`rph_features.extract.merge_asset_payloads`.
+
 Exit codes: ``0`` success, ``2`` contract/input error, ``1`` unexpected error.
 ``--json`` prints a machine-readable summary to stdout; human summaries go to
 the logger (stderr).
@@ -21,7 +25,7 @@ from typing import Any, Mapping, Sequence
 
 from rph_core.v5 import contracts
 
-from rph_features.extract import extract_features
+from rph_features.extract import extract_features, merge_asset_payloads
 from rph_features.io import build_feature_index, write_feature_bundle
 
 logger = logging.getLogger("rph_features.cli")
@@ -38,7 +42,13 @@ def build_parser() -> argparse.ArgumentParser:
         "extract", help="extract F1-F4 features from a graph and QC asset index"
     )
     extract.add_argument("--graph", required=True, type=Path, help="reaction_graph.v1.json")
-    extract.add_argument("--assets", required=True, type=Path, help="qc_asset.v1.json")
+    extract.add_argument(
+        "--assets",
+        required=True,
+        type=Path,
+        action="append",
+        help="qc_asset.v1.json (repeatable; payloads are merged)",
+    )
     extract.add_argument("--out", required=True, type=Path, help="output directory")
     extract.add_argument(
         "--specs",
@@ -90,19 +100,28 @@ def command_extract(args: argparse.Namespace) -> int:
         contracts.validate_reaction_graph(graph)
     except contracts.ContractError as exc:
         raise contracts.ContractError(f"reaction graph: {exc}") from exc
-    assets = _read_json_mapping(args.assets, "qc asset index")
-    if "assets" in assets:
-        try:
-            contracts.validate_qc_asset(assets)
-        except contracts.ContractError as exc:
-            raise contracts.ContractError(f"qc asset index: {exc}") from exc
+    asset_paths = [Path(path) for path in args.assets]
+    payloads = [_read_json_mapping(path, "qc asset index") for path in asset_paths]
+    for payload in payloads:
+        if "assets" in payload:
+            try:
+                contracts.validate_qc_asset(payload)
+            except contracts.ContractError as exc:
+                raise contracts.ContractError(f"qc asset index: {exc}") from exc
+    if len(payloads) == 1:
+        assets = payloads[0]
+    else:
+        assets = merge_asset_payloads(
+            payloads,
+            source_dirs=[path.resolve().parent for path in asset_paths],
+        )
     overrides = _load_specs(args.specs)
 
     bundle = extract_features(
         graph,
         assets,
         overrides,
-        work_dir=Path(args.assets).resolve().parent,
+        work_dir=asset_paths[0].resolve().parent,
     )
     index = write_feature_bundle(bundle, args.out)
     summary = _summary(index, args.out)

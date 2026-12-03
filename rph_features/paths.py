@@ -444,6 +444,29 @@ def _collect_frequencies(
     return None, None
 
 
+def _structure_assets(
+    ts_assets: Sequence[Mapping[str, Any]],
+) -> tuple[Mapping[str, Any], ...]:
+    """Order TS assets by how trustworthy their geometry is for F3 contacts.
+
+    The forming-bond pairs are resolved in the geometry the TS optimisation
+    started from, so the usable ``ts_opt`` asset is the one that defines them.
+    Support jobs on the same edge (same-geometry bridge single points,
+    frequencies, PEB scans, IRC) are only fallbacks -- otherwise an
+    ``single_point`` asset can out-sort the TS structure and measure a
+    different geometry.  Within a group the caller's deterministic order is
+    preserved.
+    """
+
+    def _rank(asset: Mapping[str, Any]) -> tuple[int, int]:
+        return (
+            0 if sources.asset_is_usable(asset) else 1,
+            0 if sources.asset_job_type(asset) == "ts_opt" else 1,
+        )
+
+    return tuple(sorted(ts_assets, key=_rank))
+
+
 def _collect_distances(
     ctx: sources.AssetContext,
     ts_assets: Sequence[Mapping[str, Any]],
@@ -451,13 +474,13 @@ def _collect_distances(
 ) -> tuple[tuple[float, ...] | None, str | None, Mapping[str, Any] | None]:
     """Resolve TS forming-bond distances from evidence or a declared geometry."""
 
-    for asset in ts_assets:
+    for asset in _structure_assets(ts_assets):
         evidence = sources.asset_evidence(asset)
         for key in ("forming_distances_angstrom", "center_distances_angstrom"):
             values = _float_list(evidence.get(key))
             if values:
                 return tuple(values), "evidence", asset
-    for asset in ts_assets:
+    for asset in _structure_assets(ts_assets):
         geometry, path = sources.asset_geometry(ctx, asset)
         if geometry is None or not pairs:
             continue
@@ -633,7 +656,25 @@ def compute_step_features(
         if manifest_payload is not None
         else None
     )
-    pairs, pairs_reason = sources.step_forming_pairs_status(step)
+    # Forming distances are *contacts*: only ``form``/``break`` edits define
+    # them (a ``change_order`` pair is a reaction-centre bond, not a distance),
+    # in declaration order, resolved in the reactant geometry index space that
+    # the step's TS shares.  ``step_forming_pairs_resolved`` is strict: one
+    # unresolved edit leaves the whole set unresolved rather than silently
+    # measuring the atom-map numbers as if they were XYZ indices.
+    pairs, pairs_reason, pairs_space = sources.step_forming_pairs_resolved(
+        step,
+        sources.species_by_id(graph),
+        ops=sources.FORMING_EDIT_OPS,
+        natoms=sources.natoms_hint(ctx, ts_assets),
+    )
+    if pairs:
+        logger.debug(
+            "step %s forming pairs %s resolved in %s index space",
+            step.get("step_id"),
+            pairs,
+            pairs_space,
+        )
     results: dict[str, specs.FeatureValue] = {}
 
     def manifest_missing(reason: str) -> dict[str, specs.FeatureValue]:
@@ -940,7 +981,20 @@ def _endpoint_flag(
     ts_assets: Sequence[Mapping[str, Any]],
     manifest_structure: Mapping[str, Any] | None,
 ) -> tuple[bool | None, tuple[str, ...]]:
-    for asset in ts_assets:
+    """Return ``(endpoint_ok, source_asset_ids)`` for the step's IRC evidence.
+
+    Usable (``status="done"``) assets are consulted first: a failed attempt can
+    still record ``endpoint_ok=false`` -- or none at all -- and must never pin
+    ``F3.irc_endpoint_ok`` to ``0`` merely because its ``asset_id`` sorts before
+    the genuine done entry.  Only when no usable asset carries an endpoint flag
+    do the remaining assets decide, which keeps the existing reason resolution
+    for genuinely failed/absent evidence.  The returned asset id is the one the
+    value actually came from, so ``source_asset_ids`` stays truthful.
+    """
+
+    usable = [asset for asset in ts_assets if sources.asset_is_usable(asset)]
+    unusable = [asset for asset in ts_assets if not sources.asset_is_usable(asset)]
+    for asset in (*usable, *unusable):
         evidence = sources.asset_evidence(asset)
         flag = _endpoint_ok_from_evidence(evidence)
         if flag is not None:

@@ -3,6 +3,7 @@
 Contract (V5 stage-1 implementation contract, section 3.3)::
 
     extract_features(graph, asset_index, feature_specs=None, *, work_dir=None) -> dict
+    merge_asset_payloads(payloads, *, source_dirs=None) -> dict
     write_feature_bundle(bundle, out_dir) -> dict
     read_feature_bundle(out_dir) -> dict
     default_feature_specs() -> dict
@@ -15,7 +16,7 @@ calls.
 
 from __future__ import annotations
 
-from rph_features.extract import extract_features
+from rph_features.extract import extract_features, merge_asset_payloads
 from rph_features.io import (
     build_feature_index,
     read_feature_bundle,
@@ -36,6 +37,7 @@ __all__ = [
     "build_feature_index",
     "default_feature_specs",
     "extract_features",
+    "merge_asset_payloads",
     "read_feature_bundle",
     "resolve_feature_specs",
     "write_feature_bundle",

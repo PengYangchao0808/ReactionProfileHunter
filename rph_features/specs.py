@@ -27,10 +27,10 @@ from rph_core.v5 import contracts
 
 #: Semantic version of the extracted feature semantics.  Bump the minor version
 #: when a feature definition (not merely a threshold) changes.
-FEATURE_VERSION = "f1.1.0"
+FEATURE_VERSION = "f1.2.0"
 
 #: Version of the specification bundle returned by :func:`default_feature_specs`.
-SPEC_VERSION = "specs.f1.1.0"
+SPEC_VERSION = "specs.f1.2.0"
 
 #: Schema identifier written to ``features.v1.json`` (frozen by the contract).
 SCHEMA_VERSION = contracts.SCHEMA_FEATURES_INDEX
@@ -72,6 +72,9 @@ MISSING_REASONS: Mapping[str, str] = {
     "asset_not_usable": "the best available asset is not in status=done",
     "missing_energy": "the asset carries no finite electronic energy",
     "no_conformer_asset": "no conformer-search asset is registered for the species",
+    "conformer_ensemble_unreadable": (
+        "a declared or conventional conformer ensemble exists but cannot be read"
+    ),
     "zero_valid_conformers": "conformer assets exist but none is usable (status/energy)",
     "zero_hits": "valid conformers exist but none satisfies the geometry rule",
     "no_reaction_center_definition": "the reaction center atoms/pairs are not declared",
@@ -238,8 +241,14 @@ def default_feature_specs() -> dict[str, Any]:
             "conformer_job_types": ["conformer_search", "geometry_opt"],
             "energy_reference": "minimum",
             "geometry_rule": {
-                "rule_version": "geomrule.1",
-                "forming_distance_min_angstrom": 0.0,
+                # geomrule.2: ``forming_distance_min_angstrom`` is a *bond-length*
+                # lower bound (a contact shorter than ~1.75 A is an existing
+                # bond, not a forming one), and for forming pairs that share no
+                # atom the angle is read at the virtual shared centre, i.e.
+                # ``180 - angle(bond_vector_1, bond_vector_2)`` in [0, 180] --
+                # invariant under swapping the two atoms of a pair.
+                "rule_version": "geomrule.2",
+                "forming_distance_min_angstrom": 1.75,
                 "forming_distance_max_angstrom": 3.2,
                 "angle_min_degree": 90.0,
                 "angle_max_degree": 180.0,
