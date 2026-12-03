@@ -1,0 +1,1275 @@
+"""Real execution backend for V5 ``run_pending`` (C workstream, M1 wiring).
+
+The dry-run executor fabricates deterministic evidence.  This module replaces it
+with real QC jobs routed through the existing V4 boundary
+(:mod:`rph_core.utils.qc_jobs`), which is the only supported way to launch ORCA,
+CREST or xTB from this repository.
+
+Design (aligned with the V4 ``[4+3]`` chain):
+
+* **Input geometry** comes from :mod:`rph_core.v5.planning.geometry`: mapped
+  species are embedded with RDKit and keep the mapped heavy-atom order, so a
+  bond-edit map number resolves to an XYZ index by lookup.  TS jobs reuse the
+  previous level's TS geometry when available (L3 -> L2 -> L1 refinement), fall
+  back to a PEB-style constrained pre-optimisation, and finally to a
+  linear-interpolation guess.
+* **Job routing**: every job type maps onto one ``qc_jobs`` entry point:
+  ``geometry_opt``/``ts_opt`` -> :func:`qc_jobs.run_optimization`,
+  ``frequency`` -> :func:`qc_jobs.run_frequency`,
+  ``single_point``/``single_point_bridge`` -> :func:`qc_jobs.run_single_point`,
+  ``irc`` -> :func:`qc_jobs.run_irc`, ``peb_scan`` -> a constrained
+  pre-optimisation that produces the TS starting geometry,
+  ``conformer_search`` -> the CREST runner from :mod:`rph_core.utils.qc_interface`.
+* **Energy**: optimisation jobs record the **last** ``FINAL SINGLE POINT
+  ENERGY`` of the output.  ``qc_jobs.run_optimization`` returns the *first* one
+  (the input geometry of cycle 1), which is fine for a status flag but wrong for
+  a thermodynamic value -- see the note in ``docs/v5_audit``.
+* **Assets**: a real asset is built with ``synthetic: false``, real file hashes
+  and real evidence.  A failed job never claims usable output.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from rdkit import Chem
+from rdkit.Chem import rdDetermineBonds
+
+from rph_core.utils import qc_jobs
+from rph_core.utils.qc_models import IRCJobSpec, QCJobSpec, SurfaceScanCoordinate, SurfaceScanSpec
+from rph_core.v5 import contracts
+from rph_core.v5.planning import geometry as geometry_module
+
+logger = logging.getLogger(__name__)
+
+#: ORCA method aliases for the V5 job-option vocabulary.
+_METHOD_ALIASES = {
+    "gfn2-xtb": "XTB2",
+    "gfn1-xtb": "XTB1",
+    "gfn2": "XTB2",
+    "gfn1": "XTB1",
+}
+
+_FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+([-+]?\d+\.\d+(?:[Ee][-+]?\d+)?)")
+
+
+class ExecutionError(RuntimeError):
+    """Raised when a real job cannot be dispatched at all."""
+
+
+@dataclass
+class JobOutcome:
+    """One executed obligation, in a form the asset builder can consume."""
+
+    status: str
+    job_type: str
+    level: str
+    obligation_id: str
+    input_geometry: Path | None = None
+    result_geometry: Path | None = None
+    output_file: Path | None = None
+    extra_files: dict[str, Path] = field(default_factory=dict)
+    energy_hartree: float | None = None
+    frequencies_cm1: tuple[float, ...] = ()
+    converged: bool | None = None
+    orca_version: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
+    error: str | None = None
+    wall_time_s: float = 0.0
+    charge: int = 0
+    multiplicity: int = 1
+
+    @property
+    def imaginary_frequencies(self) -> list[float]:
+        return [value for value in self.frequencies_cm1 if value < 0.0]
+
+
+def last_scf_energy(path: Path | None) -> float | None:
+    """Return the LAST ``FINAL SINGLE POINT ENERGY`` of an ORCA output."""
+
+    if path is None:
+        return None
+    try:
+        content = Path(path).read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    matches = _FINAL_ENERGY_RE.findall(content)
+    return float(matches[-1]) if matches else None
+
+
+def _count_xyz_frames(path: Path) -> int:
+    """Count complete XYZ frames in a (possibly multi-frame) XYZ file."""
+
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return 0
+    frames = 0
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if not stripped:
+            index += 1
+            continue
+        try:
+            natoms = int(stripped)
+        except ValueError:
+            break
+        if natoms <= 0:
+            break
+        frame_end = index + 2 + natoms
+        if frame_end > len(lines):
+            break
+        frames += 1
+        index = frame_end
+    return frames
+
+
+def _run_relative(run_dir: Path, path: Path) -> str:
+    """Render *path* relative to the run directory when it lives inside it."""
+
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path(run_dir).resolve()).as_posix()
+    except ValueError:  # pragma: no cover - a job outside the run dir is a bug
+        return str(resolved)
+
+
+def _normalize_method(method: str) -> str:
+    text = str(method or "").strip()
+    return _METHOD_ALIASES.get(text.lower(), text)
+
+
+def _job_options(obligation: Mapping[str, Any]) -> dict[str, Any]:
+    options = obligation.get("job_options")
+    return dict(options) if isinstance(options, Mapping) else {}
+
+
+_XTB_METHODS = {"XTB1", "XTB2", "XTB", "GFN2-XTB", "GFN1-XTB"}
+
+
+def _qc_spec(
+    obligation: Mapping[str, Any],
+    *,
+    task: str | None = None,
+    bond_constraints: Sequence[tuple[int, int, float | None]] = (),
+    max_cycles: int | None = None,
+    timeout: int | None = None,
+    allow_unconverged: bool = False,
+) -> QCJobSpec:
+    options = _job_options(obligation)
+    method = _normalize_method(options.get("method") or obligation.get("method") or "")
+    solvent_model = options.get("solvent_model") or None
+    if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
+        # ORCA refuses CPCM/PCM with the XTB Hamiltonians; ALPB is the
+        # documented semi-empirical solvent model.
+        solvent_model = "ALPB"
+    return QCJobSpec(
+        engine=str(options.get("engine") or obligation.get("engine") or "orca"),
+        task=task or str(options.get("task") or obligation.get("task") or "sp"),
+        method=method,
+        basis=str(options.get("basis") or obligation.get("basis") or ""),
+        aux_basis=str(options.get("aux_basis") or obligation.get("aux_basis") or ""),
+        solvent=options.get("solvent") or None,
+        solvent_model=solvent_model,
+        route=str(options.get("route") or obligation.get("route") or ""),
+        route_extras=str(options.get("route_extras") or obligation.get("route_extras") or ""),
+        grid=options.get("grid"),
+        scf=options.get("scf"),
+        max_cycles=max_cycles if max_cycles is not None else options.get("max_cycles"),
+        charge=int(obligation.get("charge") or 0),
+        multiplicity=int(obligation.get("multiplicity") or 1),
+        timeout=timeout if timeout is not None else options.get("timeout"),
+        allow_unconverged_geometry=bool(allow_unconverged),
+        bond_constraints=tuple((int(a), int(b), (None if c is None else float(c))) for a, b, c in bond_constraints),
+    )
+
+
+def _parse_normal_modes(path: Path, n_atoms: int) -> dict[int, list[float]]:
+    """Parse ORCA ``NORMAL MODES`` into ``{mode: [dx,dy,dz,...]}`` (mass-weighted)."""
+
+    lines = Path(path).read_text(encoding="utf-8", errors="ignore").splitlines()
+    try:
+        start = next(index for index, line in enumerate(lines) if line.strip() == "NORMAL MODES")
+    except StopIteration:
+        return {}
+    n_coords = 3 * n_atoms
+    modes: dict[int, list[float]] = {}
+    cursor = start + 1
+    while cursor < len(lines):
+        header = lines[cursor].split()
+        if len(header) == 6 and all(token.isdigit() for token in header):
+            indices = [int(token) for token in header]
+            rows: list[list[float]] = []
+            probe = cursor + 1
+            while probe < len(lines) and len(rows) < n_coords:
+                parts = lines[probe].split()
+                if len(parts) != 7 or not parts[0].isdigit():
+                    break
+                rows.append([float(value) for value in parts[1:]])
+                probe += 1
+            if len(rows) == n_coords:
+                for column, mode_index in enumerate(indices):
+                    modes[mode_index] = [rows[coordinate][column] for coordinate in range(n_coords)]
+                cursor = probe
+                continue
+        cursor += 1
+    return modes
+
+
+def _read_xyz(path: Path) -> tuple[list[str], list[tuple[float, float, float]]]:
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    count = int(lines[0])
+    symbols: list[str] = []
+    coords: list[tuple[float, float, float]] = []
+    for line in lines[2 : 2 + count]:
+        parts = line.split()
+        symbols.append(parts[0])
+        coords.append((float(parts[1]), float(parts[2]), float(parts[3])))
+    return symbols, coords
+
+
+def _write_xyz(symbols: Sequence[str], coords: Sequence[tuple[float, float, float]], path: Path, comment: str) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [str(len(symbols)), comment]
+    lines += [f"{symbol:<3s} {x:14.8f} {y:14.8f} {z:14.8f}" for symbol, (x, y, z) in zip(symbols, coords)]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+class RealExecutor:
+    """Dispatch V5 obligations to real QC jobs."""
+
+    def __init__(
+        self,
+        *,
+        graph: Mapping[str, Any],
+        config: Mapping[str, Any],
+        run_dir: Path,
+        prior_dirs: Sequence[Path] = (),
+        seed: int = geometry_module.DEFAULT_SEED,
+    ) -> None:
+        self.graph = graph
+        self.config = config
+        self.run_dir = Path(run_dir)
+        self.work_dir = self.run_dir / "work"
+        self.work_dir.mkdir(parents=True, exist_ok=True)
+        self.seed = seed
+        self.species = {
+            str(item.get("species_id")): item for item in graph.get("species") or [] if isinstance(item, Mapping)
+        }
+        self.steps = {
+            str(item.get("step_id")): item for item in graph.get("steps") or [] if isinstance(item, Mapping)
+        }
+        self.map_tables: dict[str, dict[int, int]] = {}
+        self.outputs_by_obligation: dict[str, Path] = {}
+        self.outputs_by_key: dict[tuple[str, str], Path] = {}
+        self.ts_output_files: dict[str, Path] = {}
+        self.prior: dict[tuple[str, str], Path] = {}
+        if (self.run_dir / "geometry_index.json").is_file():
+            self._load_prior(self.run_dir)
+        for prior in prior_dirs:
+            self._load_prior(Path(prior))
+        self.resources = dict((config.get("v5", {}) or {}).get("resources", {}) or {})
+        self.default_timeout = int(self.resources.get("timeout_seconds") or 864000)
+
+    # -- prior-level geometry cache --------------------------------------
+    def _load_prior(self, directory: Path) -> None:
+        index_path = directory / "geometry_index.json"
+        if not index_path.is_file():
+            logger.warning("no geometry_index.json in prior run %s", directory)
+            return
+        try:
+            payload = contracts.read_json_mapping(index_path)
+        except Exception as exc:  # pragma: no cover - corrupt index
+            logger.warning("could not read %s: %s", index_path, exc)
+            return
+        for entry in payload.get("entries") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            key = (str(entry.get("key_type")), str(entry.get("key_id")))
+            path = Path(str(entry.get("path")))
+            if not path.is_absolute():
+                path = index_path.parent / path
+            if path.is_file():
+                self.prior[key] = path
+
+    def write_geometry_index(self) -> Path:
+        entries = []
+        for (key_type, key_id), path in sorted(self.outputs_by_key.items()):
+            entries.append(
+                {
+                    "key_type": key_type,
+                    "key_id": key_id,
+                    "path": str(Path(path).resolve()),
+                }
+            )
+        index = {
+            "schema_version": "v5_geometry_index.v1",
+            "created_utc": contracts.utc_now_iso(),
+            "entries": entries,
+        }
+        path = self.run_dir / "geometry_index.json"
+        contracts.write_json(path, index)
+        return path
+
+    # -- geometry resolution ---------------------------------------------
+    def _map_table(self, species_id: str) -> dict[int, int]:
+        """Map-number -> XYZ index for a species (independent of its geometry)."""
+
+        if species_id in self.map_tables:
+            return dict(self.map_tables[species_id])
+        species = self.species.get(species_id)
+        if species is None:
+            raise ExecutionError(f"unknown species {species_id!r}")
+        mapped = str(species.get("mapped_smiles") or "")
+        embedded = geometry_module.embed_species(mapped, seed=self.seed)
+        self.map_tables[species_id] = dict(embedded.map_to_xyz)
+        directory = self.work_dir / "geometry" / "species" / species_id
+        path = geometry_module.write_xyz(embedded.xyz_text, directory / "start.xyz")
+        self.outputs_by_key.setdefault(("species", species_id), path)
+        return dict(embedded.map_to_xyz)
+
+    def _species_geometry(self, species_id: str) -> tuple[Path, dict[int, int]]:
+        species = self.species.get(species_id)
+        if species is None:
+            raise ExecutionError(f"unknown species {species_id!r}")
+        map_table = self._map_table(species_id)
+        cached = self.prior.get(("species", species_id)) or self.outputs_by_key.get(("species", species_id))
+        if cached is not None:
+            return cached, map_table
+        directory = self.work_dir / "geometry" / "species" / species_id
+        path = self.outputs_by_key.get(("species", species_id)) or (directory / "start.xyz")
+        return path, map_table
+
+    def _step_geometry(self, step_id: str) -> Path | None:
+        return self.prior.get(("ts", step_id)) or self.outputs_by_key.get(("ts", step_id))
+
+    def _ts_guess(self, obligation: Mapping[str, Any]) -> Path:
+        """Return a TS starting geometry, running a constrained pre-opt if needed."""
+
+        step_id = str(obligation.get("step_id") or "")
+        cached = self._step_geometry(step_id)
+        if cached is not None:
+            return cached
+
+        step = self.steps.get(step_id) or {}
+        reactant_ids = [str(item) for item in step.get("reactants") or []]
+        if not reactant_ids:
+            raise ExecutionError(f"step {step_id!r} has no reactants; cannot build a TS guess")
+        if len(reactant_ids) == 1:
+            base, map_table = self._species_geometry(reactant_ids[0])
+            map_table = self._map_table(reactant_ids[0])
+        else:
+            # Bimolecular: embed the components together (map numbers are shared
+            # across components, so the XYZ lookup still works).
+            smiles = [str(self.species[item].get("mapped_smiles") or "") for item in reactant_ids]
+            combined = geometry_module.embed_species(".".join(smiles), seed=self.seed)
+            directory = self.work_dir / "geometry" / "complex" / step_id
+            base = geometry_module.write_xyz(combined.xyz_text, directory / "start.xyz")
+            map_table = dict(combined.map_to_xyz)
+
+        bonds = obligation.get("reaction_center_bonds") or []
+        constraints: list[tuple[int, int, float]] = []
+        for pair in bonds:
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                continue
+            left, right = int(pair[0]), int(pair[1])
+            if left not in map_table or right not in map_table:
+                continue
+            constraints.append((map_table[left], map_table[right], 2.20))
+        if not constraints:
+            raise ExecutionError(f"step {step_id!r} has no resolvable forming bonds for the TS guess")
+
+        directory = self.work_dir / "geometry" / "ts_guess" / step_id
+        spec = _qc_spec(
+            obligation,
+            task="opt",
+            bond_constraints=constraints,
+            max_cycles=200,
+            timeout=self.default_timeout,
+            allow_unconverged=True,
+        )
+        result = qc_jobs.run_optimization(spec, base, directory, self.config)
+        if result.status not in {"complete", "partial"} or result.output_xyz is None:
+            raise ExecutionError(f"constrained TS pre-optimisation failed: {result.error}")
+        guessed = Path(result.output_xyz)
+        self.outputs_by_key[("ts", step_id)] = guessed
+        return guessed
+
+    # -- dispatch ---------------------------------------------------------
+    def execute(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        job_type = str(obligation.get("job_type") or "")
+        level = str(obligation.get("level") or "")
+        obligation_id = str(obligation.get("obligation_id") or "")
+        handler = {
+            "geometry_opt": self._run_geometry_opt,
+            "ts_opt": self._run_ts_opt,
+            "frequency": self._run_frequency,
+            "single_point": self._run_single_point,
+            "single_point_bridge": self._run_single_point,
+            "irc": self._run_irc,
+            "peb_scan": self._run_peb_scan,
+            "conformer_search": self._run_conformer_search,
+        }.get(job_type)
+        if handler is None:
+            return JobOutcome(
+                status="failed",
+                job_type=job_type,
+                level=level,
+                obligation_id=obligation_id,
+                error=f"unsupported job_type {job_type!r}",
+            )
+        started = time.monotonic()
+        try:
+            outcome = handler(obligation)
+        except Exception as exc:  # noqa: BLE001 - one failure must not abort the batch
+            logger.exception("real execution failed for %s", obligation_id)
+            outcome = JobOutcome(
+                status="failed",
+                job_type=job_type,
+                level=level,
+                obligation_id=obligation_id,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+        outcome.wall_time_s = round(time.monotonic() - started, 1)
+        if outcome.status == "done" or job_type == "ts_opt":
+            try:
+                self.write_geometry_index()
+            except OSError:  # pragma: no cover - best-effort cache
+                logger.debug("could not update geometry_index.json")
+        return outcome
+
+    # -- individual job types --------------------------------------------
+    def _input_for(self, obligation: Mapping[str, Any]) -> Path:
+        for dependency in obligation.get("depends_on") or []:
+            path = self.outputs_by_obligation.get(str(dependency))
+            if path is not None and Path(path).is_file():
+                return Path(path)
+        job_type = str(obligation.get("job_type") or "")
+        step_id = str(obligation.get("step_id") or "")
+        species_id = str(obligation.get("species_id") or "")
+        if job_type == "peb_scan" and step_id:
+            step = self.steps.get(step_id) or {}
+            reactants = [str(item) for item in step.get("reactants") or []]
+            if reactants:
+                path, _map = self._species_geometry(reactants[0])
+                return path
+        if job_type in {"ts_opt", "irc"} and step_id:
+            cached = self._step_geometry(step_id)
+            if cached is not None:
+                return cached
+            return self._ts_guess(obligation)
+        if species_id:
+            path, _map = self._species_geometry(species_id)
+            return path
+        if step_id:
+            cached = self._step_geometry(step_id)
+            if cached is not None:
+                return cached
+            return self._ts_guess(obligation)
+        raise ExecutionError(f"cannot resolve input geometry for {obligation.get('obligation_id')!r}")
+
+    def _run_geometry_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        base = self._input_for(obligation)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        spec = _qc_spec(obligation, task="opt", timeout=self.default_timeout)
+        result = qc_jobs.run_optimization(spec, base, directory, self.config)
+        energy = last_scf_energy(result.output_file)
+        outcome = JobOutcome(
+            status="done" if result.status == "complete" and result.output_xyz else "failed",
+            job_type=str(obligation.get("job_type")),
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=Path(result.output_xyz) if result.output_xyz else base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=energy,
+            converged=bool(result.optimization_converged),
+            orca_version=result.orca_version,
+            error=result.error,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        if outcome.status == "done":
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+            species_id = str(obligation.get("species_id") or "")
+            if species_id:
+                self.outputs_by_key[("species", species_id)] = outcome.result_geometry
+            step_id = str(obligation.get("step_id") or "")
+            if step_id:
+                self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
+        return outcome
+
+    def _run_ts_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        base = self._input_for(obligation)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        # OptTS + Freq: the frequency evidence is part of the TS asset contract.
+        # A calculated initial Hessian is what makes OptTS follow the *right*
+        # mode; with the default model Hessian a 26-atom floppy substrate just
+        # slides downhill (observed on row_039 at XTB2).
+        options_max_cycles = _job_options(obligation).get("max_cycles") or 200
+        spec = _qc_spec(obligation, task="ts_freq", timeout=self.default_timeout)
+        spec = replace(
+            spec,
+            initial_hessian="calculate",
+            max_cycles=max(int(options_max_cycles), 200),
+        )
+        result = qc_jobs.run_optimization(spec, base, directory, self.config)
+        frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
+        energy = last_scf_energy(result.output_file)
+        imaginary = [value for value in frequencies if value < 0.0]
+        converged = bool(result.optimization_converged)
+        ok = result.status == "complete" and converged and len(imaginary) == 1
+        outcome = JobOutcome(
+            status="done" if ok else "failed",
+            job_type="ts_opt",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=Path(result.output_xyz) if result.output_xyz else base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=energy,
+            frequencies_cm1=frequencies,
+            converged=converged,
+            orca_version=result.orca_version,
+            error=result.error or (None if ok else f"expected exactly one imaginary mode, got {len(imaginary)}"),
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        outcome.evidence.update({"n_imag": len(imaginary), "ts_mode_valid": len(imaginary) == 1})
+        # Keep the refined saddle even when the mode count is wrong: it is a
+        # far better starting point for the next level / IRC than the scan peak.
+        step_id = str(obligation.get("step_id") or "")
+        if step_id and outcome.result_geometry is not None:
+            self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
+            if outcome.output_file is not None:
+                self.ts_output_files[step_id] = outcome.output_file
+        if outcome.status == "done":
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+        return outcome
+
+    def _run_frequency(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        base = self._input_for(obligation)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
+        result = qc_jobs.run_frequency(spec, base, directory, self.config)
+        frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
+        imaginary = [value for value in frequencies if value < 0.0]
+        role = str(obligation.get("role") or "")
+        expected = 1 if role == "ts" else 0
+        ok = result.status == "complete" and bool(frequencies) and len(imaginary) == expected
+        outcome = JobOutcome(
+            status="done" if ok else "failed",
+            job_type="frequency",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=result.energy_hartree,
+            frequencies_cm1=frequencies,
+            converged=True,
+            orca_version=result.orca_version,
+            error=result.error or (None if ok else f"expected {expected} imaginary modes, got {len(imaginary)}"),
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        outcome.evidence.update({"n_imag": len(imaginary)})
+        if role == "ts" and frequencies:
+            # The contract requires a TS asset to state whether the imaginary
+            # mode really is *the* target mode.  Deriving it from the parsed
+            # spectrum is what makes the flag auditable: exactly one imaginary
+            # frequency is the definition, and the sign convention is ORCA's.
+            outcome.evidence["ts_mode_valid"] = len(imaginary) == 1
+            outcome.evidence["imaginary_frequencies_cm1"] = list(imaginary)
+        if outcome.status != "done" and role != "ts" and imaginary:
+            recovered = self._recover_minimum(obligation, base, directory, outcome)
+            if recovered is not None:
+                recovered.wall_time_s = outcome.wall_time_s
+                outcome = recovered
+        if outcome.status == "done":
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+        return outcome
+
+    def _recover_minimum(
+        self,
+        obligation: Mapping[str, Any],
+        base: Path,
+        directory: Path,
+        failed: JobOutcome,
+    ) -> JobOutcome | None:
+        """Follow the lowest imaginary mode away from a saddle, then re-check.
+
+        A 26-atom flexible substrate frequently lands on a soft saddle at
+        r2SCAN-3c.  Blind retries reproduce it, so displace along the mode and
+        re-optimise once (the same saddle->minimum step the manual nitrone run
+        needed).
+        """
+
+        if failed.output_file is None:
+            return None
+        natoms = geometry_module.xyz_atom_count(base)
+        modes = _parse_normal_modes(failed.output_file, natoms)
+        if not modes:
+            return None
+        imaginary_negative = [value for value in failed.frequencies_cm1 if value < 0.0]
+        if not imaginary_negative:
+            return None
+        # ORCA numbers the six rigid-body modes first; the lowest real mode is
+        # the first one after them that is negative.
+        mode_index = None
+        for index in sorted(modes):
+            if index < 6:
+                continue
+            vector = modes[index]
+            if any(value != 0.0 for value in vector):
+                mode_index = index
+                break
+        if mode_index is None:
+            return None
+        vector = modes[mode_index]
+        norm = sum(value * value for value in vector) ** 0.5
+        if norm <= 0:
+            return None
+        symbols, coords = _read_xyz(base)
+        if len(coords) != natoms:
+            return None
+        moved = [
+            (
+                coords[index][0] + 0.5 * vector[3 * index] / norm,
+                coords[index][1] + 0.5 * vector[3 * index + 1] / norm,
+                coords[index][2] + 0.5 * vector[3 * index + 2] / norm,
+            )
+            for index in range(natoms)
+        ]
+        displaced = _write_xyz(symbols, moved, directory / "recovery_start.xyz", f"displaced mode {mode_index}")
+        opt_dir = directory / "recovery_opt"
+        spec = _qc_spec(obligation, task="opt", max_cycles=200, timeout=self.default_timeout, allow_unconverged=True)
+        opt_result = qc_jobs.run_optimization(spec, displaced, opt_dir, self.config)
+        if opt_result.output_xyz is None:
+            return None
+        freq_dir = directory / "recovery_freq"
+        freq_spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
+        freq_result = qc_jobs.run_frequency(freq_spec, Path(opt_result.output_xyz), freq_dir, self.config)
+        frequencies = tuple(float(value) for value in (freq_result.frequencies_cm1 or ()))
+        imaginary = [value for value in frequencies if value < 0.0]
+        ok = freq_result.status == "complete" and bool(frequencies) and not imaginary
+        recovered = JobOutcome(
+            status="done" if ok else "failed",
+            job_type="frequency",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=Path(opt_result.output_xyz),
+            result_geometry=Path(opt_result.output_xyz),
+            output_file=Path(freq_result.output_file) if freq_result.output_file else None,
+            energy_hartree=last_scf_energy(freq_result.output_file),
+            frequencies_cm1=frequencies,
+            converged=True,
+            orca_version=freq_result.orca_version,
+            error=None if ok else f"still {len(imaginary)} imaginary modes after mode following",
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        recovered.evidence.update(
+            {
+                "n_imag": len(imaginary),
+                "recovery": "mode_following",
+                "recovery_mode_index": mode_index,
+                "saddle_imaginary_cm1": imaginary_negative,
+            }
+        )
+        if ok:
+            recovered_geometry = Path(opt_result.output_xyz)
+            self.outputs_by_key[("species", str(obligation.get("species_id") or ""))] = recovered_geometry
+            # Downstream single points depend on the geometry_opt obligation; if
+            # the minimum moved, they must use the recovered geometry too.
+            for dependency in obligation.get("depends_on") or []:
+                self.outputs_by_obligation[str(dependency)] = recovered_geometry
+            self.outputs_by_obligation[str(obligation.get("obligation_id"))] = recovered_geometry
+        return recovered
+
+    def _run_single_point(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        base = self._input_for(obligation)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        spec = _qc_spec(obligation, task="sp", timeout=self.default_timeout)
+        result = qc_jobs.run_single_point(spec, base, directory, self.config)
+        ok = result.status == "complete" and result.energy_hartree is not None
+        outcome = JobOutcome(
+            status="done" if ok else "failed",
+            job_type=str(obligation.get("job_type")),
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=result.energy_hartree,
+            converged=True,
+            orca_version=result.orca_version,
+            error=result.error,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        if outcome.status == "done":
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+        return outcome
+
+    def _run_peb_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        """Relaxed scan along one forming bond; the energy peak seeds OptTS.
+
+        A doubly-constrained pre-optimisation (both new bonds fixed) distorts a
+        flexible substrate and lands ~120 kcal above the minimum -- useless as a
+        TS guess.  Scanning **one** bond while the rest relaxes is the PEB idea
+        and gives a chemically meaningful peak.
+        """
+
+        base = self._input_for(obligation)
+        step_id = str(obligation.get("step_id") or "")
+        species_id = str(obligation.get("species_id") or "")
+        if not species_id and step_id:
+            step = self.steps.get(step_id) or {}
+            reactants = [str(item) for item in step.get("reactants") or []]
+            if reactants:
+                species_id = reactants[0]
+        map_table = self._map_table(species_id) if species_id else {}
+        options = _job_options(obligation)
+        bonds = obligation.get("reaction_center_bonds") or []
+        pairs: list[tuple[int, int]] = []
+        for item in bonds:
+            if not isinstance(item, (list, tuple)) or len(item) < 2:
+                continue
+            left, right = int(item[0]), int(item[1])
+            if left in map_table and right in map_table:
+                pairs.append((map_table[left], map_table[right]))
+        pairs = pairs[:2]
+        if not pairs:
+            raise ExecutionError("peb_scan has no resolvable forming bonds")
+        symbols, coords = _read_xyz(base)
+        left, right = pairs[0]
+        distance = (
+            (coords[left][0] - coords[right][0]) ** 2
+            + (coords[left][1] - coords[right][1]) ** 2
+            + (coords[left][2] - coords[right][2]) ** 2
+        ) ** 0.5
+        start = max(2.8, min(4.0, round(distance, 2)))
+        method = _normalize_method(options.get("method") or "XTB2")
+        solvent_model = options.get("solvent_model") or None
+        if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
+            solvent_model = "ALPB"
+        spec = SurfaceScanSpec(
+            method=method,
+            basis=str(options.get("basis") or ""),
+            aux_basis="",
+            solvent=options.get("solvent") or None,
+            solvent_model=solvent_model,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+            max_cycles=int(options.get("max_cycles") or 100),
+            timeout=self.default_timeout,
+            coordinates=tuple(
+                SurfaceScanCoordinate(kind="B", atoms=(a, b), start=start, end=1.70, steps=13)
+                for a, b in pairs
+            ),
+            simultaneous=len(pairs) > 1,
+            full_scan=True,
+            scan_ts=False,
+        )
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        result = qc_jobs.run_surface_scan(spec, base, directory, self.config)
+        extra = result.extra or {}
+        frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
+        energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
+        # The interface only returns ``output_xyz`` for ScanTS; for a plain
+        # relaxed scan the caller picks the highest-energy frame (the TS guess).
+        peak_path: Path | None = None
+        if frames and len(energies) == len(frames):
+            peak_index = max(range(len(energies)), key=lambda index: energies[index])
+            peak_path = frames[peak_index]
+        elif result.output_xyz is not None:
+            peak_path = Path(result.output_xyz)
+        if peak_path is not None and peak_path.is_file():
+            peak_copy = directory / "ts_peak.xyz"
+            shutil.copyfile(peak_path, peak_copy)
+            peak_path = peak_copy
+        ok = result.status == "complete" and peak_path is not None and peak_path.is_file()
+        outcome = JobOutcome(
+            status="done" if ok else "failed",
+            job_type="peb_scan",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=peak_path if peak_path is not None else base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=max(energies) if energies else result.energy_hartree,
+            converged=True,
+            orca_version=result.orca_version,
+            error=result.error,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        outcome.evidence.update(
+            {
+                "scan_kind": "relaxed_bond_scan",
+                "scan_bonds": [list(pair) for pair in pairs],
+                "scan_simultaneous": len(pairs) > 1,
+                "scan_range": [start, 1.70, 13],
+                "scan_frames": len(frames),
+                "scan_peak_energy_hartree": max(energies) if energies else None,
+                "scan_peak_index": (
+                    max(range(len(energies)), key=lambda index: energies[index])
+                    if frames and energies
+                    else None
+                ),
+            }
+        )
+        if outcome.status == "done" and step_id:
+            self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+        return outcome
+
+    def _run_conformer_search(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        from rph_core.utils.qc_interface import CRESTInterface  # local import: optional dependency
+
+        base = self._input_for(obligation)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        options = _job_options(obligation)
+        runner = CRESTInterface(
+            gfn_level=2,
+            solvent=options.get("solvent") or None,
+            nproc=int(self.resources.get("total_cores") or 1),
+            config=dict(self.config),
+            energy_window_kcal=options.get("energy_window_kcal"),
+        )
+        ensemble = runner.run_conformer_search(base, directory)
+        # CREST writes crest_conformers.xyz sorted by energy (lowest first).
+        lines = Path(ensemble).read_text(encoding="utf-8").splitlines()
+        best: list[str] = []
+        if lines:
+            count = int(lines[0])
+            best = lines[: 2 + count]
+        if not best:
+            raise ExecutionError("CREST produced no conformers")
+        geometry_path = geometry_module.write_xyz("\n".join(best) + "\n", directory / "best_conformer.xyz")
+        outcome = JobOutcome(
+            status="done",
+            job_type="conformer_search",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=geometry_path,
+            output_file=Path(ensemble),
+            converged=True,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        outcome.evidence.update(
+            {
+                "conformer_source": "crest_conformers.xyz (lowest-energy frame)",
+                "engine": "crest",
+            }
+        )
+        # Declare the full ensemble CREST actually wrote so downstream
+        # consumers (F2) can read every conformer instead of just the best
+        # frame.  Purely additional evidence: the selected geometry above is
+        # unchanged.  CREST may return crest_best.xyz (one frame) even though it
+        # wrote the full ensemble beside it, so prefer the real multi-frame file
+        # when it exists and fall back to whatever CREST returned otherwise.
+        ensemble_path = directory / "crest_conformers.xyz"
+        if not ensemble_path.is_file():
+            ensemble_path = Path(ensemble)
+        energies_path = directory / "crest.energies"
+        outcome.evidence["conformer_ensemble"] = {
+            "geometry_file": _run_relative(self.run_dir, ensemble_path),
+            "energy_file": (
+                _run_relative(self.run_dir, energies_path) if energies_path.is_file() else None
+            ),
+            "energy_method": "GFN2-xTB",
+            "n_conformers": _count_xyz_frames(ensemble_path),
+        }
+        self.outputs_by_obligation[str(obligation["obligation_id"])] = geometry_path
+        species_id = str(obligation.get("species_id") or "")
+        if species_id:
+            self.outputs_by_key[("species", species_id)] = geometry_path
+        return outcome
+
+    def _run_irc(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        base = self._input_for(obligation)
+        step_id = str(obligation.get("step_id") or "")
+        ts_output = self.ts_output_files.get(step_id)
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        options = _job_options(obligation)
+        # Reuse the TS Hessian: IRC with ``InitHess read`` and no filename
+        # aborts (documented ORCA behaviour), and recomputing an analytic
+        # Hessian costs ~20 min.  When the TS job preserved no ``.hess`` this
+        # must fall back to ``calc_anfreq`` -- never render ``InitHess read``
+        # without a Hess_Filename (``_render_irc_block`` also hard-fails).
+        hessian_name: str | None = None
+        if ts_output is not None:
+            candidate = Path(ts_output).with_suffix(".hess")
+            if candidate.is_file():
+                directory.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(candidate, directory / "init.hess")
+                hessian_name = "init.hess"
+        spec = IRCJobSpec(
+            direction="both",
+            max_iter=int(options.get("max_iter") or 50),
+            method=_normalize_method(options.get("method") or ""),
+            basis=str(options.get("basis") or ""),
+            init_hessian="read" if hessian_name else "calc_anfreq",
+            hessian_filename=hessian_name,
+        )
+        result = qc_jobs.run_irc(
+            spec,
+            base,
+            directory,
+            self.config,
+            charge=int(obligation.get("charge") or 0),
+            spin=int(obligation.get("multiplicity") or 1),
+        )
+        extra = result.extra or {}
+        endpoint_a = Path(extra["endpoint_a_xyz"]) if extra.get("endpoint_a_xyz") else None
+        endpoint_b = Path(extra["endpoint_b_xyz"]) if extra.get("endpoint_b_xyz") else None
+        source_names: dict[str, str] = {}
+        raw_sources = extra.get("endpoint_sources")
+        if isinstance(raw_sources, Mapping):
+            source_names = {
+                str(key): str(value) for key, value in raw_sources.items() if value
+            }
+        endpoints = self._identify_endpoints(
+            endpoint_a,
+            endpoint_b,
+            step_id,
+            charge=int(obligation.get("charge") or 0),
+            source_names=source_names,
+        )
+        forward = endpoints.get("forward")
+        reverse = endpoints.get("reverse")
+        endpoint_ok = bool(
+            result.status == "complete" and forward and reverse and forward != reverse
+        )
+        identity_ok = bool(endpoints.get("identity_ok"))
+        ok = endpoint_ok and identity_ok
+        outcome = JobOutcome(
+            status="done" if ok else "failed",
+            job_type="irc",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=base,
+            result_geometry=base,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=last_scf_energy(result.output_file),
+            converged=True,
+            orca_version=result.orca_version,
+            error=result.error or (None if ok else "IRC endpoints could not be assigned to the step species"),
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+        )
+        outcome.evidence["irc_endpoints"] = endpoints
+        outcome.evidence["endpoint_ok"] = endpoint_ok
+        outcome.evidence["identity_ok"] = identity_ok
+        outcome.evidence["endpoint_files"] = {
+            "forward": endpoints.get("forward_file"),
+            "reverse": endpoints.get("reverse_file"),
+        }
+        if result.output_file:
+            outcome.evidence["irc_attempt"] = Path(result.output_file).name
+        label_paths = {"a": endpoint_a, "b": endpoint_b}
+        forward_label = endpoints.get("forward_label")
+        reverse_label = endpoints.get("reverse_label")
+        if forward_label in label_paths and label_paths[forward_label] is not None:
+            outcome.extra_files["endpoint_forward.xyz"] = label_paths[forward_label]
+        if reverse_label in label_paths and label_paths[reverse_label] is not None:
+            outcome.extra_files["endpoint_reverse.xyz"] = label_paths[reverse_label]
+        outcome.extra_files["endpoint_a.xyz"] = endpoint_a
+        outcome.extra_files["endpoint_b.xyz"] = endpoint_b
+        if outcome.status == "done":
+            self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+        return outcome
+
+    def _identify_endpoints(
+        self,
+        endpoint_a: Path | None,
+        endpoint_b: Path | None,
+        step_id: str,
+        *,
+        charge: int,
+        source_names: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        return identify_irc_endpoints(
+            self.graph,
+            step_id,
+            endpoint_a,
+            endpoint_b,
+            charge=charge,
+            source_names=source_names,
+        )
+
+
+def _species_smiles(species: Mapping[str, Any]) -> str:
+    return str(species.get("canonical_smiles") or species.get("smiles") or "").strip()
+
+
+def _flat_smiles(smiles: str) -> str | None:
+    if not smiles:
+        return None
+    molecule = Chem.MolFromSmiles(smiles)
+    return None if molecule is None else Chem.MolToSmiles(molecule, isomericSmiles=False)
+
+
+def _match_endpoint_identity(
+    perceived: str,
+    perceived_flat: str | None,
+    species_ids: Sequence[str],
+    species: Mapping[str, Mapping[str, Any]],
+) -> tuple[str | None, str | None]:
+    """Match one perceived endpoint against a side's species.
+
+    Returns ``(species_id, match_kind)`` with ``match_kind`` ``"isomeric"`` for
+    an exact canonical-SMILES match and ``"heavy_atom"`` for a non-isomeric
+    heavy-atom graph match.  Ambiguous matches (several species fit) return
+    ``(None, None)`` rather than guessing.
+    """
+
+    isomeric_hits: list[str] = []
+    heavy_hits: list[str] = []
+    for species_id in species_ids:
+        canonical = _species_smiles(species.get(species_id) or {})
+        if not canonical:
+            continue
+        if perceived == canonical:
+            isomeric_hits.append(species_id)
+            continue
+        flat = _flat_smiles(canonical)
+        if perceived_flat is not None and flat is not None and perceived_flat == flat:
+            heavy_hits.append(species_id)
+    if len(isomeric_hits) == 1:
+        return isomeric_hits[0], "isomeric"
+    if not isomeric_hits and len(heavy_hits) == 1:
+        return heavy_hits[0], "heavy_atom"
+    return None, None
+
+
+def identify_irc_endpoints(
+    graph: Mapping[str, Any],
+    step_id: str,
+    endpoint_a: Path | None,
+    endpoint_b: Path | None,
+    *,
+    charge: int = 0,
+    source_names: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Assign IRC endpoint geometries to the step's reactant/product species.
+
+    The identity comparison is the heavy-atom graph perceived from the XYZ
+    geometry: bond perception rarely reproduces the input SMILES' exact stereo
+    descriptors, so an exact isomeric match is preferred and a non-isomeric
+    heavy-atom match is accepted as a weaker, explicitly recorded ``match_kind``.
+    Two endpoints that match the same side (or the same species on both sides)
+    never produce a usable result.
+    """
+
+    species = {
+        str(item.get("species_id")): item
+        for item in graph.get("species") or []
+        if isinstance(item, Mapping)
+    }
+    step = next(
+        (
+            item
+            for item in graph.get("steps") or []
+            if isinstance(item, Mapping) and str(item.get("step_id")) == step_id
+        ),
+        {},
+    )
+    products = [str(item) for item in step.get("products") or []]
+    reactants = [str(item) for item in step.get("reactants") or []]
+    names = {str(key): str(value) for key, value in (source_names or {}).items()}
+
+    identified: dict[str, Any] = {
+        "forward": None,
+        "reverse": None,
+        "identity_ok": False,
+        "forward_file": None,
+        "reverse_file": None,
+        "forward_match": None,
+        "reverse_match": None,
+        "forward_label": None,
+        "reverse_label": None,
+        "match_kind": None,
+        "ambiguous": [],
+    }
+    for label, path in (("a", endpoint_a), ("b", endpoint_b)):
+        if path is None or not Path(path).is_file():
+            continue
+        try:
+            molecule = Chem.MolFromXYZFile(str(path))
+            if molecule is None:
+                raise ValueError(f"RDKit could not read endpoint geometry {path}")
+            rdDetermineBonds.DetermineBonds(molecule, charge=int(charge))
+            heavy = Chem.RemoveHs(molecule)
+            perceived = Chem.MolToSmiles(heavy)
+            perceived_flat = Chem.MolToSmiles(heavy, isomericSmiles=False)
+        except Exception as exc:  # noqa: BLE001 - an unreadable endpoint is not a crash
+            logger.warning("could not perceive IRC endpoint %s: %s", path, exc)
+            identified["ambiguous"].append(
+                {"label": label, "file": names.get(label), "error": str(exc)}
+            )
+            continue
+        matched_id, match_kind = _match_endpoint_identity(
+            perceived, perceived_flat, products, species
+        )
+        side = "forward"
+        if matched_id is None:
+            matched_id, match_kind = _match_endpoint_identity(
+                perceived, perceived_flat, reactants, species
+            )
+            side = "reverse"
+        if matched_id is None:
+            continue
+        if identified[side] is not None:
+            identified["ambiguous"].append(
+                {
+                    "label": label,
+                    "file": names.get(label),
+                    "matched": matched_id,
+                    "note": f"second {side} match",
+                }
+            )
+            continue
+        identified[side] = matched_id
+        identified[f"{side}_file"] = names.get(label)
+        identified[f"{side}_match"] = match_kind
+        identified[f"{side}_label"] = label
+
+    forward = identified["forward"]
+    reverse = identified["reverse"]
+    identity_ok = bool(forward and reverse and forward != reverse)
+    identified["identity_ok"] = identity_ok
+    if identity_ok:
+        kinds = (identified["forward_match"], identified["reverse_match"])
+        identified["match_kind"] = (
+            "isomeric" if all(kind == "isomeric" for kind in kinds) else "heavy_atom"
+        )
+    return identified
+
+
+
+def build_real_asset(
+    *,
+    obligation: Mapping[str, Any],
+    graph: Mapping[str, Any],
+    run_id: str,
+    attempt: int,
+    outcome: JobOutcome,
+    out_dir: Path,
+    asset_id: str,
+) -> dict[str, Any]:
+    """Build a ``qc_asset.v1`` entry from a real job outcome."""
+
+    from rph_core.v5.planning import assets as asset_module
+
+    out_dir = Path(out_dir)
+    asset_dir = out_dir / "assets" / asset_id
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    files: list[dict[str, Any]] = []
+
+    def _keep(kind: str, source: Path | None, name: str, role: str | None = None) -> None:
+        if source is None or not Path(source).is_file():
+            return
+        destination = asset_dir / name
+        if Path(source).resolve() != destination.resolve():
+            shutil.copyfile(source, destination)
+        entry = {
+            "kind": kind,
+            "path": contracts.ensure_relative_path(f"assets/{asset_id}/{name}", label=f"{asset_id}/{name}"),
+            "sha256": contracts.sha256_file(destination),
+        }
+        if role:
+            entry["role"] = role
+        files.append(entry)
+
+    _keep("input_xyz", outcome.input_geometry, "input.xyz", "input")
+    if outcome.result_geometry is not None and outcome.job_type in {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}:
+        _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
+    _keep("log", outcome.output_file, "output.out", "log")
+    for name, path in outcome.extra_files.items():
+        _keep(name.split(".")[0], path, name)
+
+    options = _job_options(obligation)
+    units = {
+        "energy": contracts.UNITS["energy_hartree"],
+        "distance": contracts.UNITS["distance_angstrom"],
+    }
+    geometry_source = outcome.result_geometry or outcome.input_geometry
+    energy_hartree = outcome.energy_hartree
+    try:
+        natoms = geometry_module.xyz_atom_count(geometry_source) if geometry_source else 0
+    except Exception:
+        natoms = int(obligation.get("expected_atom_count") or 0)
+    evidence = {
+        "natoms": natoms,
+        "atom_count": natoms,
+        "converged": bool(outcome.converged),
+        "synthetic": False,
+        "wall_time_s": outcome.wall_time_s,
+        "energy_source": "last FINAL SINGLE POINT ENERGY",
+        **outcome.evidence,
+    }
+    if outcome.frequencies_cm1:
+        evidence["frequencies_cm1"] = list(outcome.frequencies_cm1)
+        evidence["imaginary_frequencies_cm1"] = outcome.imaginary_frequencies
+        evidence["n_imag"] = len(outcome.imaginary_frequencies)
+    asset = {
+        "asset_id": asset_id,
+        "job_key": str(obligation.get("job_key") or ""),
+        "obligation_id": str(obligation.get("obligation_id") or ""),
+        "run_id": run_id,
+        "species_id": obligation.get("species_id"),
+        "step_id": obligation.get("step_id"),
+        "pathway_id": obligation.get("pathway_id"),
+        "conformer_id": obligation.get("conformer_id"),
+        "profile_id": str(obligation.get("profile_id") or ""),
+        "level": str(obligation.get("level") or ""),
+        "job_type": str(obligation.get("job_type") or ""),
+        "job_spec": str(obligation.get("job_spec") or ""),
+        "job_spec_options": options,
+        "role": str(obligation.get("role") or ""),
+        "status": "done" if outcome.status == "done" else "failed",
+        "geometry_sha256": contracts.sha256_file(geometry_source) if geometry_source else "",
+        "engine": str(options.get("engine") or "orca"),
+        "engine_version": outcome.orca_version or "6.1.1",
+        "units": units,
+        "files": files,
+        "energy": (
+            None
+            if energy_hartree is None
+            else {
+                "method": _normalize_method(options.get("method") or ""),
+                "basis": options.get("basis") or None,
+                "hartree": float(energy_hartree),
+                "reference": "cpcm(acetone)",
+            }
+        ),
+        "evidence": evidence,
+        "synthetic": False,
+    }
+    if outcome.status != "done" and outcome.error:
+        evidence["error"] = outcome.error
+    return asset
+
+
+__all__ = [
+    "ExecutionError",
+    "JobOutcome",
+    "RealExecutor",
+    "build_real_asset",
+    "identify_irc_endpoints",
+    "last_scf_energy",
+]

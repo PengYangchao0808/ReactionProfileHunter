@@ -39,6 +39,15 @@ MINIMUM_ROLES: tuple[str, ...] = (
 )
 TS_ROLES: tuple[str, ...] = ("ts",)
 
+#: Roles that get a conformer ensemble at L4.  Both ends of the transformation
+#: need one: the reactant ensemble is what makes the F2 pre-organisation
+#: descriptor (``n_hit``/``hit_ratio``/pre-organisation energy) meaningful, and a
+#: product equilibrated over its own conformers is a different object from a
+#: single RDKit embedding that happens to relax to *a* minimum.  Every extra role
+#: here costs one CREST run per row, so this list is deliberately the minimal
+#: chemically complete set (R and P), not all of :data:`MINIMUM_ROLES`.
+L4_CONFORMER_ROLES: tuple[str, ...] = ("active_species", "product")
+
 #: Expected artifact kinds per job type (``qc_asset.v1`` file kinds).  These are
 #: the files a real executor must produce; the dry-run executor records the
 #: same relative references as an auditable manifest without writing output.
@@ -79,8 +88,10 @@ EXPECTED_ARTIFACTS: dict[str, tuple[dict[str, Any], ...]] = {
 #: each name come from config only.
 _LEVEL_JOB_PLAN: dict[str, dict[str, Any]] = {
     "L4": {
-        # L4 covers conformer generation for independent active species.
-        "minimum_roles": ("active_species",),
+        # L4 covers conformer generation for the independent minima that need an
+        # ensemble: the active species (pre-organisation, F2) and the product
+        # (its own conformational minimum, not one embedded guess).
+        "minimum_roles": L4_CONFORMER_ROLES,
         "minimum_jobs": ("conformer_search",),
         "minimum_single_points": ("single_point",),
         # The ranking SP runs on the retained conformer ensemble, not on a
@@ -584,6 +595,7 @@ def load_profile(
 
 __all__ = [
     "EXPECTED_ARTIFACTS",
+    "L4_CONFORMER_ROLES",
     "MINIMUM_ROLES",
     "PROFILE_SCHEMA",
     "TS_ROLES",

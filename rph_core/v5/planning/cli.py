@@ -17,6 +17,7 @@ from typing import Any
 from rph_core.utils.config_loader import load_config
 from rph_core.v5 import contracts
 from rph_core.v5.planning import api
+from rph_core.v5.planning import recheck as recheck_module
 from rph_core.v5.planning.obligations import OBLIGATIONS_SCHEMA, job_type_counts
 
 EXIT_OK = 0
@@ -92,6 +93,27 @@ def _emit(summary: Mapping[str, Any], *, as_json: bool) -> None:
         for job_type, count in summary.get("job_type_counts", {}).items():
             print(f"  {job_type:<18} {count}")
         return
+    if command == "recheck":
+        print(
+            f"recheck: {summary.get('status')} | run={summary.get('run_dir')} | "
+            f"checked={summary.get('checked', 0)} "
+            f"recoverable={len(summary.get('recoverable', []))} "
+            f"applied={len(summary.get('applied', []))}"
+        )
+        for item in summary.get("recoverable", []):
+            print(
+                f"  recoverable: {item.get('obligation_id')} "
+                f"attempt={item.get('irc_attempt')} "
+                f"forward={item.get('forward')} reverse={item.get('reverse')} "
+                f"identity_ok={item.get('identity_ok')} "
+                f"match_kind={item.get('match_kind')} "
+                f"new_asset={item.get('new_asset_id')}"
+            )
+        for item in summary.get("unrecoverable", []):
+            print(f"  unrecoverable: {item.get('obligation_id')}: {item.get('reason')}")
+        if summary.get("backup"):
+            print(f"  backup: {summary['backup']}")
+        return
     counts = summary.get("counts", {})
     print(
         f"{command}: {summary.get('status')} | "
@@ -144,19 +166,14 @@ def _run_common(args: argparse.Namespace, *, resume: bool) -> int:
     # --executable NAME=PATH mapping to be usable.
     use_real = bool(getattr(args, "real", False))
     executables = _parse_executables(getattr(args, "executable", None) or [])
-    if use_real and not executables:
-        _emit(
-            {
-                "command": "resume" if resume else "run",
-                "status": "input_error",
-                "error": "--real requires at least one --executable NAME=PATH",
-            },
-            as_json=bool(getattr(args, "json", False)),
-        )
-        return EXIT_INPUT_ERROR
-    executor: dict[str, Any] = {"kind": "real" if use_real else "dry_run"}
-    if executables:
-        executor["executables"] = executables
+    if use_real:
+        executor: dict[str, Any] = {"kind": "qc"}
+    elif executables:
+        executor = {"kind": "real_skeleton", "executables": executables}
+    else:
+        executor = {"kind": "dry_run"}
+    config = _load_profile_config(getattr(args, "config", None))
+    prior_dirs = [Path(item) for item in (getattr(args, "prior", None) or [])]
     result = api.run_pending(
         obligations,
         resources,
@@ -164,6 +181,8 @@ def _run_common(args: argparse.Namespace, *, resume: bool) -> int:
         graph=graph,
         executor=executor,
         resume=resume,
+        config=config,
+        prior_dirs=prior_dirs,
     )
     summary = dict(result)
     summary["command"] = "resume" if resume else "run"
@@ -181,6 +200,19 @@ def _cmd_resume(args: argparse.Namespace) -> int:
     return _run_common(args, resume=True)
 
 
+def _cmd_recheck(args: argparse.Namespace) -> int:
+    summary = recheck_module.recheck_run(
+        Path(args.run),
+        obligation=args.obligation,
+        apply=bool(args.apply),
+        graph_path=args.graph,
+    )
+    _emit(summary, as_json=bool(args.json))
+    if summary.get("status") in {"dry_run", "applied", "nothing_to_recheck"}:
+        return EXIT_OK
+    return EXIT_PARTIAL_FAILURE
+
+
 def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--graph", required=True, help="reaction_graph.v1.json")
     parser.add_argument("--obligations", required=True, help="obligations.json from 'plan'")
@@ -194,8 +226,18 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         "--real",
         action="store_true",
         help=(
-            "use the executable-validating skeleton instead of dry-run; requires "
-            "at least one --executable NAME=PATH (no QC is launched yet)"
+            "dispatch every obligation to real QC through rph_core.utils.qc_jobs "
+            "(ORCA/CREST/xTB); uses RDKit-embedded starting geometries and "
+            "prior-level geometry indexes"
+        ),
+    )
+    parser.add_argument(
+        "--prior",
+        action="append",
+        metavar="DIR",
+        help=(
+            "a previously completed level directory (contains geometry_index.json) "
+            "whose optimized geometries seed this run; repeatable (e.g. L3 then L2)"
         ),
     )
     parser.add_argument(
@@ -247,6 +289,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_run_arguments(resume_parser)
     resume_parser.set_defaults(handler=_cmd_resume)
+
+    recheck_parser = subparsers.add_parser(
+        "recheck",
+        help="re-judge failed IRC assets from the ORCA artifacts preserved in a run directory",
+    )
+    recheck_parser.add_argument(
+        "--run", required=True, help="run directory containing qc_asset.v1.json"
+    )
+    recheck_parser.add_argument(
+        "--obligation", default=None, help="only recheck this obligation id"
+    )
+    recheck_write = recheck_parser.add_mutually_exclusive_group()
+    recheck_write.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the rechecked asset file (default: dry run, writes nothing)",
+    )
+    recheck_write.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only report what would change (the default; kept for explicitness)",
+    )
+    recheck_parser.add_argument(
+        "--graph",
+        default=None,
+        help="reaction_graph.v1.json (auto-discovered next to the run directory by default)",
+    )
+    recheck_parser.add_argument("--json", action="store_true", help="print machine-readable summary")
+    recheck_parser.set_defaults(handler=_cmd_recheck)
     return parser
 
 

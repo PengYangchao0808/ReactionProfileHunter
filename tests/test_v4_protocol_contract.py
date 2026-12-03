@@ -57,11 +57,11 @@ def test_default_config_is_v4_only():
     assert config["theory"]["s4_high_precision"]["single_point"]["engine"] == "orca"
     assert config["theory"]["s4_high_precision"]["single_point"]["solvent_model"] == "CPCM"
     assert config["step3"]["scheduling"]["max_workers"] == 1
-    assert config["step3"]["scheduling"]["nproc_per_job"] == 16
-    assert config["step3"]["scheduling"]["memory_per_job"] == "32GB"
+    assert config["step3"]["scheduling"]["nproc_per_job"] == 20
+    assert config["step3"]["scheduling"]["memory_per_job"] == "60GB"
     assert config["step4"]["scheduling"]["max_workers"] == 1
-    assert config["step4"]["scheduling"]["nproc_per_job"] == 16
-    assert config["step4"]["scheduling"]["memory_per_job"] == "32GB"
+    assert config["step4"]["scheduling"]["nproc_per_job"] == 20
+    assert config["step4"]["scheduling"]["memory_per_job"] == "60GB"
     scan = config["step2"]["scan"]
     assert scan["scan_start_distance"] > scan["scan_end_distance"]
     assert config["step2"]["method"] == "orca_gfn2_relaxed_scan"

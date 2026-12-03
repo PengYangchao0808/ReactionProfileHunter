@@ -79,7 +79,9 @@ ROLE_ENERGY_OFFSET: dict[str, float] = {
 }
 
 _PER_ATOM_BASE_HARTREE = -37.5
-_FORMING_EDIT_OPS = {"form", "change_order"}
+#: Bond operations that define a *forming/breaking contact* (a TS coordinate).
+#: ``change_order`` defines reaction-centre bonds but is not a forming distance.
+_FORMING_EDIT_OPS = {"form", "break"}
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -185,75 +187,153 @@ def _atom_count(obligation: Mapping[str, Any]) -> int:
     return max(1, count)
 
 
-def _forming_pairs(obligation: Mapping[str, Any]) -> list[tuple[int, int]]:
-    """Return the edge's forming-bond pairs, preferring XYZ indices."""
+def _bond_pair(raw: Any) -> tuple[int, int] | None:
+    """Parse one ``(a, b)`` pair, rejecting malformed or degenerate entries."""
 
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) < 2:
+        return None
+    try:
+        atom_a, atom_b = int(raw[0]), int(raw[1])
+    except (TypeError, ValueError):
+        return None
+    if atom_a == atom_b:
+        return None
+    return (atom_a, atom_b)
+
+
+def _step_bond_edits(obligation: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     cache_key = _mapping(obligation.get("cache_key"))
     step = _mapping(cache_key.get("step"))
+    return [_mapping(raw) for raw in _sequence(step.get("bond_edits"))]
+
+
+def _forming_pairs(
+    obligation: Mapping[str, Any],
+) -> tuple[list[tuple[int, int]], str | None]:
+    """Return the forming/breaking pairs and the index space they are in.
+
+    ``"xyz"`` means every selected edit carried ``a_xyz_idx``/``b_xyz_idx`` (a
+    genuinely resolved geometry pair).  ``"map_number"`` means only the 1-based
+    atom-map numbers (``a``/``b``) were available: they are a **different index
+    space** and must never be written under a geometry key such as
+    ``forming_bonds``.  The obligation's map-space ``reaction_center_bonds`` is
+    the fallback for species/edge jobs that have no per-edit declaration.
+    """
+
     pairs: list[tuple[int, int]] = []
-    for raw in _sequence(step.get("bond_edits")):
-        edit = _mapping(raw)
-        if str(edit.get("op")) not in _FORMING_EDIT_OPS:
+    all_edits = _step_bond_edits(obligation)
+    edit_payloads = [
+        edit for edit in all_edits if str(edit.get("op")) in _FORMING_EDIT_OPS
+    ]
+    if all_edits and not edit_payloads:
+        # The step declares edits, but none is a forming/breaking contact (for
+        # example only ``change_order``): that is not a forming distance and
+        # must not fall back to the reaction-centre list.
+        return [], None
+    if edit_payloads:
+        explicit: list[tuple[int, int]] = []
+        for edit in edit_payloads:
+            pair = _bond_pair((edit.get("a_xyz_idx"), edit.get("b_xyz_idx")))
+            if pair is None:
+                explicit = []
+                break
+            explicit.append(pair)
+        if explicit:
+            for pair in explicit:
+                if pair not in pairs and (pair[1], pair[0]) not in pairs:
+                    pairs.append(pair)
+            return pairs, "xyz"
+        for edit in edit_payloads:
+            pair = _bond_pair((edit.get("a"), edit.get("b")))
+            if pair is None:
+                continue
+            if pair not in pairs and (pair[1], pair[0]) not in pairs:
+                pairs.append(pair)
+        if pairs:
+            return pairs, "map_number"
+    for raw in _sequence(obligation.get("reaction_center_bonds")):
+        pair = _bond_pair(raw)
+        if pair is None:
             continue
-        try:
-            atom_a = int(edit.get("a_xyz_idx", edit.get("a")))
-            atom_b = int(edit.get("b_xyz_idx", edit.get("b")))
-        except (TypeError, ValueError):
-            continue
-        if atom_a == atom_b:
-            continue
-        pair = (atom_a, atom_b)
         if pair not in pairs and (pair[1], pair[0]) not in pairs:
             pairs.append(pair)
-    if pairs:
-        return pairs
-    for pair in _sequence(obligation.get("reaction_center_bonds")):
-        if not isinstance(pair, Sequence) or len(pair) < 2:
-            continue
-        try:
-            candidate = (int(pair[0]), int(pair[1]))
-        except (TypeError, ValueError):
-            continue
-        if candidate[0] != candidate[1] and candidate not in pairs:
-            pairs.append(candidate)
-    return pairs
+    return pairs, ("map_number" if pairs else None)
 
 
-def _clamped_atoms(obligation: Mapping[str, Any]) -> list[int]:
+def _reaction_center_atoms(
+    obligation: Mapping[str, Any],
+) -> tuple[list[int], list[int]]:
+    """Bounds-check declared reaction-centre atoms; never wrap an index.
+
+    Returns ``(atoms, dropped)``.  An atom index outside ``[0, atom_count)`` is
+    dropped and reported by the caller instead of being folded back into range
+    with a modulo -- a wrapped index silently points at an unrelated atom.
+    """
+
     count = _atom_count(obligation)
     atoms: list[int] = []
+    dropped: list[int] = []
     for raw in _sequence(obligation.get("reaction_center_atoms")):
         try:
-            atom = int(raw) % count
+            atom = int(raw)
         except (TypeError, ValueError):
+            continue
+        if not 0 <= atom < count:
+            dropped.append(atom)
             continue
         if atom not in atoms:
             atoms.append(atom)
     if not atoms and count >= 2:
         atoms = [0, 1]
-    return sorted(atoms)
+    return sorted(atoms), dropped
 
 
-def _clamped_bonds(
+def _geometry_bonds(
     obligation: Mapping[str, Any], pairs: Sequence[tuple[int, int]]
-) -> list[tuple[int, int]]:
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Bounds-check declared bond pairs; never wrap an index.
+
+    Returns ``(bonds, dropped)``.  A pair with an index outside
+    ``[0, atom_count)`` (or a degenerate pair) is dropped and reported by the
+    caller; the old implementation silently folded it back with ``% count``.
+    """
+
     count = _atom_count(obligation)
     bonds: list[tuple[int, int]] = []
+    dropped: list[tuple[int, int]] = []
     for pair in pairs:
-        atom_a = int(pair[0]) % count
-        atom_b = int(pair[1]) % count
-        if atom_a == atom_b:
+        atom_a, atom_b = int(pair[0]), int(pair[1])
+        if not (0 <= atom_a < count and 0 <= atom_b < count) or atom_a == atom_b:
+            dropped.append((atom_a, atom_b))
             continue
         # Preserve the declared direction: downstream manifest validation
         # compares the step's forming-bond pairs as ordered tuples.
         candidate = (atom_a, atom_b)
         if candidate not in bonds and (candidate[1], candidate[0]) not in bonds:
             bonds.append(candidate)
-    if not bonds:
-        atoms = _clamped_atoms(obligation)
-        if len(atoms) >= 2:
-            bonds = [(atoms[0], atoms[1])]
-    return bonds
+    return bonds, dropped
+
+
+def _forming_evidence(
+    pairs: Sequence[tuple[int, int]],
+    bonds: Sequence[tuple[int, int]],
+    space: str | None,
+) -> dict[str, Any]:
+    """Evidence keys for forming contacts, in the space they actually occupy.
+
+    ``forming_bonds`` is a **geometry-index** key and only ever receives resolved
+    XYZ pairs.  Unresolved atom-map numbers are published under
+    ``forming_map_pairs`` so a reader can never mistake them for geometry
+    indices.  A resolved pair that fails the atom-count bounds check is simply
+    absent here (and reported separately) -- it is never translated into the
+    map-number key.
+    """
+
+    if space == "xyz":
+        return {"forming_bonds": [list(pair) for pair in bonds]} if bonds else {}
+    if space == "map_number" and pairs:
+        return {"forming_map_pairs": [list(pair) for pair in pairs]}
+    return {}
 
 
 def _species_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
@@ -333,22 +413,46 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
     job_key = str(obligation["job_key"])
     options = _mapping(obligation.get("job_options"))
     atom_count = _atom_count(obligation)
-    pairs = _forming_pairs(obligation)
-    bonds = _clamped_bonds(obligation, pairs)
+    pairs, pairs_space = _forming_pairs(obligation)
+    geometry_pairs, dropped_bonds = _geometry_bonds(obligation, pairs)
+    atoms, dropped_atoms = _reaction_center_atoms(obligation)
+    bonds = list(geometry_pairs)
+    if not bonds and len(atoms) >= 2:
+        # Keep the synthetic reaction-centre description non-empty when every
+        # declared pair was out of range; the dropped pairs are reported below.
+        bonds = [(atoms[0], atoms[1])]
+    forming_evidence = _forming_evidence(pairs, geometry_pairs, pairs_space)
     base_evidence: dict[str, Any] = {
         "natoms": atom_count,
         "atom_count": atom_count,
         "charges": _charges(obligation),
         "charge_model": "mulliken",
         "bond_orders": _bond_orders(obligation, bonds),
-        "reaction_center_atoms": _clamped_atoms(obligation),
+        "reaction_center_atoms": atoms,
         "reaction_center_bonds": [list(pair) for pair in bonds],
     }
+    if dropped_bonds:
+        # Drop-and-report: an out-of-range index is never folded back into
+        # range, so it is published instead of silently aliasing another atom.
+        base_evidence["dropped_out_of_range_bonds"] = [
+            list(pair) for pair in dropped_bonds
+        ]
+    if dropped_atoms:
+        base_evidence["dropped_out_of_range_atoms"] = list(dropped_atoms)
+    if pairs and pairs_space:
+        # Audit which index space the reaction-centre pair list is in: a
+        # dry-run asset has no geometry, so ``map_number`` pairs are expected
+        # and must not be mistaken for resolved XYZ indices.
+        base_evidence["reaction_center_bonds_index_space"] = (
+            "xyz" if pairs_space == "xyz" else "map_number"
+        )
     if role == "ts" and pairs:
         # Every asset of an edge-bound TS chain records the two IRC endpoints
-        # and the forming bonds, so any of them can anchor the F3 endpoint
-        # evidence and carry a refinement manifest.
-        base_evidence["forming_bonds"] = [list(pair) for pair in pairs]
+        # and the forming contacts, so any of them can anchor the F3 endpoint
+        # evidence and carry a refinement manifest.  ``forming_bonds`` is a
+        # geometry-index key; unresolved atom-map pairs live in
+        # ``forming_map_pairs`` instead.
+        base_evidence.update(forming_evidence)
         base_evidence["irc_endpoints"] = _irc_endpoints(obligation)
         base_evidence["endpoint_ok"] = True
         base_evidence["identity_ok"] = True
@@ -411,8 +515,9 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
         return evidence
     if job_type == "ts_opt":
         frequencies = synthetic_frequencies(job_key, role=role, job_type=job_type)
-        return {
+        evidence = {
             **base_evidence,
+            **forming_evidence,
             "optimization_converged": True,
             "ts_mode_valid": True,
             "frequencies_cm1": frequencies,
@@ -421,18 +526,18 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
             "gradient_norm_hartree_per_bohr": round(
                 1.0e-4 + (_digest(job_key, "gradient") % 1000) / 1.0e6, 6
             ),
-            "forming_bonds": [list(pair) for pair in pairs],
             "forming_distances_angstrom": [
                 round(1.70 + ((_digest(job_key, "distance", str(index)) % 500) / 1000.0), 4)
-                for index in range(len(pairs))
+                for index in range(len(bonds))
             ],
             "center_angle_degree": round(100.0 + (_digest(job_key, "angle") % 500) / 10.0, 3),
         }
+        return evidence
     if job_type == "geometry_opt":
         return {
             **base_evidence,
+            **forming_evidence,
             "optimization_converged": True,
-            "forming_bonds": [list(pair) for pair in pairs],
             "gradient_norm_hartree_per_bohr": round(
                 1.0e-4 + (_digest(job_key, "gradient") % 1000) / 1.0e6, 6
             ),
@@ -597,11 +702,6 @@ def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | No
         },
         "endpoint_ok": True,
         "identity_status": "ok",
-        "forming_bonds": [
-            [int(pair[0]), int(pair[1])]
-            for pair in _sequence(evidence.get("reaction_center_bonds"))
-            if isinstance(pair, Sequence) and len(pair) >= 2
-        ],
         "ts_classification": {
             "stationary_point_class": "valid_target_ts",
             "imaginary_mode_count": len(_sequence(imaginary)),
@@ -612,6 +712,17 @@ def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | No
         "level": level,
         "method": _text(_mapping(asset.get("energy")).get("method")),
     }
+    # A manifest's ``forming_bonds`` is a geometry-index key too: only write it
+    # when the evidence genuinely resolved XYZ pairs, never atom-map numbers.
+    forming_bonds = [
+        [int(pair[0]), int(pair[1])]
+        for pair in _sequence(evidence.get("forming_bonds"))
+        if isinstance(pair, Sequence)
+        and not isinstance(pair, (str, bytes))
+        and len(pair) >= 2
+    ]
+    if forming_bonds:
+        structure["forming_bonds"] = forming_bonds
     return {
         "schema_version": "refinement_manifest_v1",
         "stage": level,

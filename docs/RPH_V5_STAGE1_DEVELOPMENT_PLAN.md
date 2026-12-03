@@ -82,7 +82,7 @@
 | L4 | CREST/GFN2-xTB 对独立活性物种作构象搜索；r²SCAN-3c SP，B97-3c 保留为另一个带标识的选择 | 原构象、去重与失败统计、电子能排序、需要的电子性质输出。冻结保留构象规则，避免沿用含温度布居的截断 |
 | L3 | PEB/PATH 按边给初猜；ORCA XTB2 OptTS + NumFreq，r²SCAN-3c EnGrad/SP；补齐同口径反应物和中间体参考 | 代理电子能垒及振型检查、端点验证状态。不能覆盖 L2 已验证记录 |
 | L2 | r²SCAN-3c 对 R/INT/P 做 Opt/Freq、对 TS 做 OptTS/Freq；双向 IRC 加端点检查；同几何保留 r²SCAN-3c 与 ωB97X-3c 能量 | 标准机理及桥接值、各驻点和边的原始文件、映射与证据；支持分步路径多个 TS |
-| L1 | ωB97X-D4/def2-SVP 精修（预登记的小分子可选 def2-TZVP），RI-revDSD-PBEP86-D4/2021/def2-TZVPP SP | 独立锚点；记录开放壳层/多参考风险、实际方法与可比子集 |
+| L1 | ωB97X-D4/def2-SVP 精修（预登记的小分子可选 def2-TZVP），revDSD-PBEP86-D4/2021 + def2-TZVPP/C SP | 独立锚点；记录开放壳层/多参考风险、实际方法与可比子集 |
 
 **实现任务。** 新增 `plan_jobs(graph, profile) -> obligations` 和 `run_pending(obligations, resources) -> manifests`，先展开物种，再展开每条路径的每个基元步骤。分子间反应明确 `E_ref = Σ νᵢ E(Rᵢ)`，前络合物另外记；分步反应同时输出局部势垒和相对共同起点的驻点能量。模型默认气相。排查 `v4_orchestrator._condition_metadata`、`config/defaults.yaml`、CENSO 的 acetone 默认项、PEB 的 `--alpb`、ORCA 的溶剂块与 mRRHO 驱动的筛选。对渲染后的真实输入做快照断言。必要的算法内部参考温度只属于固定数值协议；实验温度相关热修正在 T。气相塌缩若使用统一隐式模型救援，另建 `profile_id`，保留气相失败证据。
 

@@ -38,7 +38,7 @@ from rph_core.v5.planning.store import JobStore
 logger = logging.getLogger(__name__)
 
 RUN_MANIFEST_SCHEMA = "run_manifest.v1"
-EXECUTOR_KINDS = ("dry_run", "real", "real_skeleton")
+EXECUTOR_KINDS = ("dry_run", "real", "real_skeleton", "qc")
 
 _OBLIGATION_REQUIRED_KEYS = (
     "obligation_id",
@@ -74,7 +74,15 @@ def _resolve_executor(executor: Mapping[str, Any] | None) -> dict[str, Any]:
         raise contracts.ContractError(
             f"unsupported executor kind {kind!r}; expected one of {list(EXECUTOR_KINDS)}"
         )
-    normalized = "dry_run" if kind == "dry_run" else "real_skeleton"
+    # ``qc`` is the explicit real-execution kind; ``real``/``real_skeleton``
+    # keep the legacy "validate the executable and skip" behaviour so existing
+    # callers and tests never launch a QC binary by accident.
+    if kind == "dry_run":
+        normalized = "dry_run"
+    elif kind == "qc":
+        normalized = "real"
+    else:
+        normalized = "real_skeleton"
     return {
         "kind": normalized,
         "requested_kind": kind,
@@ -170,8 +178,17 @@ def run_pending(
     graph: Mapping[str, Any],
     executor: Mapping[str, Any] | None = None,
     resume: bool = False,
+    config: Mapping[str, Any] | None = None,
+    prior_dirs: Sequence[Path] = (),
 ) -> dict[str, Any]:
-    """Execute ``obligations`` (dry-run by default) and return a run summary."""
+    """Execute ``obligations`` (dry-run by default) and return a run summary.
+
+    ``executor={"kind": "real"}`` dispatches every obligation through the V4 QC
+    boundary (:mod:`rph_core.utils.qc_jobs`) using
+    :class:`rph_core.v5.planning.executor.RealExecutor`; ``prior_dirs`` point at
+    previously completed level directories whose ``geometry_index.json`` seeds
+    the starting geometries (L3 -> L2 -> L1 refinement).
+    """
 
     if not isinstance(graph, Mapping):
         raise contracts.ContractError("graph must be a mapping")
@@ -231,6 +248,60 @@ def run_pending(
     }
     resource_plan = resolve_resources(resources)
     executor_spec = _resolve_executor(executor)
+    real_executor = None
+    if executor_spec["kind"] == "real":
+        from rph_core.v5.planning.executor import RealExecutor, build_real_asset
+
+        if config is None:
+            from rph_core.utils.config_loader import load_config
+
+            config = load_config(None)
+        real_executor = RealExecutor(
+            graph=graph,
+            config=config,
+            run_dir=out_dir,
+            prior_dirs=prior_dirs,
+        )
+
+    def _run_one(obligation: Mapping[str, Any]) -> dict[str, Any]:
+        if _is_injected_failure(obligation, executor_spec):
+            return {
+                "status": "failed",
+                "error": f"injected failure for {obligation.get('job_type')} job {obligation.get('job_key')}",
+            }
+        if real_executor is not None:
+            outcome = real_executor.execute(obligation)
+            return {"status": outcome.status, "error": outcome.error, "outcome": outcome}
+        return _execute_skeleton(obligation, executor_spec)
+
+    def _build_asset(
+        obligation: Mapping[str, Any],
+        *,
+        status: str,
+        error: str | None,
+        attempt: int,
+        outcome: Any = None,
+    ) -> dict[str, Any]:
+        if real_executor is not None and outcome is not None and status in {"done", "failed"}:
+            asset_id = asset_module.asset_id_for(str(obligation["job_key"]), attempt=attempt)
+            return build_real_asset(
+                obligation=obligation,
+                graph=graph,
+                run_id=run_id,
+                attempt=attempt,
+                outcome=outcome,
+                out_dir=out_dir,
+                asset_id=asset_id,
+            )
+        return asset_module.build_asset(
+            obligation,
+            graph=graph,
+            run_id=run_id,
+            attempt=attempt,
+            status=status,
+            error=error,
+            synthetic=synthetic_assets,
+        )
     synthetic_assets = executor_spec["kind"] == "dry_run"
     owner = f"rph5-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     max_attempts = int(resource_plan["max_attempts"])
@@ -251,6 +322,43 @@ def run_pending(
         "executed": 0,
     }
     busy_leases = 0
+
+    def _flush_assets() -> list[dict[str, Any]]:
+        """Write the current asset file (also used mid-run so a restart can reuse)."""
+
+        final_assets: list[dict[str, Any]] = []
+        emitted: set[str] = set()
+
+        def _append_asset(candidate: Mapping[str, Any] | None) -> None:
+            if not isinstance(candidate, Mapping):
+                return
+            asset_id = _text(candidate.get("asset_id"))
+            if not asset_id or asset_id in emitted:
+                return
+            emitted.add(asset_id)
+            final_assets.append(dict(candidate))
+
+        for obligation in obligation_list:
+            job_key = str(obligation["job_key"])
+            _append_asset(new_assets_by_job_key.get(job_key))
+            _append_asset(done_by_job_key.get(job_key))
+        for asset in existing_assets:
+            _append_asset(asset)
+        for asset in extra_assets:
+            _append_asset(asset)
+
+        asset_file = asset_module.build_asset_file(
+            run_id=run_id,
+            profile_id=profile_id,
+            graph_id=graph_id,
+            assets=final_assets,
+            level=level,
+            units=units,
+            created_utc=created_utc,
+        )
+        contracts.write_json(asset_path, asset_file)
+        return final_assets
+
     try:
         width = max(1, int(resource_plan["effective_workers"]))
         for start in range(0, len(obligation_list), width):
@@ -300,16 +408,14 @@ def run_pending(
                         results.append(entry)
                         continue
                     total_attempts += 1
-                    outcome = _execute_skeleton(obligation, executor_spec)
-                    error = outcome.get("error") or "dry-run failure"
-                    failure_asset = asset_module.build_asset(
+                    outcome = _run_one(obligation)
+                    error = outcome.get("error") or "execution failure"
+                    failure_asset = _build_asset(
                         obligation,
-                        graph=graph,
-                        run_id=run_id,
-                        attempt=total_attempts,
                         status="failed",
                         error=error,
-                        synthetic=synthetic_assets,
+                        attempt=total_attempts,
+                        outcome=outcome.get("outcome"),
                     )
                     extra_assets.append(failure_asset)
                     store.record_attempt(
@@ -354,7 +460,7 @@ def run_pending(
                         outcome = {"status": "skipped", "error": "lease_busy"}
                         break
                     attempt += 1
-                    outcome = _execute_skeleton(obligation, executor_spec)
+                    outcome = _run_one(obligation)
                     if outcome["status"] in {"done", "skipped"}:
                         break
                     error = outcome.get("error") or "dry-run failure"
@@ -369,13 +475,12 @@ def run_pending(
                     outcome = {"status": "failed", "error": "no execution attempt was made"}
 
                 if outcome["status"] == "done":
-                    asset = asset_module.build_asset(
+                    asset = _build_asset(
                         obligation,
-                        graph=graph,
-                        run_id=run_id,
-                        attempt=attempt,
                         status="done",
-                        synthetic=synthetic_assets,
+                        error=None,
+                        attempt=attempt,
+                        outcome=outcome.get("outcome"),
                     )
                     # TS assets also get a deterministic minimal
                     # refinement_manifest_v1 sidecar for F3 validation.
@@ -385,6 +490,7 @@ def run_pending(
                         job_key, status="done", asset_id=asset["asset_id"]
                     )
                     new_assets_by_job_key[job_key] = asset
+                    _flush_assets()
                     entry.update(status="done", asset_id=asset["asset_id"], attempts=attempt)
                     counts["done"] += 1
                     counts["executed"] += 1
@@ -395,75 +501,43 @@ def run_pending(
                     counts["skipped"] += 1
                 elif outcome["status"] == "skipped":
                     error = outcome.get("error") or "executor skeleton did not run"
-                    asset = asset_module.build_asset(
+                    asset = _build_asset(
                         obligation,
-                        graph=graph,
-                        run_id=run_id,
-                        attempt=attempt,
                         status="skipped",
                         error=error,
-                        synthetic=synthetic_assets,
+                        attempt=attempt,
+                        outcome=outcome.get("outcome"),
                     )
                     store.mark_skipped(job_key, error=error, owner=owner)
                     store.record_attempt(
                         job_key, status="skipped", asset_id=asset["asset_id"], error=error
                     )
                     new_assets_by_job_key[job_key] = asset
+                    _flush_assets()
                     entry.update(status="skipped", asset_id=asset["asset_id"], error=error, attempts=attempt)
                     counts["skipped"] += 1
                 else:
-                    error = outcome.get("error") or "dry-run failure"
-                    asset = asset_module.build_asset(
+                    error = outcome.get("error") or "execution failure"
+                    asset = _build_asset(
                         obligation,
-                        graph=graph,
-                        run_id=run_id,
-                        attempt=attempt,
                         status="failed",
                         error=error,
-                        synthetic=synthetic_assets,
+                        attempt=attempt,
+                        outcome=outcome.get("outcome"),
                     )
                     store.mark_failed(job_key, error=error, owner=owner)
                     # The failed attempts (including this last one) were already
                     # recorded inside the retry loop above.
                     new_assets_by_job_key[job_key] = asset
+                    _flush_assets()
                     failures.append(_failure_entry(obligation, status="failed", error=error))
                     entry.update(status="failed", asset_id=asset["asset_id"], error=error, attempts=attempt)
                     counts["failed"] += 1
                     counts["executed"] += 1
                 results.append(entry)
 
-        # -- final asset ordering: canonical per obligation, then extras -----
-        final_assets: list[dict[str, Any]] = []
-        emitted: set[str] = set()
-
-        def _append_asset(candidate: Mapping[str, Any] | None) -> None:
-            if not isinstance(candidate, Mapping):
-                return
-            asset_id = _text(candidate.get("asset_id"))
-            if not asset_id or asset_id in emitted:
-                return
-            emitted.add(asset_id)
-            final_assets.append(dict(candidate))
-
-        for obligation in obligation_list:
-            job_key = str(obligation["job_key"])
-            _append_asset(new_assets_by_job_key.get(job_key))
-            _append_asset(done_by_job_key.get(job_key))
-        for asset in existing_assets:
-            _append_asset(asset)
-        for asset in extra_assets:
-            _append_asset(asset)
-
-        asset_file = asset_module.build_asset_file(
-            run_id=run_id,
-            profile_id=profile_id,
-            graph_id=graph_id,
-            assets=final_assets,
-            level=level,
-            units=units,
-            created_utc=created_utc,
-        )
-        contracts.write_json(asset_path, asset_file)
+        # -- final asset ordering (flushed incrementally for resume) --------
+        final_assets = _flush_assets()
 
         status = "complete"
         if counts["failed"]:
@@ -496,6 +570,8 @@ def run_pending(
             "created_utc": created_utc,
         }
         contracts.write_json(out_dir / contracts.FILE_RUN_MANIFEST, run_manifest)
+        if real_executor is not None:
+            real_executor.write_geometry_index()
 
         return {
             "schema_version": contracts.SCHEMA_JOB_STATE,

@@ -194,8 +194,10 @@ def read_assets(path: Path) -> dict
 def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | None = None) -> dict
 ```
 
-- `plan_jobs` 展开顺序：先物种（L4：每个 active species 一条 conformer_search；
-  L2/L1：R/INT/P 的 geometry_opt+freq；TS 的 ts_opt+freq+irc），再逐路径逐基元边。
+- `plan_jobs` 展开顺序：先物种（L4：每个 active species **和每个 product** 各一条
+  conformer_search——反应物系综给 F2 的预组织描述符，产物系综让产物能量是「构象
+  最低点」而不是一次嵌段猜测；L2/L1：R/INT/P 的 geometry_opt+freq；TS 的
+  ts_opt+freq+irc），再逐路径逐基元边。
   每条 obligation 至少含：`obligation_id, job_key, level, profile_id, job_type,
   species_id, role, step_id, pathway_id, expected_artifacts, depends_on, status,
   priority`。`job_key` 必须由 `contracts.hash_json` 决定（缓存键），同输入重复
@@ -211,7 +213,7 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
 - V5 profile 的方法/基组必须来自 `config/defaults.yaml` 的新增 `v5:` 段（见计划
   表：L4 CREST/GFN2 + r²SCAN-3c SP；L3 XTB2 OptTS NumFreq + r²SCAN-3c EnGrad/SP；
   L2 r²SCAN-3c Opt/Freq + ωB97X-3c SP + 双向 IRC；L1 wB97X-D4/def2-SVP +
-  RI-revDSD-PBEP86-D4/2021/def2-TZVPP SP）。V5 的 `profile_id` 独立于 V4
+  revDSD-PBEP86-D4/2021 + def2-TZVPP/C SP）。V5 的 `profile_id` 独立于 V4
   `FidelityProfile`，但要复用 `FidelityProfile` 的字段组织方式（不要改 V4 行为）。
 
 ### 3.3 F：特征 parquet
@@ -228,7 +230,11 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   方法/单位/自旋通道；Hirshfeld/Mayer 仅在资产含对应输出时可用，否则 missing。
 - F2 构象系综：相对电子能（kcal/mol）、中心距离/夹角分布、命中比例
   `n_hit/n_valid`（无有效构象时两者均 missing；有构象但零命中时比例 0、
-  预组织能 missing）、最低命中构象相对最低构象能量。
+  预组织能 missing）、最低命中构象相对最低构象能量。几何规则**版本化为
+  `geomrule.2`**：`forming_distance_min_angstrom = 1.75`（短于共价键的接触是既有
+  键、不算「正在形成」，因此产物侧的命中比例天然为 0）；成键对不共享原子时，夹角
+  取虚拟共享中心处的角，即 `180 − angle(v1, v2)` ∈ [0°, 180°]，对「交换一对
+  原子的 a/b」不变（`geomrule.1` 用的是带方向的向量夹角，换序即变成 180−θ）。
 - F3 路径：ΔE‡、反应能、TS 成键距离/异步性、模式与端点证据，按
   `read_refinement_manifest()` 校验 schema/几何哈希/理论等级/两端身份。
 - F4 竞争：固定 A/B 顺序 `ΔX_AB = X_A − X_B`，同参考/单位/方法；交换 A/B 变号；
@@ -363,8 +369,11 @@ M0 集成（lead 负责）：用合成夹具跑通
   双向 IRC / 同几何 bridge SP 义务；资产 evidence 必须带
   `frequencies_cm1`（TS 恰 1 个负值）、`ts_mode_valid`、`irc_endpoints`
   （forward/reverse species id + `endpoint_ok`/`identity_ok`）、结构化
-  `homo_hartree/lumo_hartree/charges/charge_model/bond_orders/forming_bonds/
-  reaction_center_atoms/forming_distances_angstrom`，并写最小
+  `homo_hartree/lumo_hartree/charges/charge_model/bond_orders/
+  reaction_center_atoms/forming_distances_angstrom`；`forming_bonds` **只在几何下标
+  空间已解析**（每条选中 edit 的 `a_xyz_idx/b_xyz_idx` 都存在）时才写，未解析时写
+  `forming_map_pairs`（映射号空间）并记录 `reaction_center_bonds_index_space`——
+  atom-map 号永远不得冒充几何下标，越界下标 drop-and-report 而不是取模回绕。并写最小
   `refinement_manifest.v1`（`evidence.refinement_manifest` 指相对路径，geometry
   哈希与资产一致）。
 - dry-run 能量：`原子数 × 每原子基准（约 -37.5 hartree，由图 content_hash 稳定

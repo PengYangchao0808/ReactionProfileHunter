@@ -4,38 +4,42 @@
 schema_version: rph_v4_config_v1
 
 executables:
+  # Host-local install layout (Rocky Linux 9 workstation, 2026-11).
+  # Absolute paths are authoritative; ORCA_PATH / XTB_PATH / CREST_PATH env
+  # vars and PATH search are fallbacks only. Override per host with --config.
   # Optional compatibility backend. The supported V4 S0-S4 runtime does not
   # invoke Gaussian; S4 optimization, frequency and SP jobs all use ORCA.
   gaussian:
-    path: /opt/software/gaussian/g16/g16
-    root: /opt/software/gaussian/g16
-    scratch_dir: /tmp/g16scratch
+    path: /opt/g16/g16
+    root: /opt/g16
+    scratch_dir: /home/xieningke/g16scratch
     use_wrapper: false
     wrapper_path: ""
   orca:
     # Active ORCA install (6.1.1). ORCA 6 forbids launching the main driver
     # with mpirun; %pal nprocs N end in the input is injected by ORCAInterface.
-    path: /opt/orca_6_1_1/orca
-    ld_library_path: /opt/orca_6_1_1
-    mpi_bin_dir: /opt/openmpi418/bin
-    mpi_lib_dir: /opt/openmpi418/lib
+    path: /opt/orca-6.1.1/orca
+    ld_library_path: /opt/orca-6.1.1
+    mpi_bin_dir: /opt/openmpi-4.1.8/bin
+    mpi_lib_dir: /opt/openmpi-4.1.8/lib
     # Active version; `versions` keeps the previous install switchable.
     version: "6.1.1"
     versions:
+      # 5.0.4 is not installed on this host; kept as a template for other nodes.
       "5.0.4":
         path: /opt/software/orca/orca
         ld_library_path: /opt/software/orca
-        mpi_bin_dir: /opt/openmpi418/bin
-        mpi_lib_dir: /opt/openmpi418/lib
+        mpi_bin_dir: /opt/openmpi-4.1.8/bin
+        mpi_lib_dir: /opt/openmpi-4.1.8/lib
       "6.1.1":
-        path: /opt/orca_6_1_1/orca
-        ld_library_path: /opt/orca_6_1_1
-        mpi_bin_dir: /opt/openmpi418/bin
-        mpi_lib_dir: /opt/openmpi418/lib
+        path: /opt/orca-6.1.1/orca
+        ld_library_path: /opt/orca-6.1.1
+        mpi_bin_dir: /opt/openmpi-4.1.8/bin
+        mpi_lib_dir: /opt/openmpi-4.1.8/lib
   crest:
-    path: /opt/software/crest/crest
+    path: /home/xieningke/crest/crest
   xtb:
-    path: /opt/software/xtb/bin/xtb
+    path: /opt/xtb-6.7.1/bin/xtb
     fallback_paths:
       - /opt/xtb/bin/xtb
       - /usr/local/bin/xtb
@@ -44,8 +48,11 @@ executables:
     fail_on_invalid_explicit: true
 
 resources:
-  mem: 32GB
-  nproc: 16
+  # Node budget: 20 physical cores (40 logical, SMT) and 60 GB RAM.
+  # Keep nproc at the physical core count so ORCA %pal ranks map 1:1 onto
+  # real cores; every derived maxcore = mem * safety / nproc.
+  mem: 60GB
+  nproc: 20
   orca_maxcore_safety: 0.65
   # ORCA uses %pal for rank parallelism. Keep inherited BLAS/OpenMP libraries
   # serial inside each rank so the S1 scheduler's core accounting remains true.
@@ -368,8 +375,10 @@ refinement:
       solvent_model: CPCM
 
     resources:
-      cores_per_worker: 16
-      memory_gb_per_worker: 32
+      # Kept in sync with step3.scheduling while the refinement profile is in
+      # its dual-read transition: 20 cores / 60 GB node budget.
+      cores_per_worker: 20
+      memory_gb_per_worker: 60
       max_workers: 1
 
   s4:
@@ -408,8 +417,10 @@ refinement:
       solvent_model: CPCM
 
     resources:
-      cores_per_worker: 32
-      memory_gb_per_worker: 64
+      # Kept in sync with step4.scheduling: S4 fits the same 20-core / 60 GB
+      # node budget as S3 (M062X/def2-SVP is heavier per core, not per job).
+      cores_per_worker: 20
+      memory_gb_per_worker: 60
       max_workers: 1
 
 step1:
@@ -445,9 +456,10 @@ step1:
       min_per_cluster: 1
     b97_3c:
       failure_policy: strict
-      parallel_jobs: 16
+      # One-core ORCA SP jobs; fan-out matches the 20-core node budget.
+      parallel_jobs: 20
       cores_per_job: 1
-      max_parallel_jobs: 16
+      max_parallel_jobs: 20
       scheduling:
         policy: throughput_first
         memory:
@@ -468,7 +480,7 @@ step1:
       gfn_level: 2
       parallel_jobs: auto
       cores_per_job: 1
-      max_parallel_jobs: 16
+      max_parallel_jobs: 20
       scheduling:
         policy: throughput_first
         final_wave:
@@ -690,12 +702,12 @@ step3:
   continue_on_structure_failure: true
   scheduling:
     enabled: true
-    # Serial execution: one ORCA job at a time, using the full machine.
-    # Parallel mode (max_workers=2, nproc=8, mem=16GB) saturated the host
-    # at 100% with zero headroom and caused intermittent ORCA failures.
+    # Serial execution: one ORCA job at a time, using the full 20-core /
+    # 60 GB node budget. Parallel mode saturated the host at 100% with zero
+    # headroom and caused intermittent ORCA failures.
     max_workers: 1
-    nproc_per_job: 16
-    memory_per_job: 32GB
+    nproc_per_job: 20
+    memory_per_job: 60GB
     priority_roles:
       - ts
       - intermediate
@@ -716,8 +728,8 @@ step4:
     # 100% host saturation. S4 (M062X/wB97M-V) is even heavier than S3, so
     # per-job resource pressure is higher.
     max_workers: 1
-    nproc_per_job: 16
-    memory_per_job: 32GB
+    nproc_per_job: 20
+    memory_per_job: 60GB
     priority_roles:
       - ts
       - intermediate
@@ -791,7 +803,7 @@ orca_failure_classification:
 #   L3  ORCA XTB2 OptTS + NumFreq, r2SCAN-3c EnGrad/SP references
 #   L2  r2SCAN-3c Opt/OptTS/Freq + double-ended IRC; same-geometry r2SCAN-3c
 #       and wB97X-3c energies (bridge)
-#   L1  wB97X-D4/def2-SVP refinement + RI-revDSD-PBEP86-D4/2021/def2-TZVPP SP
+#   L1  wB97X-D4/def2-SVP refinement + revDSD-PBEP86-D4/2021 with def2-TZVPP + def2-TZVPP/C SP
 #       (def2-TZVP kept as an explicitly labelled optional choice for
 #       preregistered small molecules)
 # ===========================================================================
@@ -806,16 +818,16 @@ v5:
   # They are labels only: no QC process is launched during stage 1.
   engine_versions:
     orca: "6.1.1"
-    crest: "3.0.1"
-    xtb: "6.6.1"
+    crest: "3.0.2"
+    xtb: "6.7.1"
 
   # Planning/execution resource envelope.  `run_pending` plans its batch width
   # from total cores/memory and per-worker demand (it never oversubscribes).
   resources:
-    total_cores: 16
-    total_memory_gb: 32
-    cores_per_worker: 16
-    memory_gb_per_worker: 32
+    total_cores: 20
+    total_memory_gb: 60
+    cores_per_worker: 20
+    memory_gb_per_worker: 60
     max_workers: 1
     timeout_seconds: 864000
     max_attempts: 2
@@ -993,7 +1005,7 @@ v5:
       profile_id: v5_L1_wb97xd4_revdspbe_v1
       description: >-
         anchor refinement (wB97X-D4/def2-SVP Opt/OptTS/Freq,
-        RI-revDSD-PBEP86-D4/2021/def2-TZVPP single point)
+        revDSD-PBEP86-D4/2021 + def2-TZVPP/C single point)
       jobs:
         geometry_opt:
           engine: orca
@@ -1029,9 +1041,10 @@ v5:
         single_point:
           engine: orca
           task: sp
-          method: RI-revDSD-PBEP86-D4/2021
+          method: revDSD-PBEP86-D4/2021
           basis: def2-TZVPP
           aux_basis: def2/J
+          route_extras: def2-TZVPP/C
           grid: DefGrid3
           scf: TightSCF
           solvent: acetone
@@ -1041,9 +1054,10 @@ v5:
           label: def2_tzvp_optional_small_molecule
           engine: orca
           task: sp
-          method: RI-revDSD-PBEP86-D4/2021
+          method: revDSD-PBEP86-D4/2021
           basis: def2-TZVP
           aux_basis: def2/J
+          route_extras: def2-TZVP/C
           grid: DefGrid3
           scf: TightSCF
           solvent: acetone

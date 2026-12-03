@@ -21,6 +21,16 @@ from typing import Any, Mapping
 
 from rph_core.v5 import contracts
 from rph_core.v5.mechanism import compile as compile_module
+from rph_core.v5.mechanism.mapping import (
+    MAPPING_REPORT_SCHEMA,
+    MAPPING_SCHEMA,
+    MappingResult,
+    RowMapping,
+    build_approved_edits,
+    build_mapping_report,
+    map_reaction,
+    map_structure_rows,
+)
 from rph_core.v5.mechanism.models import BondEdit, CompiledPathway, CompiledSpecies, CompiledStep
 from rph_core.v5.mechanism.peb_inputs import (
     PebInputError,

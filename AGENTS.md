@@ -95,8 +95,8 @@ formats and `docs/V5_STAGE1_DEVELOPMENT_PLAN.md` for the science plan.
 | Workstream | Package / entry point | Output |
 |---|---|---|
 | Contract | `rph_core/v5/contracts.py` | schemas, canonical hashing, enums, parquet columns, validators |
-| P chemistry/S0 | `rph_core/v5/mechanism/`, `bin/rph-p` | `reaction_graph.v1.json` |
-| C planning/execution | `rph_core/v5/planning/`, `bin/rph-c` | `obligations.json`, `qc_asset.v1.json`, `run_manifest.v1.json`, `job_state.sqlite` |
+| P chemistry/S0 | `rph_core/v5/mechanism/`, `bin/rph-p` | `reaction_graph.v1.json`, `approved_edits.v1.json`, `mapping_report.v1.json` |
+| C planning/execution | `rph_core/v5/planning/`, `bin/rph-c` | `obligations.json`, `qc_asset.v1.json`, `run_manifest.v1.json`, `job_state.sqlite`, `geometry_index.json` |
 | F intrinsic features | `rph_features/`, `bin/rph-f` | `species/path/pair_features.parquet`, `features.v1.json` |
 | T labels/training | `rph_ml/`, `bin/rph-t` | `observations.parquet`, `fold_assignments.parquet`, `oof_predictions.parquet`, `coverage.v1.json`, `models.v1.json` |
 
@@ -104,9 +104,17 @@ Rules specific to V5:
 
 - V5 configuration is the additive top-level `v5:` section of `config/defaults.yaml`;
   never edit the V4 keys (`theory.*`, `refinement.*`, `step1/step2`, `resources`) for V5.
-- `run_pending` defaults to a **dry-run** executor that writes contract-shaped assets
-  with deterministic synthetic evidence and never launches QC; real WSL/HPC execution
-  must route through `rph_core/utils/qc_jobs.py` (M1 work).
+- `rph-p map` turns unmapped workbook SMILES into mapped species + `approved_edits.v1`
+  with a deterministic, template-aware graph search
+  (`rph_core/v5/mechanism/mapping.py`); rows that cannot be mapped cleanly stay in
+  `mapping_report.v1.json` and never enter the graph.
+- `run_pending` keeps a **dry-run** default that writes contract-shaped assets with
+  deterministic synthetic evidence. `rph-c run --real` dispatches the same obligations
+  through `rph_core/v5/planning/executor.py`, which routes every job type to
+  `rph_core/utils/qc_jobs.py` (ORCA/CREST/xTB) and records real energies, frequencies
+  and file hashes; starting geometries come from
+  `rph_core/v5/planning/geometry.py` (RDKit embed, map-number -> XYZ order) and
+  prior-level `geometry_index.json` files.
 - The research workbook and its derivatives are **never committed** (public repo):
   local products go to `.v5_local/`; tests use synthetic fixtures only.
 - V5 tests: `pytest -q tests/test_v5_contracts.py tests/test_v5_mechanism.py

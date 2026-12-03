@@ -135,8 +135,8 @@ def test_fidelity_profile_s3_from_legacy_config() -> None:
     assert profile.sp_aux_basis == ""
     assert profile.solvent == "acetone"
     assert profile.solvent_model == "CPCM"
-    assert profile.cores_per_worker == 16
-    assert profile.memory_gb_per_worker == 32
+    assert profile.cores_per_worker == 20
+    assert profile.memory_gb_per_worker == 60
     assert profile.max_workers == 1
     assert profile.timeout_seconds == 864000
 
@@ -167,8 +167,8 @@ def test_fidelity_profile_s4_from_legacy_config() -> None:
     assert profile.sp_aux_basis == "def2/J"
     assert profile.solvent == "acetone"
     assert profile.solvent_model == "CPCM"
-    assert profile.cores_per_worker == 16
-    assert profile.memory_gb_per_worker == 32
+    assert profile.cores_per_worker == 20
+    assert profile.memory_gb_per_worker == 60
     assert profile.max_workers == 1
     assert profile.timeout_seconds == 864000
 

@@ -33,6 +33,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    map_parser = subparsers.add_parser(
+        "map",
+        help="map unmapped structure candidates onto a template and emit approved_edits.v1",
+    )
+    map_parser.add_argument("--candidates", required=True, help="structure_candidates.v1.json")
+    map_parser.add_argument("--template", default="[3+2]", help="mechanism template name")
+    map_parser.add_argument("--out", required=True, help="output directory")
+    map_parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="map at most N rows (debugging aid)",
+    )
+    map_parser.add_argument(
+        "--time-limit",
+        type=float,
+        default=12.0,
+        help="per-row wall-clock search budget in seconds (default: 12)",
+    )
+    map_parser.add_argument("--json", action="store_true", help="print a machine-readable summary")
+    map_parser.set_defaults(handler=_run_map)
+
     compile_parser = subparsers.add_parser(
         "compile",
         help="compile structure candidates + approved edits into reaction_graph.v1.json",
@@ -68,7 +90,66 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print a machine-readable summary to stdout",
     )
+    compile_parser.set_defaults(handler=_run_compile)
     return parser
+
+
+def _run_map(args: argparse.Namespace) -> int:
+    try:
+        candidates = api.load_candidates(Path(args.candidates))
+        outcomes = api.map_structure_rows(
+            candidates,
+            template=args.template,
+            limit=args.limit,
+            time_limit_s=args.time_limit,
+        )
+        edits = api.build_approved_edits(candidates, template=args.template, outcomes=outcomes)
+        report = api.build_mapping_report(candidates, template=args.template, outcomes=outcomes)
+    except contracts.ContractError as exc:
+        print(f"rph-p map: contract error: {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"rph-p map: input error: {exc}", file=sys.stderr)
+        return 2
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    edits_path = out_dir / "approved_edits.v1.json"
+    report_path = out_dir / "mapping_report.v1.json"
+    contracts.write_json(edits_path, edits)
+    contracts.write_json(report_path, report)
+
+    summary = {
+        "command": "map",
+        "template": args.template,
+        "candidates": str(args.candidates),
+        "out": str(out_dir),
+        "edits_file": str(edits_path),
+        "report_file": str(report_path),
+        "summary": report["summary"],
+        "edits": len(edits["edits"]),
+        "review_rows": [
+            {"source_row_id": row["source_row_id"], "status": row["status"], "reason": row["reason"]}
+            for row in report["rows"]
+            if not row["promotable"]
+        ],
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        counts = report["summary"]
+        print(
+            f"map ({args.template}): {counts['rows']} rows -> "
+            f"{counts['promotable']} promotable / {counts['rows'] - counts['promotable']} review"
+        )
+        print(
+            "  ok {ok} | ambiguous {ambiguous} | template_mismatch {template_mismatch} | "
+            "no_mapping {no_mapping} | timeout {search_timeout} | "
+            "stoichiometry {stoichiometry_mismatch} | invalid {invalid}".format(**counts)
+        )
+        print(f"  edits : {edits_path}")
+        print(f"  report: {report_path}")
+    return 0 if summary["summary"]["rows"] == summary["summary"]["promotable"] else 3
 
 
 def _run_compile(args: argparse.Namespace) -> int:
@@ -150,8 +231,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
-    if args.command == "compile":
-        return _run_compile(args)
+    handler = getattr(args, "handler", None)
+    if handler is not None:
+        return int(handler(args))
     parser.print_help(sys.stderr)
     return 2
 

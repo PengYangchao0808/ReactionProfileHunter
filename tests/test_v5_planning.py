@@ -1,4 +1,4 @@
-﻿"""Tests for the V5 planning/execution workstream (Agent C, contract section 3.2).
+"""Tests for the V5 planning/execution workstream (Agent C, contract section 3.2).
 
 All fixtures are synthetic: the reaction graph is hand-written to the
 ``reaction_graph.v1`` contract (independently of Agent P's compiler) and no QC
@@ -153,7 +153,8 @@ def test_profiles_match_config_and_plan_section_five() -> None:
     l1 = _profile("L1", config=config)
     assert l1["geometry_method"] == "wB97X-D4"
     assert l1["geometry_basis"] == "def2-SVP"
-    assert l1["jobs"]["single_point"]["method"] == "RI-revDSD-PBEP86-D4/2021"
+    assert l1["jobs"]["single_point"]["method"] == "revDSD-PBEP86-D4/2021"
+    assert l1["jobs"]["single_point"]["route_extras"] == "def2-TZVPP/C"
     assert l1["jobs"]["single_point"]["basis"] == "def2-TZVPP"
     assert l1["optional_jobs"]["single_point_def2_tzvp"]["basis"] == "def2-TZVP"
     assert l1["irc_enabled"] is False
@@ -187,7 +188,7 @@ def test_load_profile_rejects_unknown_level_and_missing_section() -> None:
 @pytest.mark.parametrize(
     "level, expected_counts",
     [
-        ("L4", {"conformer_search": 1, "single_point": 1}),
+        ("L4", {"conformer_search": 2, "single_point": 2}),
         ("L3", {"frequency": 3, "peb_scan": 3, "single_point": 9, "ts_opt": 3}),
         (
             "L2",
@@ -240,14 +241,40 @@ def test_plan_jobs_species_phase_precedes_edge_phase() -> None:
     assert all(item["step_id"] is None for item in obligations[:24])
 
 
-def test_plan_jobs_l4_is_active_species_conformers_only() -> None:
+def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
+    """L4 must give *both* ends of the transformation a conformer ensemble.
+
+    The reactant ensemble is what F2's pre-organisation descriptors are computed
+    from; the product ensemble is what makes the product energy a conformational
+    minimum instead of one embedded guess.  A conformer search for the active
+    species only leaves every product-side F2 feature without a data source.
+    """
+
     graph = _graph()
     obligations = _plan("L4", graph)
-    assert [item["job_type"] for item in obligations] == ["conformer_search", "single_point"]
-    assert all(item["species_id"] == "sp_active" for item in obligations)
-    assert all(item["role"] == "active_species" for item in obligations)
-    assert obligations[0]["conformer_id"] == "conf_0001"
-    assert obligations[1]["depends_on"] == [obligations[0]["obligation_id"]]
+    assert [item["job_type"] for item in obligations] == [
+        "conformer_search",
+        "single_point",
+        "conformer_search",
+        "single_point",
+    ]
+    # active species first (graph order), then the approved main-pathway product;
+    # the pending pathway's alternative product must not be planned.
+    assert [item["role"] for item in obligations] == [
+        "active_species",
+        "active_species",
+        "product",
+        "product",
+    ]
+    assert [item["species_id"] for item in obligations] == [
+        "sp_active",
+        "sp_active",
+        "sp_product",
+        "sp_product",
+    ]
+    for index in (0, 2):
+        assert obligations[index]["conformer_id"] == "conf_0001"
+        assert obligations[index + 1]["depends_on"] == [obligations[index]["obligation_id"]]
 
 
 def test_plan_jobs_dependencies_resolve_forward_and_are_ordered() -> None:
@@ -1158,14 +1185,38 @@ def test_cli_run_defaults_to_dry_run(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert assets and all(asset.get("synthetic") is True for asset in assets)
 
 
-def test_cli_run_real_without_executable_is_an_input_error(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_cli_run_real_selects_qc_executor(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """``run --real`` dispatches to the real QC executor without launching QC.
+
+    The CLI must pass ``{"kind": "qc"}`` to ``api.run_pending``; a previous
+    version of this test asserted an ``--executable`` input error, which made
+    the test launch a real job and hang once ``--real`` started selecting the
+    QC executor.
+    """
+
     out_dir = tmp_path / "cli_real"
     graph_path = str(FIXTURE)
     assert cli.main(["plan", "--graph", graph_path, "--level", "L2", "--out", str(out_dir)]) == 0
     capsys.readouterr()
 
+    captured: dict[str, Any] = {}
+
+    def fake_run_pending(obligations: Any, resources: Any, **kwargs: Any) -> dict[str, Any]:
+        captured["obligations"] = obligations
+        captured["resources"] = resources
+        captured.update(kwargs)
+        return {
+            "status": "complete",
+            "counts": {"done": len(obligations), "failed": 0, "skipped": 0, "reused": 0},
+            "failures": [],
+        }
+
+    monkeypatch.setattr(api, "run_pending", fake_run_pending)
+    run_dir = out_dir / "run"
     assert (
         cli.main(
             [
@@ -1175,13 +1226,16 @@ def test_cli_run_real_without_executable_is_an_input_error(
                 "--obligations",
                 str(out_dir / "obligations.json"),
                 "--out",
-                str(out_dir / "run"),
+                str(run_dir),
                 "--real",
                 "--json",
             ]
         )
-        == cli.EXIT_INPUT_ERROR
+        == cli.EXIT_OK
     )
+    assert captured["executor"] == {"kind": "qc"}
     summary = json.loads(capsys.readouterr().out)
-    assert summary["status"] == "input_error"
-    assert "--executable" in summary["error"]
+    assert summary["command"] == "run"
+    assert summary["status"] == "complete"
+    # Nothing was executed: the fake executor returns without touching jobs.
+    assert not (run_dir / "work" / "jobs").exists()

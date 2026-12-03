@@ -189,6 +189,15 @@ def _render_irc_block(spec: IRCJobSpec) -> str:
     init_hessian = str(spec.init_hessian or "read").strip().lower()
     if init_hessian not in {"read", "calc_anfreq", "calc_numfreq"}:
         raise ValueError(f"Unsupported ORCA IRC InitHess mode: {spec.init_hessian!r}")
+    # ``InitHess read`` without ``Hess_Filename`` makes ORCA abort with
+    # "The hessian file  does not exist".  Never render that invalid block: a
+    # caller that has no Hessian must ask ORCA to compute one.
+    if init_hessian == "read" and not str(spec.hessian_filename or "").strip():
+        raise ValueError(
+            "ORCA IRC InitHess read requires Hess_Filename; use "
+            "init_hessian='calc_anfreq' (or 'calc_numfreq') when no Hessian "
+            "file is available"
+        )
 
     init_displacement_mode = str(spec.init_displacement_mode or "energy").strip().lower()
     if init_displacement_mode not in {"energy", "length"}:
@@ -215,8 +224,52 @@ def _render_irc_block(spec: IRCJobSpec) -> str:
     return "\n".join(lines)
 
 
-def _irc_direction_for_filename(path: Path) -> Optional[str]:
+#: ORCA writes IRC direction artefacts as ``<base>_IRC_F*`` / ``<base>_IRC_B*``
+#: (final geometry ``_IRC_F.xyz``, trajectory ``_IRC_F_trj.xyz``), while older
+#: RPH call sites used ``forward``/``fwd``/``backward``/``bwd`` tokens.
+_ORCA_IRC_DIRECTION_RE = re.compile(
+    r"(?:^|[_\-.])irc[_\-.](?P<token>f|b|fwd|bwd|forward|backward|reverse)(?=[_\-.]|$)"
+)
+
+#: Files that can carry an IRC endpoint (geometry, path or ORCA IRC artefact).
+_IRC_CANDIDATE_SUFFIXES = frozenset({".xyz", ".irc", ".path"})
+
+#: ``<base>_IRC_Full_trj.xyz`` is a stitched forward+backward trajectory; it is
+#: never an endpoint geometry, whichever direction token would otherwise match.
+_IRC_FULL_TRAJECTORY_TOKENS = ("full_trj", "fulltraj", "full_trajectory")
+
+
+def _is_irc_full_trajectory(path: Path) -> bool:
     lowered = path.name.lower()
+    if any(token in lowered for token in _IRC_FULL_TRAJECTORY_TOKENS):
+        return True
+    return bool(
+        re.search(r"(?:^|[_\-.])full(?:_?trj|_?traj|_?trajectory)(?=[_\-.]|$)", lowered)
+    )
+
+
+def _is_irc_trajectory(path: Path) -> bool:
+    lowered = path.name.lower()
+    return any(token in lowered for token in ("_trj", "_traj", "trajectory"))
+
+
+def _irc_direction_for_filename(path: Path) -> Optional[str]:
+    """Classify an IRC artifact name as ``forward``/``backward``/``None``.
+
+    Recognises ORCA's ``_IRC_F``/``_IRC_B`` (final geometry) and
+    ``_IRC_F_trj``/``_IRC_B_trj`` (trajectory) naming as well as the historical
+    ``forward``/``fwd``/``backward``/``reverse``/``bwd`` tokens.  The combined
+    ``_IRC_Full_trj`` trajectory is deliberately *not* classified: its frames
+    interleave both directions and it must never be used as an endpoint.
+    """
+
+    lowered = path.name.lower()
+    if _is_irc_full_trajectory(path):
+        return None
+    orca_match = _ORCA_IRC_DIRECTION_RE.search(lowered)
+    if orca_match:
+        token = orca_match.group("token")
+        return "forward" if token in {"f", "fwd", "forward"} else "backward"
     if "forward" in lowered or re.search(r"(^|[_\-.])fwd([_\-.]|$)", lowered):
         return "forward"
     if (
@@ -266,47 +319,102 @@ def _materialize_irc_endpoint(source_file: Path, destination: Path) -> Optional[
     return destination
 
 
-def _collect_irc_candidate_files(output_dir: Path, *, exclude_names: Tuple[str, ...]) -> List[Path]:
-    patterns = ("*.xyz", "*.irc", "*.path")
+def _collect_irc_candidate_files(
+    output_dir: Path,
+    *,
+    exclude_names: Tuple[str, ...] = (),
+    base_name: Optional[str] = None,
+) -> List[Path]:
+    """List IRC endpoint candidates that belong to *this* job attempt.
+
+    ``base_name`` is the ORCA job stem (``"<input>_irc_<tag>"``).  When given,
+    only files named ``<base_name>_...`` are considered, so a reused job
+    directory can never leak endpoint files from an earlier attempt into the
+    current verdict.  The plain ``<base_name>.xyz`` input copy and the combined
+    ``_IRC_Full_trj`` trajectory are excluded from both modes.
+    """
+
+    output_dir = Path(output_dir)
+    if not output_dir.is_dir():
+        return []
+
+    if base_name:
+        prefix = f"{base_name}_"
+        pool: List[Path] = sorted(
+            path
+            for path in output_dir.iterdir()
+            if path.is_file() and path.name.startswith(prefix)
+        )
+    else:  # pragma: no cover - legacy callers; no in-repo caller scans a whole dir
+        pool = []
+        for pattern in ("*.xyz", "*.irc", "*.path"):
+            pool.extend(sorted(output_dir.glob(pattern)))
+
     seen: set[Path] = set()
     candidates: List[Path] = []
-    for pattern in patterns:
-        for candidate in sorted(output_dir.glob(pattern)):
-            if (
-                not candidate.is_file()
-                or candidate.name in exclude_names
-                or candidate in seen
-            ):
-                continue
-            lowered = candidate.name.lower()
-            if not any(token in lowered for token in ("irc", "forward", "backward", "path")):
-                continue
-            seen.add(candidate)
-            candidates.append(candidate)
+    for candidate in pool:
+        if (
+            not candidate.is_file()
+            or candidate.name in exclude_names
+            or candidate in seen
+        ):
+            continue
+        if candidate.suffix.lower() not in _IRC_CANDIDATE_SUFFIXES:
+            continue
+        if _is_irc_full_trajectory(candidate):
+            continue
+        lowered = candidate.name.lower()
+        if not any(
+            token in lowered for token in ("irc", "forward", "backward", "fwd", "bwd", "reverse", "path")
+        ):
+            continue
+        seen.add(candidate)
+        candidates.append(candidate)
     return candidates
+
+
+def _irc_endpoint_source_priority(path: Path) -> Tuple[int, str]:
+    """Sort key that puts final endpoint geometries before trajectories."""
+
+    return (1 if _is_irc_trajectory(path) else 0, path.name.lower())
 
 
 def _resolve_irc_endpoint_sources(
     output_dir: Path,
     *,
     direction: str,
-    exclude_names: Tuple[str, ...],
+    exclude_names: Tuple[str, ...] = (),
+    base_name: Optional[str] = None,
 ) -> List[Path]:
-    candidates = _collect_irc_candidate_files(output_dir, exclude_names=exclude_names)
-    forward = [path for path in candidates if _irc_direction_for_filename(path) == "forward"]
-    backward = [path for path in candidates if _irc_direction_for_filename(path) == "backward"]
-    other = [path for path in candidates if _irc_direction_for_filename(path) is None]
+    """Resolve the endpoint source files for one direction policy.
+
+    A final geometry (``<base>_IRC_F.xyz`` / ``<base>_IRC_B.xyz``) always wins
+    over its trajectory (``<base>_IRC_F_trj.xyz`` / ``<base>_IRC_B_trj.xyz``);
+    the trajectory is only used when no final file exists, and
+    :func:`_materialize_irc_endpoint` then takes its last frame.  There is no
+    alphabetical fallback across unrelated files.
+    """
+
+    direction = str(direction or "both").strip().lower()
+    candidates = _collect_irc_candidate_files(
+        output_dir,
+        exclude_names=exclude_names,
+        base_name=base_name,
+    )
+    forward_pool = sorted(
+        (path for path in candidates if _irc_direction_for_filename(path) == "forward"),
+        key=_irc_endpoint_source_priority,
+    )
+    backward_pool = sorted(
+        (path for path in candidates if _irc_direction_for_filename(path) == "backward"),
+        key=_irc_endpoint_source_priority,
+    )
 
     selected: List[Path] = []
-    if direction in {"both", "forward"} and forward:
-        selected.append(forward[0])
-    if direction in {"both", "backward"} and backward:
-        selected.append(backward[0])
-
-    fallback_pool = [path for path in other + forward + backward if path not in selected]
-    required = 2 if direction == "both" else 1
-    while len(selected) < required and fallback_pool:
-        selected.append(fallback_pool.pop(0))
+    if direction in {"both", "forward"} and forward_pool:
+        selected.append(forward_pool[0])
+    if direction in {"both", "backward"} and backward_pool:
+        selected.append(backward_pool[0])
     return selected
 
 
@@ -1021,7 +1129,18 @@ class ORCAInterface:
         route = self._render_route(task_type="irc")
         cpcm_block = self._render_cpcm_block()
         rendered_blocks = self._render_named_blocks(self.render_blocks())
-        irc_block = _render_irc_block(spec)
+        try:
+            irc_block = _render_irc_block(spec)
+        except ValueError as exc:
+            # A spec that would make ORCA abort (e.g. ``InitHess read`` with
+            # no Hess_Filename) is a hard input error; never launch ORCA.
+            self.logger.error("Invalid ORCA IRC specification: %s", exc)
+            return QCJobResult(
+                status="failed",
+                input_xyz=input_xyz,
+                output_xyz=input_xyz,
+                error=str(exc),
+            )
 
         job_tag = uuid.uuid4().hex[:8]
         base_name = f"{input_xyz.stem}_irc_{job_tag}"
@@ -1087,12 +1206,13 @@ class ORCAInterface:
             output_dir,
             direction=normalized_direction,
             exclude_names=(xyz_copy.name, inp_file.name, out_file.name),
+            base_name=base_name,
         )
         required_endpoints = 2 if normalized_direction == "both" else 1
         if len(endpoint_sources) < required_endpoints:
             error_message = (
-                f"Unable to locate ORCA IRC endpoint geometries in {output_dir}; "
-                f"inspect {out_file} manually"
+                f"Unable to locate ORCA IRC endpoint geometries for job {base_name!r} "
+                f"in {output_dir}; inspect {out_file} manually"
             )
             self.logger.warning(error_message)
             return QCJobResult(
@@ -1134,13 +1254,36 @@ class ORCAInterface:
                 timed_out=self._last_orca_run_metadata.timed_out,
                 orca_version=extract_orca_version_from_output(out_file),
             )
+        if required_endpoints == 2 and materialized_a.read_text(encoding="utf-8") == materialized_b.read_text(encoding="utf-8"):
+            # Two distinct directions that converged to the same geometry do
+            # not define a two-ended IRC; never report that as a success.
+            error_message = (
+                f"ORCA IRC endpoints for job {base_name!r} are identical; "
+                f"inspect {out_file} manually"
+            )
+            self.logger.warning(error_message)
+            return QCJobResult(
+                status="failed",
+                input_xyz=input_xyz,
+                output_xyz=input_xyz,
+                output_file=out_file,
+                energy_hartree=getattr(parsed, "energy", None),
+                error=error_message,
+                returncode=self._last_orca_run_metadata.returncode,
+                stderr_text=self._last_orca_run_metadata.stderr_text,
+                timed_out=self._last_orca_run_metadata.timed_out,
+                orca_version=extract_orca_version_from_output(out_file),
+            )
 
         extra: Dict[str, Any] = {
             "endpoint_a_xyz": materialized_a,
+            "endpoint_sources": {"a": endpoint_sources[0].name},
+            "irc_attempt": out_file.name,
             "irc_trajectory_dir": output_dir,
         }
         if materialized_b is not None:
             extra["endpoint_b_xyz"] = materialized_b
+            extra["endpoint_sources"]["b"] = endpoint_sources[1].name
 
         return QCJobResult(
             status="complete",
