@@ -80,8 +80,10 @@ records, and intermolecular/fused-dearomatisation variants are not verified.
   expected product, expected new sigma bonds = 2, stereo/regio allowances,
   provenance).
 * Real-data golden answers (workbook row-level chemistry, never committed) are
-  in `.v5_local/rph-p-minimal/core_rule_goldens_local.json`: 11 confirmed
-  nitrone pairs + 17 confirmed oxyallyl records.
+  in `.v5_local/rph-p-minimal/core_rule_goldens_local.json`: all 19 nitrone
+  pairs and all 20 oxyallyl records are registered exactly once with their
+  review status (`is_golden` flags), and the confirmed subset (11 nitrone +
+  17 oxyallyl) is the golden answer set.
 * Target denominator for L2 is **39 = 19 nitrone + 20 candidate `[4+3]`**.
   Reviewed counts: nitrone 19 pairs (11 confirmed / 3 to-verify /
   5 out-of-scope), oxyallyl 20 records (17 confirmed / 3 out-of-scope).

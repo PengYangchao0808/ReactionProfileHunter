@@ -600,20 +600,32 @@ def test_local_golden_set_matches_audit_confirmed_records() -> None:
         pytest.skip("local golden set absent (.v5_local/rph-p-minimal)")
     goldens = json.loads(goldens_path.read_text(encoding="utf-8"))
     documents = load_core_rules()
-    assert len(goldens["nitrone"]) == 11
-    assert len(goldens["oxyallyl"]) == 17
+    # Every reviewed pair/record is registered exactly once; the confirmed
+    # subset is the golden answer set (11 nitrone, 17 oxyallyl).
+    assert len(goldens["nitrone"]) == 19
+    assert len(goldens["oxyallyl"]) == 20
+    assert sum(1 for item in goldens["nitrone"] if item["is_golden"]) == 11
+    assert sum(1 for item in goldens["oxyallyl"] if item["is_golden"]) == 17
     for golden in goldens["nitrone"]:
         assert golden["rule_id"] == NITRONE_RULE_ID
         assert golden["rule_version"] == documents[NITRONE_RULE_ID]["version"]
         assert golden["rule_content_hash"] == documents[NITRONE_RULE_ID]["content_hash"]
         assert golden["expected_new_sigma_bonds"] == 2
         assert golden["source"]["doi"]
+        if golden["is_golden"]:
+            assert golden["status"] == "confirmed_reconstructed"
+        else:
+            assert golden["status"] in {"to_verify", "out_of_scope_needs_precursor"}
     for golden in goldens["oxyallyl"]:
         assert golden["rule_id"] == OXYALLYL_RULE_ID
         assert golden["rule_version"] == documents[OXYALLYL_RULE_ID]["version"]
         assert golden["rule_content_hash"] == documents[OXYALLYL_RULE_ID]["content_hash"]
         assert golden["expected_new_sigma_bonds"] == 2
-        assert golden["active_species_smiles"]
+        if golden["is_golden"]:
+            assert golden["status"] == "confirmed"
+            assert golden["active_species_smiles"]
+        else:
+            assert golden["status"] == "out_of_scope_diene"
 
 
 def test_rules_readme_documents_scope_and_contract_gaps() -> None:
