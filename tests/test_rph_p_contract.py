@@ -20,7 +20,7 @@ import pytest
 
 from rph_core.v5 import contracts
 from rph_core.v5.mechanism import cli
-from rph_core.v5.mechanism.minimal import api, compat, models, rules
+from rph_core.v5.mechanism.minimal import api, compat, models, molecule, rules
 from rph_core.v5.planning import api as planning
 
 FIXTURES = Path(__file__).resolve().parent / "rph_p_fixtures"
@@ -230,6 +230,43 @@ def test_two_attack_paths_to_one_product_get_independent_ts_jobs() -> None:
     peb_jobs = [item for item in obligations if item["job_type"] == "peb_scan"]
     assert len(peb_jobs) == 2
     assert len({item["job_key"] for item in peb_jobs}) == 2
+
+
+# ---------------------------------------------------------------------------
+# shared molecule conventions
+# ---------------------------------------------------------------------------
+
+
+def test_build_species_reproduces_fixture_identity() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    nitrone = next(item for item in graph["species"] if item["role"] == "active_species")
+    rebuilt = molecule.build_species(nitrone["smiles"], "active_species")
+    assert rebuilt["species_id"] == nitrone["species_id"]
+    assert rebuilt["formula"] == nitrone["formula"]
+    assert rebuilt["atom_uids"] == nitrone["atom_uids"]
+
+
+def test_build_species_is_insensitive_to_smiles_atom_order() -> None:
+    first = molecule.build_species("C[N+]([O-])=Cc1ccccc1", "active_species")
+    second = molecule.build_species("c1ccccc1C=[N+](C)[O-]", "active_species")
+    assert first["species_id"] == second["species_id"]
+    assert first["atom_uids"] == second["atom_uids"]
+
+
+def test_species_mol_applies_external_atom_maps() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    species = graph["species"][0]
+    mol = molecule.species_mol(species)
+    maps = [atom.GetAtomMapNum() for atom in mol.GetAtoms()]
+    assert maps == [int(item) for item in species["atom_maps"]]
+    mapped = molecule.mapped_smiles(species)
+    assert mapped and ":1" in mapped
+
+
+def test_contract_fixture_species_are_canonical() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    for species in graph["species"]:
+        assert molecule.canonical_smiles(species["smiles"]) == species["smiles"], species["species_id"]
 
 
 # ---------------------------------------------------------------------------

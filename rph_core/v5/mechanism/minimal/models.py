@@ -861,6 +861,10 @@ class SpeciesCandidates:
     diagnostics: tuple[Mapping[str, Any], ...] = ()
     coverage: Mapping[str, Any] = field(default_factory=dict)
     rules: tuple[Mapping[str, Any], ...] = ()
+    #: EXPLAIN endpoint carried from the record (observed product), so that
+    #: ``identify_center`` can match enumerated products without re-reading the
+    #: record.  Empty for PREDICT.
+    observed: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -877,6 +881,7 @@ class SpeciesCandidates:
             "diagnostics": [dict(item) for item in self.diagnostics],
             "coverage": dict(self.coverage),
             "rules": [dict(item) for item in self.rules],
+            "observed": dict(self.observed),
         }
         if not payload["candidates_id"]:
             payload["candidates_id"] = make_id(
@@ -1274,6 +1279,8 @@ def validate_species_candidates(payload: Mapping[str, Any]) -> None:
         contracts.require_sequence(payload["candidates"], "species candidates.candidates")
     ):
         validate_species(candidate, label=f"species candidates.candidates[{index}]")
+    observed = payload.get("observed", {})
+    contracts.require_mapping(observed, "species candidates.observed")
     _validate_diagnostics(payload.get("diagnostics", []), "species candidates.diagnostics")
     _validate_rule_refs(payload.get("rules", []), "species candidates.rules")
 
