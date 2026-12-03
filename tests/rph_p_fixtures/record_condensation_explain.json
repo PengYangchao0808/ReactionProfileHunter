@@ -1,0 +1,56 @@
+{
+  "schema_version": "rph_p_record.v1",
+  "record_id": "condensation_nitrone_explain_001",
+  "reaction_type": "nitrone_3_2",
+  "activation_mode": "CONDENSATION",
+  "compounds": [
+    {
+      "role": "precursor",
+      "smiles": "CNO",
+      "label": "N-methylhydroxylamine",
+      "formula": "CH5NO",
+      "charge": 0,
+      "multiplicity": 1
+    },
+    {
+      "role": "precursor",
+      "smiles": "O=Cc1ccccc1",
+      "label": "benzaldehyde",
+      "formula": "C7H6O",
+      "charge": 0,
+      "multiplicity": 1
+    },
+    {
+      "role": "dipolarophile",
+      "smiles": "C=C",
+      "label": "ethene",
+      "formula": "C2H4",
+      "charge": 0,
+      "multiplicity": 1
+    }
+  ],
+  "conditions": {
+    "temperature_c": 25.0,
+    "solvent": "toluene",
+    "time_h": 16.0
+  },
+  "source_rows": [
+    "fixture-row-002"
+  ],
+  "notes": "synthetic Wave-0 in-situ nitrone record: the active nitrone is absent; condensation of the hydroxylamine with the aldehyde releases water",
+  "mode": "explain",
+  "observed": {
+    "product_smiles": "CN1OCCC1c1ccccc1",
+    "product_id": "sp_90effaabd8e4",
+    "yield": null,
+    "rr": null,
+    "dr": null,
+    "byproducts": [
+      {
+        "smiles": "O",
+        "formula": "H2O",
+        "role": "byproduct"
+      }
+    ]
+  }
+}

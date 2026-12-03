@@ -1,0 +1,287 @@
+{
+  "schema_version": "core_reaction_graph.v1",
+  "graph_id": "cg_248225093b74",
+  "core_graph_hash": "sha256:fe982efac3dec0f2fbc5d8ee018f1564e07e096e0bcec155712d2e0594f86617",
+  "reaction_type": "nitrone_3_2",
+  "template_rule": "nitrone_3_2_direct",
+  "activation_mode": "DIRECT",
+  "mode": "predict",
+  "status": "READY",
+  "species": [
+    {
+      "species_id": "sp_6f30ccc74518",
+      "role": "active_species",
+      "smiles": "C[N+]([O-])=Cc1ccccc1",
+      "formula": "C8H9NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "activation_mode": "DIRECT",
+      "atom_uids": [
+        "sp_6f30ccc74518:0",
+        "sp_6f30ccc74518:1",
+        "sp_6f30ccc74518:2",
+        "sp_6f30ccc74518:3",
+        "sp_6f30ccc74518:4",
+        "sp_6f30ccc74518:5",
+        "sp_6f30ccc74518:6",
+        "sp_6f30ccc74518:7",
+        "sp_6f30ccc74518:8",
+        "sp_6f30ccc74518:9"
+      ],
+      "atom_maps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "precursor_ids": [],
+      "source_rows": [],
+      "extras": {}
+    },
+    {
+      "species_id": "sp_132860eeec41",
+      "role": "dipolarophile",
+      "smiles": "C=C",
+      "formula": "C2H4",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "activation_mode": "DIRECT",
+      "atom_uids": [
+        "sp_132860eeec41:0",
+        "sp_132860eeec41:1"
+      ],
+      "atom_maps": [
+        11,
+        12
+      ],
+      "precursor_ids": [],
+      "source_rows": [],
+      "extras": {}
+    },
+    {
+      "species_id": "sp_90effaabd8e4",
+      "role": "product",
+      "smiles": "CN1OCCC1c1ccccc1",
+      "formula": "C10H13NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "activation_mode": "DIRECT",
+      "atom_uids": [
+        "sp_90effaabd8e4:0",
+        "sp_90effaabd8e4:1",
+        "sp_90effaabd8e4:2",
+        "sp_90effaabd8e4:3",
+        "sp_90effaabd8e4:4",
+        "sp_90effaabd8e4:5",
+        "sp_90effaabd8e4:6",
+        "sp_90effaabd8e4:7",
+        "sp_90effaabd8e4:8",
+        "sp_90effaabd8e4:9",
+        "sp_90effaabd8e4:10",
+        "sp_90effaabd8e4:11"
+      ],
+      "atom_maps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "precursor_ids": [],
+      "source_rows": [],
+      "extras": {}
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "st_37084ca5f4fc",
+      "pathway_id": "path_4406e4c3d1ba",
+      "reactants": [
+        "sp_6f30ccc74518",
+        "sp_132860eeec41"
+      ],
+      "products": [
+        "sp_90effaabd8e4"
+      ],
+      "bond_changes": [
+        {
+          "op": "form",
+          "a": "sp_6f30ccc74518:2",
+          "b": "sp_132860eeec41:0",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "form",
+          "a": "sp_6f30ccc74518:3",
+          "b": "sp_132860eeec41:1",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "change_order",
+          "a": "sp_6f30ccc74518:1",
+          "b": "sp_6f30ccc74518:3",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "change_order",
+          "a": "sp_132860eeec41:0",
+          "b": "sp_132860eeec41:1",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        }
+      ],
+      "site_id": "nitrone_C=N+-O-",
+      "regio_id": "O-W",
+      "stereo_id": "re",
+      "template_rule": "nitrone_3_2_direct",
+      "transition_state_id": null,
+      "review_status": "approved",
+      "description": "concerted 1,3-dipolar cycloaddition, re approach"
+    },
+    {
+      "step_id": "st_594a0d51559a",
+      "pathway_id": "path_b40fb31f95f5",
+      "reactants": [
+        "sp_6f30ccc74518",
+        "sp_132860eeec41"
+      ],
+      "products": [
+        "sp_90effaabd8e4"
+      ],
+      "bond_changes": [
+        {
+          "op": "form",
+          "a": "sp_6f30ccc74518:2",
+          "b": "sp_132860eeec41:0",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "form",
+          "a": "sp_6f30ccc74518:3",
+          "b": "sp_132860eeec41:1",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "change_order",
+          "a": "sp_6f30ccc74518:1",
+          "b": "sp_6f30ccc74518:3",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        },
+        {
+          "op": "change_order",
+          "a": "sp_132860eeec41:0",
+          "b": "sp_132860eeec41:1",
+          "order": 1.0,
+          "a_xyz_index": null,
+          "b_xyz_index": null
+        }
+      ],
+      "site_id": "nitrone_C=N+-O-",
+      "regio_id": "O-W",
+      "stereo_id": "si",
+      "template_rule": "nitrone_3_2_direct",
+      "transition_state_id": null,
+      "review_status": "approved",
+      "description": "concerted 1,3-dipolar cycloaddition, si approach"
+    }
+  ],
+  "pathways": [
+    {
+      "path_id": "path_4406e4c3d1ba",
+      "kind": "main",
+      "product_species_id": "sp_90effaabd8e4",
+      "step_ids": [
+        "st_37084ca5f4fc"
+      ],
+      "site_id": "nitrone_C=N+-O-",
+      "regio_id": "O-W",
+      "stereo_id": "re",
+      "degeneracy": 1,
+      "constraints": {
+        "faces": [
+          "re"
+        ]
+      },
+      "review_status": "approved",
+      "coverage": "complete",
+      "evidence": {
+        "rule_id": "nitrone_3_2_direct",
+        "verified": true
+      }
+    },
+    {
+      "path_id": "path_b40fb31f95f5",
+      "kind": "stereo_branch",
+      "product_species_id": "sp_90effaabd8e4",
+      "step_ids": [
+        "st_594a0d51559a"
+      ],
+      "site_id": "nitrone_C=N+-O-",
+      "regio_id": "O-W",
+      "stereo_id": "si",
+      "degeneracy": 1,
+      "constraints": {
+        "faces": [
+          "si"
+        ]
+      },
+      "review_status": "approved",
+      "coverage": "complete",
+      "evidence": {
+        "rule_id": "nitrone_3_2_direct",
+        "verified": true
+      }
+    }
+  ],
+  "rules": [
+    {
+      "rule_id": "nitrone_3_2_direct",
+      "version": "1.0.0",
+      "content_hash": "sha256:1780e53565536a646b4a787258d1103c7aae89f3ccda05fe5539f474098d5545",
+      "kind": "core",
+      "family": "nitrone_3_2"
+    }
+  ],
+  "diagnostics": [],
+  "coverage": {
+    "complete": true,
+    "enumerated_paths": 2,
+    "unsupported_sites": []
+  },
+  "source": {
+    "record_id": "direct_nitrone_explain_001",
+    "source_rows": [
+      "fixture-row-001"
+    ],
+    "notes": "synthetic Wave-0 fixture; not a literature observation"
+  }
+}

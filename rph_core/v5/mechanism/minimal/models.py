@@ -1,0 +1,1685 @@
+"""Frozen data model for RPH-P Minimal V1.0.
+
+This module is the **Wave 0 contract** shared by every RPH-P Minimal workstream
+(reaction-centre executor, recovery, core rules, dissipation/compilation, audit
+and the integration layer).  Wave 0 freezes:
+
+* schema identifiers and the artifact file names,
+* the closed vocabularies (status, role, activation mode, loss type, ...),
+* importable types with deterministic JSON projections,
+* structural validators used at every hand-off.
+
+Design rules
+------------
+1. **JSON dicts are the wire format.**  API functions accept/return plain
+   JSON-compatible mappings; the dataclasses here are convenience builders.
+   Every payload carries ``schema_version`` and is accepted only after the
+   matching ``validate_*`` function passes.
+2. **Chemical identity never depends on provenance.**  Content hashes exclude
+   ``source``/``diagnostics``/``coverage``/timestamps; see
+   :func:`core_graph_hash` and :func:`completed_graph_hash`.
+3. **Atom identity is canonical-order based.**  ``Species.smiles`` is the RDKit
+   canonical isomeric SMILES of the species and ``atom_uids[i]`` labels the
+   atom at position ``i`` of that SMILES parse.  Renumbering the input SMILES
+   therefore leaves both ``species_id`` and ``AtomUID`` unchanged.  Atom-map
+   numbers (``atom_maps``) are the external 1-based numbers used only when the
+   graph is projected to the legacy ``reaction_graph.v1`` exchange format.
+4. **Frozen status semantics.**
+
+   ``READY``
+       The object is complete for its scope and passed the checks of the step
+       that produced it.
+   ``NEEDS_COMPLETION``
+       A recoverable gap was diagnosed (missing active species/reagent, an
+       unassigned atom, an unrecoverable post-processing).  ``diagnostics``
+       names the gap and the candidate recovery rules.
+   ``REVIEW_REQUIRED``
+       Ambigous chemistry needs a human decision (multiple compatible
+       candidates, undetermined key stereochemistry, rule outside its verified
+       domain).
+   ``UNSUPPORTED``
+       The input lies outside every registered rule's verified scope.
+   ``INVALID``
+       The input or an intermediate violates the frozen contract / conservation
+       and cannot be repaired within scope.
+
+   Downstream steps may consume ``READY`` objects only; a ``validation``
+   artifact is required before a completed graph is projected for computation.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping, Sequence
+
+from rph_core.v5 import contracts
+
+# ---------------------------------------------------------------------------
+# Schema identifiers and artifact names (frozen)
+# ---------------------------------------------------------------------------
+
+SCHEMA_RECORD = "rph_p_record.v1"
+SCHEMA_INSPECTION = "rph_p_inspection.v1"
+SCHEMA_SPECIES_CANDIDATES = "rph_p_species_candidates.v1"
+SCHEMA_CORE_GRAPH = "core_reaction_graph.v1"
+SCHEMA_DISSIPATION = "dissipation_spec.v1"
+SCHEMA_COMPLETED_GRAPH = "completed_reaction_graph.v1"
+SCHEMA_VALIDATION = "rph_p_validation.v1"
+SCHEMA_RULE = "rph_p_rule.v1"
+SCHEMA_COMPUTE_SPEC = "compute_spec.v1"
+SCHEMA_FEATURE_SPEC = "feature_spec.v1"
+SCHEMA_MODEL_SPEC = "model_spec.v1"
+
+RULE_SET_VERSION = "rph-p-minimal-rules-1.0.0"
+
+FILE_INSPECTION = "inspection.json"
+FILE_SPECIES_CANDIDATES = "species_candidates.json"
+FILE_CORE_GRAPH = "core_graph.json"
+FILE_DISSIPATION = "dissipation.json"
+FILE_COMPLETED_GRAPH = "completed_graph.json"
+FILE_REACTION_GRAPH = "reaction_graph.json"
+FILE_VALIDATION = "validation.json"
+FILE_UNRESOLVED = "unresolved.jsonl"
+
+#: ``P`` is deterministic: the same record + mode + rule versions must produce
+#: byte-identical READY artifacts (timestamps/provenance excluded).
+MODES = ("predict", "explain")
+
+STATUSES = (
+    "READY",
+    "NEEDS_COMPLETION",
+    "REVIEW_REQUIRED",
+    "UNSUPPORTED",
+    "INVALID",
+)
+
+ACTIVATION_MODES = ("DIRECT", "OXIDATION", "CONDENSATION")
+
+#: Species roles reuse the V5 vocabulary so the compatibility projection is
+#: lossless; ``rph_p`` adds no extra role.  Reagents/catalysts that are not
+#: reaction participants are recorded in diagnostics, not as species.
+SPECIES_ROLES = tuple(contracts.SPECIES_ROLES)
+
+REACTION_TYPES = ("nitrone_3_2", "oxyallyl_4_3")
+
+#: Minimal reaction type -> legacy V5 mechanism template name.
+REACTION_TYPE_TO_TEMPLATE = {
+    "nitrone_3_2": "[3+2]",
+    "oxyallyl_4_3": "[4+3]",
+}
+
+PATHWAY_KINDS = tuple(contracts.PATHWAY_KINDS)
+REVIEW_STATUSES = tuple(contracts.REVIEW_STATUSES)
+
+#: First-order peripheral dissipation taxonomy (stage -> allowed loss types).
+DISSIPATION_STAGES = {
+    1: ("GENERATION_LOSS", "PRECURSOR_DEGRADATION"),
+    2: ("ACTIVE_SPECIES_LOSS", "NON_CORE_COMPETITION"),
+    3: ("PRODUCT_DEGRADATION", "REVERSE_PROCESS"),
+}
+LOSS_TYPES = tuple(
+    loss for stage in sorted(DISSIPATION_STAGES) for loss in DISSIPATION_STAGES[stage]
+)
+
+#: Evidence class of a dissipation edge.
+DISSIPATION_KINDS = ("EXPLICIT_EDGE", "HYPOTHETICAL_EDGE", "EFFECTIVE_CHANNEL")
+
+#: Downstream compute treatment of a path/channel.
+JOB_CLASSES = ("FULL_CORE_PES", "DESCRIPTOR_ONLY", "NO_COMPUTE")
+
+#: Reaction-node kinds in the completed bipartite graph.
+REACTION_NODE_KINDS = (
+    "core_cycloaddition",
+    "precursor_activation",
+    "postprocessing",
+    "dissipation",
+)
+
+#: Frozen model equation (Wave 3 deliverable, documented here so specs cannot
+#: drift): ``Y_base = P_target * exp[-(L1+L2+L3)]``, ``Ls = ms*softplus(bs+ws.zs)``.
+MODEL_EQUATION = "Y_base = P_target * exp(-(L1+L2+L3))"
+MODEL_LOSS_EQ = "Ls = ms * softplus(bs + ws^T zs)"
+
+#: Diagnostic severity levels.
+SEVERITIES = ("info", "warning", "error", "blocker")
+
+#: Common diagnostic codes (frozen; workstreams may add scoped codes but must
+#: document them in their rule file).
+DIAG_INVALID_STRUCTURE = "INVALID_STRUCTURE"
+DIAG_ELEMENT_DIFFERENCE = "ELEMENT_DIFFERENCE"
+DIAG_ISOTOPE_DIFFERENCE = "ISOTOPE_DIFFERENCE"
+DIAG_CHARGE_DIFFERENCE = "CHARGE_DIFFERENCE"
+DIAG_SPIN_DIFFERENCE = "SPIN_DIFFERENCE"
+DIAG_MISSING_ROLE = "MISSING_ROLE"
+DIAG_MISSING_ACTIVE_SPECIES = "MISSING_ACTIVE_SPECIES"
+DIAG_SUSPECTED_MISSING_REAGENT = "SUSPECTED_MISSING_REAGENT"
+DIAG_UNDEFINED_STEREOCHEMISTRY = "UNDEFINED_STEREOCHEMISTRY"
+DIAG_NO_COMPATIBLE_RULE = "NO_COMPATIBLE_RULE"
+DIAG_MULTIPLE_CANDIDATES = "MULTIPLE_COMPATIBLE_CANDIDATES"
+DIAG_PRODUCT_MISMATCH = "PRODUCT_MISMATCH"
+DIAG_UNRECOVERABLE_POSTPROCESSING = "UNRECOVERABLE_POSTPROCESSING"
+DIAG_BUDGET_EXHAUSTED = "SEARCH_BUDGET_EXHAUSTED"
+DIAG_COVERAGE_TRUNCATED = "COVERAGE_TRUNCATED"
+
+#: Keys that never enter a chemistry content hash.
+IDENTITY_EXCLUDE_KEYS = (
+    "content_hash",
+    "completed_graph_hash",
+    "core_graph_hash",
+    "created_utc",
+    "diagnostics",
+    "coverage",
+    "source",
+    "notes",
+    "review",
+    "mode",
+    "status",
+    "graph_id",
+    "candidates_id",
+    "report_id",
+    "spec_id",
+)
+
+_SCHEMA_BY_KIND = {
+    "inspection": SCHEMA_INSPECTION,
+    "species_candidates": SCHEMA_SPECIES_CANDIDATES,
+    "core_graph": SCHEMA_CORE_GRAPH,
+    "dissipation": SCHEMA_DISSIPATION,
+    "completed_graph": SCHEMA_COMPLETED_GRAPH,
+    "validation": SCHEMA_VALIDATION,
+    "record": SCHEMA_RECORD,
+}
+
+
+# ---------------------------------------------------------------------------
+# Canonical hashing / identifiers
+# ---------------------------------------------------------------------------
+
+
+def canonical_hash(payload: Any, *, exclude: Iterable[str] = IDENTITY_EXCLUDE_KEYS) -> str:
+    """Return the ``sha256:<hex>`` content hash of a payload.
+
+    Top-level bookkeeping keys are dropped so the same chemistry yields the
+    same hash regardless of provenance.  Floats are rounded by
+    :func:`rph_core.v5.contracts.hash_json`.
+    """
+
+    if not isinstance(payload, Mapping):
+        raise contracts.ContractError("canonical_hash expects a mapping payload")
+    excluded = set(exclude)
+    stripped = {key: value for key, value in payload.items() if key not in excluded}
+    return "sha256:" + contracts.hash_json(stripped)
+
+
+def make_id(prefix: str, payload: Any, *, length: int = 12) -> str:
+    """Stable ``prefix_<hash>`` identifier derived from ``payload``."""
+
+    return contracts.stable_id(prefix, payload, length=length)
+
+
+def species_id_for(smiles: str, charge: int = 0, multiplicity: int = 1) -> str:
+    """Content identity of a species (stereo/charge/multiplicity included)."""
+
+    payload = {
+        "smiles": str(smiles).strip(),
+        "charge": int(charge),
+        "multiplicity": int(multiplicity),
+    }
+    return make_id("sp", payload)
+
+
+def species_identity_hash(smiles: str, charge: int = 0, multiplicity: int = 1) -> str:
+    payload = {
+        "smiles": str(smiles).strip(),
+        "charge": int(charge),
+        "multiplicity": int(multiplicity),
+    }
+    return "sha256:" + contracts.hash_json(payload)
+
+
+def core_graph_hash(graph: Mapping[str, Any]) -> str:
+    """Chemistry-only hash of a core graph (pathways/sites/stereo included)."""
+
+    payload = {
+        "schema_version": SCHEMA_CORE_GRAPH,
+        "reaction_type": _text(graph.get("reaction_type")),
+        "template_rule": _text(graph.get("template_rule")),
+        "activation_mode": _text(graph.get("activation_mode")),
+        "species": [
+            {
+                "species_id": _text(item.get("species_id")),
+                "role": _text(item.get("role")),
+                "smiles": _text(item.get("smiles")),
+                "formula": _text(item.get("formula")),
+                "charge": _int(item.get("charge")),
+                "multiplicity": _int(item.get("multiplicity"), 1),
+                "atom_uids": [str(uid) for uid in _seq(item.get("atom_uids"))],
+                "atom_maps": list(_seq(item.get("atom_maps"))),
+            }
+            for item in _seq(graph.get("species"))
+            if isinstance(item, Mapping)
+        ],
+        "steps": [
+            {
+                "step_id": _text(item.get("step_id")),
+                "pathway_id": _text(item.get("pathway_id")),
+                "reactants": [str(x) for x in _seq(item.get("reactants"))],
+                "products": [str(x) for x in _seq(item.get("products"))],
+                "bond_changes": [
+                    {
+                        "op": _text(change.get("op")),
+                        "a": str(change.get("a")),
+                        "b": str(change.get("b")),
+                        "order": float(change.get("order") or 0.0),
+                    }
+                    for change in _seq(item.get("bond_changes"))
+                    if isinstance(change, Mapping)
+                ],
+                "site_id": _text(item.get("site_id")),
+                "regio_id": _text(item.get("regio_id")),
+                "stereo_id": _text(item.get("stereo_id")),
+                "template_rule": _text(item.get("template_rule")),
+            }
+            for item in _seq(graph.get("steps"))
+            if isinstance(item, Mapping)
+        ],
+        "pathways": [
+            {
+                "path_id": _text(item.get("path_id")),
+                "kind": _text(item.get("kind")),
+                "product_species_id": _text(item.get("product_species_id")),
+                "step_ids": [str(x) for x in _seq(item.get("step_ids"))],
+                "site_id": _text(item.get("site_id")),
+                "regio_id": _text(item.get("regio_id")),
+                "stereo_id": _text(item.get("stereo_id")),
+                "degeneracy": _int(item.get("degeneracy"), 1),
+            }
+            for item in _seq(graph.get("pathways"))
+            if isinstance(item, Mapping)
+        ],
+        "rules": [
+            {
+                "rule_id": _text(item.get("rule_id")),
+                "version": _text(item.get("version")),
+                "content_hash": _text(item.get("content_hash")),
+            }
+            for item in _seq(graph.get("rules"))
+            if isinstance(item, Mapping)
+        ],
+    }
+    return "sha256:" + contracts.hash_json(payload)
+
+
+def completed_graph_hash(graph: Mapping[str, Any]) -> str:
+    """Chemistry-only hash of a completed graph.
+
+    The embedded core graph, the bipartite reaction nodes and the three specs'
+    chemical content participate; validation/provenance do not.
+    """
+
+    core = graph.get("core_graph")
+    payload = {
+        "schema_version": SCHEMA_COMPLETED_GRAPH,
+        "core_graph_hash": _text(graph.get("core_graph_hash")),
+        "core_graph": core if isinstance(core, Mapping) else {},
+        "species": sorted(
+            (
+                {
+                    "species_id": _text(item.get("species_id")),
+                    "role": _text(item.get("role")),
+                    "smiles": _text(item.get("smiles")),
+                    "charge": _int(item.get("charge")),
+                    "multiplicity": _int(item.get("multiplicity"), 1),
+                }
+                for item in _seq(graph.get("species"))
+                if isinstance(item, Mapping)
+            ),
+            key=lambda item: item["species_id"],
+        ),
+        "reactions": [
+            {
+                "reaction_id": _text(item.get("reaction_id")),
+                "kind": _text(item.get("kind")),
+                "stage": item.get("stage"),
+                "reactants": _stoichiometry(item.get("reactants")),
+                "products": _stoichiometry(item.get("products")),
+                "path_ids": sorted(str(x) for x in _seq(item.get("path_ids"))),
+                "evidence_state": _text(item.get("evidence_state")),
+            }
+            for item in _seq(graph.get("reactions"))
+            if isinstance(item, Mapping)
+        ],
+        "model_spec": _chemistry_only_model_spec(graph.get("model_spec")),
+    }
+    return "sha256:" + contracts.hash_json(payload)
+
+
+def _chemistry_only_model_spec(spec: Any) -> Any:
+    if not isinstance(spec, Mapping):
+        return spec
+    keep = ("schema_version", "equation", "loss_equation", "target", "stages", "denominator_sets")
+    return {key: spec.get(key) for key in keep if key in spec}
+
+
+# ---------------------------------------------------------------------------
+# Small coercion helpers (validators raise contracts.ContractError)
+# ---------------------------------------------------------------------------
+
+
+def _text(value: Any, default: str = "") -> str:
+    if value is None:
+        return default
+    return str(value).strip()
+
+
+def _int(value: Any, default: int = 0) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _seq(value: Any) -> list[Any]:
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return []
+
+
+def _stoichiometry(value: Any) -> list[list[Any]]:
+    items: list[list[Any]] = []
+    for raw in _seq(value):
+        if isinstance(raw, Mapping):
+            items.append([_text(raw.get("species_id")), _int(raw.get("stoichiometry"), 1)])
+    return sorted(items)
+
+
+def _is_mapping(value: Any) -> bool:
+    return isinstance(value, Mapping)
+
+
+# ---------------------------------------------------------------------------
+# Atom / species types
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, order=True)
+class AtomUID:
+    """One atom *occurrence* inside a chemical system.
+
+    ``atom_index`` is the 0-based position in the species' canonical SMILES
+    parse order; it is inherited through every edit of that atom.  The original
+    input index (RDKit input order, external map number, XYZ index) never enters
+    the UID.
+    """
+
+    species_id: str
+    atom_index: int
+
+    def __str__(self) -> str:  # pragma: no cover - trivial
+        return f"{self.species_id}:{int(self.atom_index)}"
+
+    @classmethod
+    def parse(cls, value: str | "AtomUID") -> "AtomUID":
+        if isinstance(value, AtomUID):
+            return value
+        text = str(value).strip()
+        species_id, separator, index = text.rpartition(":")
+        if not separator or not species_id or not index.isdigit():
+            raise contracts.ContractError(f"invalid AtomUID {value!r}; expected '<species_id>:<index>'")
+        return cls(species_id=species_id, atom_index=int(index))
+
+
+def atom_uid(species_id: str, atom_index: int) -> AtomUID:
+    return AtomUID(species_id=_text(species_id), atom_index=int(atom_index))
+
+
+@dataclass(frozen=True)
+class BondChange:
+    """One bond change expressed with inherited :class:`AtomUID` endpoints."""
+
+    op: str
+    a: AtomUID
+    b: AtomUID
+    order: float = 1.0
+    a_xyz_index: int | None = None
+    b_xyz_index: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.op not in ("form", "break", "change_order"):
+            raise contracts.ContractError(f"unknown bond-change op {self.op!r}")
+        if self.a == self.b:
+            raise contracts.ContractError("bond change endpoints must differ")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "op": self.op,
+            "a": str(self.a),
+            "b": str(self.b),
+            "order": float(self.order),
+            "a_xyz_index": self.a_xyz_index,
+            "b_xyz_index": self.b_xyz_index,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "BondChange":
+        return cls(
+            op=_text(payload.get("op")),
+            a=AtomUID.parse(payload.get("a")),
+            b=AtomUID.parse(payload.get("b")),
+            order=float(payload.get("order") or 1.0),
+            a_xyz_index=_optional_int(payload.get("a_xyz_index")),
+            b_xyz_index=_optional_int(payload.get("b_xyz_index")),
+        )
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+@dataclass(frozen=True)
+class Species:
+    """A chemically identified species plus its atom-occurrence identities.
+
+    ``smiles`` must be the canonical isomeric SMILES (see module docstring).
+    ``atom_uids`` and ``atom_maps`` are parallel to the SMILES parse order;
+    ``atom_maps`` entries may be ``None`` when the species is not part of a
+    projected core step.
+    """
+
+    species_id: str
+    role: str
+    smiles: str
+    formula: str
+    charge: int = 0
+    multiplicity: int = 1
+    stereo_defined: bool = False
+    activation_mode: str = "DIRECT"
+    atom_uids: tuple[AtomUID, ...] = ()
+    atom_maps: tuple[int | None, ...] = ()
+    precursor_ids: tuple[str, ...] = ()
+    source_rows: tuple[str, ...] = ()
+    extras: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.role not in SPECIES_ROLES:
+            raise contracts.ContractError(f"unknown species role {self.role!r}")
+        if self.activation_mode not in ACTIVATION_MODES:
+            raise contracts.ContractError(f"unknown activation_mode {self.activation_mode!r}")
+        if not self.species_id:
+            raise contracts.ContractError("species_id must be non-empty")
+        if not self.smiles:
+            raise contracts.ContractError(f"species {self.species_id} has no smiles")
+        if self.atom_uids and self.atom_maps and len(self.atom_uids) != len(self.atom_maps):
+            raise contracts.ContractError(
+                f"species {self.species_id}: atom_uids/atom_maps length mismatch"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "species_id": self.species_id,
+            "role": self.role,
+            "smiles": self.smiles,
+            "formula": self.formula,
+            "charge": int(self.charge),
+            "multiplicity": int(self.multiplicity),
+            "stereo_defined": bool(self.stereo_defined),
+            "activation_mode": self.activation_mode,
+            "atom_uids": [str(uid) for uid in self.atom_uids],
+            "atom_maps": [None if map_number is None else int(map_number) for map_number in self.atom_maps],
+            "precursor_ids": list(self.precursor_ids),
+            "source_rows": list(self.source_rows),
+            "extras": dict(self.extras),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "Species":
+        atom_uids = tuple(AtomUID.parse(uid) for uid in _seq(payload.get("atom_uids")))
+        raw_maps = _seq(payload.get("atom_maps"))
+        atom_maps = tuple(_optional_int(item) for item in raw_maps)
+        return cls(
+            species_id=_text(payload.get("species_id")),
+            role=_text(payload.get("role")),
+            smiles=_text(payload.get("smiles")),
+            formula=_text(payload.get("formula")),
+            charge=_int(payload.get("charge")),
+            multiplicity=_int(payload.get("multiplicity"), 1),
+            stereo_defined=bool(payload.get("stereo_defined")),
+            activation_mode=_text(payload.get("activation_mode"), "DIRECT") or "DIRECT",
+            atom_uids=atom_uids,
+            atom_maps=atom_maps,
+            precursor_ids=tuple(str(item) for item in _seq(payload.get("precursor_ids"))),
+            source_rows=tuple(str(item) for item in _seq(payload.get("source_rows"))),
+            extras=dict(payload.get("extras") or {}),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Reaction step / pathway / core graph
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReactionStep:
+    """One elementary core step (a single concerted cycloaddition)."""
+
+    step_id: str
+    pathway_id: str
+    reactants: tuple[str, ...]
+    products: tuple[str, ...]
+    bond_changes: tuple[BondChange, ...]
+    site_id: str = ""
+    regio_id: str = ""
+    stereo_id: str = ""
+    template_rule: str = ""
+    transition_state_id: str | None = None
+    review_status: str = "approved"
+    description: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "step_id": self.step_id,
+            "pathway_id": self.pathway_id,
+            "reactants": list(self.reactants),
+            "products": list(self.products),
+            "bond_changes": [change.to_dict() for change in self.bond_changes],
+            "site_id": self.site_id,
+            "regio_id": self.regio_id,
+            "stereo_id": self.stereo_id,
+            "template_rule": self.template_rule,
+            "transition_state_id": self.transition_state_id,
+            "review_status": self.review_status,
+            "description": self.description,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "ReactionStep":
+        return cls(
+            step_id=_text(payload.get("step_id")),
+            pathway_id=_text(payload.get("pathway_id")),
+            reactants=tuple(str(item) for item in _seq(payload.get("reactants"))),
+            products=tuple(str(item) for item in _seq(payload.get("products"))),
+            bond_changes=tuple(
+                BondChange.from_dict(item)
+                for item in _seq(payload.get("bond_changes"))
+                if _is_mapping(item)
+            ),
+            site_id=_text(payload.get("site_id")),
+            regio_id=_text(payload.get("regio_id")),
+            stereo_id=_text(payload.get("stereo_id")),
+            template_rule=_text(payload.get("template_rule")),
+            transition_state_id=_optional_text(payload.get("transition_state_id")),
+            review_status=_text(payload.get("review_status"), "approved") or "approved",
+            description=_text(payload.get("description")),
+        )
+
+
+def _optional_text(value: Any) -> str | None:
+    text = _text(value)
+    return text or None
+
+
+@dataclass(frozen=True)
+class ReactionPath:
+    """An enumerated attack pathway to exactly one product species."""
+
+    path_id: str
+    kind: str
+    product_species_id: str
+    step_ids: tuple[str, ...]
+    site_id: str = ""
+    regio_id: str = ""
+    stereo_id: str = ""
+    degeneracy: int = 1
+    constraints: Mapping[str, Any] = field(default_factory=dict)
+    review_status: str = "approved"
+    coverage: str = "complete"
+    evidence: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path_id": self.path_id,
+            "kind": self.kind,
+            "product_species_id": self.product_species_id,
+            "step_ids": list(self.step_ids),
+            "site_id": self.site_id,
+            "regio_id": self.regio_id,
+            "stereo_id": self.stereo_id,
+            "degeneracy": int(self.degeneracy),
+            "constraints": dict(self.constraints),
+            "review_status": self.review_status,
+            "coverage": self.coverage,
+            "evidence": dict(self.evidence),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "ReactionPath":
+        return cls(
+            path_id=_text(payload.get("path_id")),
+            kind=_text(payload.get("kind")),
+            product_species_id=_text(payload.get("product_species_id")),
+            step_ids=tuple(str(item) for item in _seq(payload.get("step_ids"))),
+            site_id=_text(payload.get("site_id")),
+            regio_id=_text(payload.get("regio_id")),
+            stereo_id=_text(payload.get("stereo_id")),
+            degeneracy=_int(payload.get("degeneracy"), 1),
+            constraints=dict(payload.get("constraints") or {}),
+            review_status=_text(payload.get("review_status"), "approved") or "approved",
+            coverage=_text(payload.get("coverage"), "complete") or "complete",
+            evidence=dict(payload.get("evidence") or {}),
+        )
+
+
+@dataclass(frozen=True)
+class CoreReactionGraph:
+    """``core_reaction_graph.v1``: active species + core pathways only.
+
+    Peripheral species, precursor routes and dissipation live in the completed
+    graph; this object is the unique authority for core chemistry.
+    """
+
+    graph_id: str
+    reaction_type: str
+    activation_mode: str
+    mode: str
+    status: str
+    species: tuple[Species, ...]
+    steps: tuple[ReactionStep, ...]
+    pathways: tuple[ReactionPath, ...]
+    template_rule: str = ""
+    core_graph_hash: str = ""
+    rules: tuple[Mapping[str, Any], ...] = ()
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+    source: Mapping[str, Any] = field(default_factory=dict)
+    extras: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_CORE_GRAPH,
+            "graph_id": self.graph_id,
+            "core_graph_hash": self.core_graph_hash,
+            "reaction_type": self.reaction_type,
+            "template_rule": self.template_rule,
+            "activation_mode": self.activation_mode,
+            "mode": self.mode,
+            "status": self.status,
+            "species": [species.to_dict() for species in self.species],
+            "steps": [step.to_dict() for step in self.steps],
+            "pathways": [pathway.to_dict() for pathway in self.pathways],
+            "rules": [dict(rule) for rule in self.rules],
+            "diagnostics": [dict(diag) for diag in self.diagnostics],
+            "coverage": dict(self.coverage),
+            "source": dict(self.source),
+            "extras": dict(self.extras),
+        }
+        payload["core_graph_hash"] = core_graph_hash(payload)
+        return payload
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "CoreReactionGraph":
+        return cls(
+            graph_id=_text(payload.get("graph_id")),
+            reaction_type=_text(payload.get("reaction_type")),
+            activation_mode=_text(payload.get("activation_mode"), "DIRECT") or "DIRECT",
+            mode=_text(payload.get("mode"), "predict") or "predict",
+            status=_text(payload.get("status")),
+            species=tuple(
+                Species.from_dict(item) for item in _seq(payload.get("species")) if _is_mapping(item)
+            ),
+            steps=tuple(
+                ReactionStep.from_dict(item)
+                for item in _seq(payload.get("steps"))
+                if _is_mapping(item)
+            ),
+            pathways=tuple(
+                ReactionPath.from_dict(item)
+                for item in _seq(payload.get("pathways"))
+                if _is_mapping(item)
+            ),
+            template_rule=_text(payload.get("template_rule")),
+            core_graph_hash=_text(payload.get("core_graph_hash")),
+            rules=tuple(dict(item) for item in _seq(payload.get("rules")) if _is_mapping(item)),
+            diagnostics=tuple(
+                dict(item) for item in _seq(payload.get("diagnostics")) if _is_mapping(item)
+            ),
+            coverage=dict(payload.get("coverage") or {}),
+            source=dict(payload.get("source") or {}),
+            extras=dict(payload.get("extras") or {}),
+        )
+
+
+def make_core_graph(**kwargs: Any) -> CoreReactionGraph:
+    """Build a :class:`CoreReactionGraph`, deriving ``graph_id`` if omitted."""
+
+    graph = CoreReactionGraph(**kwargs)
+    payload = graph.to_dict()
+    if not payload["graph_id"]:
+        payload["graph_id"] = make_id("cg", {key: payload[key] for key in ("core_graph_hash",)})
+    return CoreReactionGraph.from_dict(payload)
+
+
+# ---------------------------------------------------------------------------
+# Diagnostics
+# ---------------------------------------------------------------------------
+
+
+def diagnostic(
+    code: str,
+    message: str,
+    *,
+    severity: str = "warning",
+    scope: str = "record",
+    evidence: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create a diagnostic payload (frozen shape)."""
+
+    if severity not in SEVERITIES:
+        raise contracts.ContractError(f"unknown diagnostic severity {severity!r}")
+    return {
+        "code": str(code),
+        "severity": severity,
+        "message": str(message),
+        "scope": str(scope),
+        "evidence": dict(evidence or {}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Inspection report
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class InspectionReport:
+    """``rph_p_inspection.v1``: diagnosis of one structure record."""
+
+    report_id: str
+    record_id: str
+    mode: str
+    status: str
+    record: Mapping[str, Any] = field(default_factory=dict)
+    components: tuple[Species, ...] = ()
+    balance: Mapping[str, Any] = field(default_factory=dict)
+    roles: Mapping[str, Any] = field(default_factory=dict)
+    missing: tuple[Mapping[str, Any], ...] = ()
+    candidate_rule_ids: tuple[str, ...] = ()
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_INSPECTION,
+            "report_id": self.report_id,
+            "record_id": self.record_id,
+            "mode": self.mode,
+            "status": self.status,
+            "record": dict(self.record),
+            "components": [component.to_dict() for component in self.components],
+            "balance": dict(self.balance),
+            "roles": dict(self.roles),
+            "missing": [dict(item) for item in self.missing],
+            "candidate_rule_ids": list(self.candidate_rule_ids),
+            "diagnostics": [dict(item) for item in self.diagnostics],
+            "coverage": dict(self.coverage),
+        }
+        if not payload["report_id"]:
+            payload["report_id"] = make_id(
+                "insp",
+                {"record_id": self.record_id, "mode": self.mode, "components": [
+                    component.to_dict() for component in self.components
+                ]},
+            )
+        return payload
+
+
+# ---------------------------------------------------------------------------
+# Species candidates
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SpeciesCandidates:
+    """``rph_p_species_candidates.v1``: active-species reconstruction result."""
+
+    candidates_id: str
+    record_id: str
+    mode: str
+    status: str
+    activation_mode: str
+    candidates: tuple[Species, ...] = ()
+    role_assignments: Mapping[str, Any] = field(default_factory=dict)
+    recovery: Mapping[str, Any] = field(default_factory=dict)
+    alternatives: tuple[Mapping[str, Any], ...] = ()
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+    rules: tuple[Mapping[str, Any], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_SPECIES_CANDIDATES,
+            "candidates_id": self.candidates_id,
+            "record_id": self.record_id,
+            "mode": self.mode,
+            "status": self.status,
+            "activation_mode": self.activation_mode,
+            "candidates": [candidate.to_dict() for candidate in self.candidates],
+            "role_assignments": dict(self.role_assignments),
+            "recovery": dict(self.recovery),
+            "alternatives": [dict(item) for item in self.alternatives],
+            "diagnostics": [dict(item) for item in self.diagnostics],
+            "coverage": dict(self.coverage),
+            "rules": [dict(item) for item in self.rules],
+        }
+        if not payload["candidates_id"]:
+            payload["candidates_id"] = make_id(
+                "cand",
+                {
+                    "record_id": self.record_id,
+                    "mode": self.mode,
+                    "activation_mode": self.activation_mode,
+                    "candidates": [
+                        {
+                            "species_id": candidate.species_id,
+                            "role": candidate.role,
+                            "smiles": candidate.smiles,
+                        }
+                        for candidate in self.candidates
+                    ],
+                },
+            )
+        return payload
+
+
+# ---------------------------------------------------------------------------
+# Dissipation
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DissipationSpec:
+    """``dissipation_spec.v1``: first-order peripheral loss channels."""
+
+    spec_id: str
+    core_graph_hash: str
+    status: str
+    edges: tuple[Mapping[str, Any], ...] = ()
+    masks: Mapping[str, Any] = field(default_factory=dict)
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+    rules: tuple[Mapping[str, Any], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_DISSIPATION,
+            "spec_id": self.spec_id,
+            "core_graph_hash": self.core_graph_hash,
+            "status": self.status,
+            "edges": [dict(item) for item in self.edges],
+            "masks": dict(self.masks),
+            "diagnostics": [dict(item) for item in self.diagnostics],
+            "coverage": dict(self.coverage),
+            "rules": [dict(item) for item in self.rules],
+        }
+        if not payload["spec_id"]:
+            payload["spec_id"] = make_id(
+                "dsp",
+                {
+                    "core_graph_hash": self.core_graph_hash,
+                    "edges": [dict(item) for item in self.edges],
+                },
+            )
+        return payload
+
+
+def dissipation_edge(
+    *,
+    edge_id: str,
+    stage: int,
+    loss_type: str,
+    kind: str,
+    reactants: Sequence[Mapping[str, Any]] = (),
+    products: Sequence[Mapping[str, Any]] = (),
+    trigger: Mapping[str, Any] | None = None,
+    evidence: Mapping[str, Any] | None = None,
+    descriptor_slots: Sequence[str] = (),
+    compute_class: str = "DESCRIPTOR_ONLY",
+    details: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create a validated dissipation-edge payload (frozen shape)."""
+
+    if stage not in DISSIPATION_STAGES:
+        raise contracts.ContractError(f"unknown dissipation stage {stage!r}")
+    if loss_type not in DISSIPATION_STAGES[stage]:
+        raise contracts.ContractError(
+            f"loss type {loss_type!r} is not a stage-{stage} loss; expected {DISSIPATION_STAGES[stage]}"
+        )
+    if kind not in DISSIPATION_KINDS:
+        raise contracts.ContractError(f"unknown dissipation kind {kind!r}")
+    if compute_class not in JOB_CLASSES:
+        raise contracts.ContractError(f"unknown compute_class {compute_class!r}")
+    return {
+        "edge_id": str(edge_id),
+        "stage": int(stage),
+        "loss_type": str(loss_type),
+        "kind": str(kind),
+        "trigger": dict(trigger or {}),
+        "reactants": [dict(item) for item in reactants],
+        "products": [dict(item) for item in products],
+        "evidence": dict(evidence or {}),
+        "descriptor_slots": [str(item) for item in descriptor_slots],
+        "compute_class": str(compute_class),
+        "details": dict(details or {}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Completed graph
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CompletedReactionGraph:
+    """``completed_reaction_graph.v1``: full bipartite graph + three specs."""
+
+    graph_id: str
+    status: str
+    core_graph: Mapping[str, Any]
+    species: tuple[Species, ...] = ()
+    reactions: tuple[Mapping[str, Any], ...] = ()
+    compute_spec: Mapping[str, Any] = field(default_factory=dict)
+    feature_spec: Mapping[str, Any] = field(default_factory=dict)
+    model_spec: Mapping[str, Any] = field(default_factory=dict)
+    validation: Mapping[str, Any] = field(default_factory=dict)
+    diagnostics: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+    rules: tuple[Mapping[str, Any], ...] = ()
+    completed_graph_hash: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        core = dict(self.core_graph)
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_COMPLETED_GRAPH,
+            "graph_id": self.graph_id,
+            "completed_graph_hash": self.completed_graph_hash,
+            "core_graph_hash": _text(core.get("core_graph_hash")),
+            "status": self.status,
+            "core_graph": core,
+            "species": [species.to_dict() for species in self.species],
+            "reactions": [dict(item) for item in self.reactions],
+            "compute_spec": dict(self.compute_spec),
+            "feature_spec": dict(self.feature_spec),
+            "model_spec": dict(self.model_spec),
+            "validation": dict(self.validation),
+            "diagnostics": [dict(item) for item in self.diagnostics],
+            "coverage": dict(self.coverage),
+            "rules": [dict(item) for item in self.rules],
+        }
+        payload["completed_graph_hash"] = completed_graph_hash(payload)
+        if not payload["graph_id"]:
+            payload["graph_id"] = make_id("crg", {"completed_graph_hash": payload["completed_graph_hash"]})
+        return payload
+
+
+def reaction_node(
+    *,
+    reaction_id: str,
+    kind: str,
+    reactants: Sequence[Mapping[str, Any]],
+    products: Sequence[Mapping[str, Any]],
+    stage: int | None = None,
+    bond_changes: Sequence[Mapping[str, Any]] = (),
+    path_ids: Sequence[str] = (),
+    edge_ids: Sequence[str] = (),
+    evidence_state: str = "confirmed",
+    trigger: Mapping[str, Any] | None = None,
+    description: str = "",
+) -> dict[str, Any]:
+    """Create a validated bipartite reaction-node payload (frozen shape)."""
+
+    if kind not in REACTION_NODE_KINDS:
+        raise contracts.ContractError(f"unknown reaction-node kind {kind!r}")
+    return {
+        "reaction_id": str(reaction_id),
+        "kind": str(kind),
+        "stage": None if stage is None else int(stage),
+        "reactants": [dict(item) for item in reactants],
+        "products": [dict(item) for item in products],
+        "bond_changes": [dict(item) for item in bond_changes],
+        "path_ids": [str(item) for item in path_ids],
+        "edge_ids": [str(item) for item in edge_ids],
+        "evidence_state": str(evidence_state),
+        "trigger": dict(trigger or {}),
+        "description": str(description),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Validation report
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ValidationReport:
+    """``rph_p_validation.v1``: independent audit result."""
+
+    report_id: str
+    graph_id: str
+    graph_hash: str
+    status: str
+    valid: bool
+    checks: tuple[Mapping[str, Any], ...] = ()
+    path_replays: tuple[Mapping[str, Any], ...] = ()
+    errors: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    rules: tuple[Mapping[str, Any], ...] = ()
+    coverage: Mapping[str, Any] = field(default_factory=dict)
+    created_utc: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema_version": SCHEMA_VALIDATION,
+            "report_id": self.report_id,
+            "graph_id": self.graph_id,
+            "graph_hash": self.graph_hash,
+            "status": self.status,
+            "valid": bool(self.valid),
+            "checks": [dict(item) for item in self.checks],
+            "path_replays": [dict(item) for item in self.path_replays],
+            "errors": list(self.errors),
+            "warnings": list(self.warnings),
+            "rules": [dict(item) for item in self.rules],
+            "coverage": dict(self.coverage),
+            "created_utc": self.created_utc,
+        }
+        if not payload["report_id"]:
+            payload["report_id"] = make_id(
+                "vr", {"graph_id": self.graph_id, "graph_hash": self.graph_hash, "checks": payload["checks"]}
+            )
+        return payload
+
+
+def validation_check(
+    check_id: str,
+    status: str,
+    *,
+    scope: str = "graph",
+    message: str = "",
+    details: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    if status not in ("pass", "fail", "skip"):
+        raise contracts.ContractError(f"unknown check status {status!r}")
+    return {
+        "check_id": str(check_id),
+        "scope": str(scope),
+        "status": str(status),
+        "message": str(message),
+        "details": dict(details or {}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Structural validators (the contract proper)
+# ---------------------------------------------------------------------------
+
+
+def _require_schema(payload: Mapping[str, Any], expected: str, label: str) -> None:
+    contracts.require_mapping(payload, label)
+    contracts.validate_schema_version(payload, expected, label=label)
+
+
+def _require_keys(payload: Mapping[str, Any], keys: Iterable[str], label: str) -> None:
+    contracts.require_keys(payload, keys, label=label)
+
+
+def _validate_diagnostics(value: Any, label: str) -> None:
+    for index, item in enumerate(contracts.require_sequence(value, label)):
+        contracts.require_mapping(item, f"{label}[{index}]")
+        _require_keys(item, ("code", "severity", "message", "scope"), f"{label}[{index}]")
+        if str(item["severity"]) not in SEVERITIES:
+            raise contracts.ContractError(
+                f"{label}[{index}] has unknown severity {item['severity']!r}"
+            )
+
+
+def _validate_rule_refs(value: Any, label: str) -> None:
+    for index, item in enumerate(contracts.require_sequence(value, label)):
+        contracts.require_mapping(item, f"{label}[{index}]")
+        _require_keys(item, ("rule_id", "version", "content_hash"), f"{label}[{index}]")
+
+
+def _validate_status(value: Any, label: str, *, allowed: Sequence[str] = STATUSES) -> None:
+    if str(value) not in allowed:
+        raise contracts.ContractError(f"{label} has unknown status {value!r}; expected {list(allowed)}")
+
+
+def validate_species(payload: Mapping[str, Any], *, label: str = "species") -> None:
+    contracts.require_mapping(payload, label)
+    _require_keys(
+        payload,
+        ("species_id", "role", "smiles", "formula", "charge", "multiplicity"),
+        label,
+    )
+    if str(payload["role"]) not in SPECIES_ROLES:
+        raise contracts.ContractError(f"{label} has unknown role {payload['role']!r}")
+    atom_uids = contracts.require_sequence(payload.get("atom_uids", []), f"{label}.atom_uids")
+    atom_maps = contracts.require_sequence(payload.get("atom_maps", []), f"{label}.atom_maps")
+    if atom_uids and atom_maps and len(atom_uids) != len(atom_maps):
+        raise contracts.ContractError(f"{label} atom_uids/atom_maps length mismatch")
+    for index, uid in enumerate(atom_uids):
+        parsed = AtomUID.parse(uid)
+        if parsed.species_id != str(payload["species_id"]):
+            raise contracts.ContractError(
+                f"{label}.atom_uids[{index}]={uid!r} does not belong to species {payload['species_id']!r}"
+            )
+    seen: set[int] = set()
+    for map_number in atom_maps:
+        if map_number is None:
+            continue
+        number = int(map_number)
+        if number in seen:
+            raise contracts.ContractError(f"{label} has duplicate atom-map number {number}")
+        seen.add(number)
+
+
+def validate_bond_change(payload: Mapping[str, Any], *, label: str = "bond change") -> None:
+    contracts.require_mapping(payload, label)
+    _require_keys(payload, ("op", "a", "b"), label)
+    if str(payload["op"]) not in ("form", "break", "change_order"):
+        raise contracts.ContractError(f"{label} has unknown op {payload['op']!r}")
+    left = AtomUID.parse(payload["a"])
+    right = AtomUID.parse(payload["b"])
+    if left == right:
+        raise contracts.ContractError(f"{label} endpoints must differ")
+
+
+def validate_record(payload: Mapping[str, Any]) -> None:
+    """Validate an ``rph_p_record.v1`` input record.
+
+    ``predict`` records must not carry result chemistry (observed products);
+    ``explain`` records must carry it.
+    """
+
+    _require_schema(payload, SCHEMA_RECORD, "record")
+    _require_keys(payload, ("record_id", "reaction_type", "compounds"), "record")
+    if str(payload["reaction_type"]) not in REACTION_TYPES:
+        raise contracts.ContractError(f"record has unknown reaction_type {payload['reaction_type']!r}")
+    mode = str(payload.get("mode") or "predict")
+    if mode not in MODES:
+        raise contracts.ContractError(f"record has unknown mode {mode!r}")
+    compounds = contracts.require_sequence(payload["compounds"], "record.compounds")
+    if not compounds:
+        raise contracts.ContractError("record.compounds must not be empty")
+    for index, compound in enumerate(compounds):
+        label = f"record.compounds[{index}]"
+        contracts.require_mapping(compound, label)
+        _require_keys(compound, ("role", "smiles"), label)
+        if str(compound["role"]) not in SPECIES_ROLES:
+            raise contracts.ContractError(f"{label} has unknown role {compound['role']!r}")
+        if not str(compound["smiles"]).strip():
+            raise contracts.ContractError(f"{label} has no smiles")
+    observed = payload.get("observed")
+    if mode == "predict" and isinstance(observed, Mapping):
+        forbidden = [
+            key
+            for key in ("product_smiles", "products", "product_smiles_main")
+            if observed.get(key)
+        ]
+        if forbidden:
+            raise contracts.ContractError(
+                f"predict record must not carry observed product chemistry: {forbidden}"
+            )
+
+
+def validate_inspection(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_INSPECTION, "inspection")
+    _require_keys(
+        payload,
+        ("report_id", "record_id", "mode", "status", "record", "components", "balance"),
+        "inspection",
+    )
+    if str(payload["mode"]) not in MODES:
+        raise contracts.ContractError(f"inspection has unknown mode {payload['mode']!r}")
+    _validate_status(payload["status"], "inspection.status")
+    contracts.require_mapping(payload["record"], "inspection.record")
+    for index, component in enumerate(
+        contracts.require_sequence(payload["components"], "inspection.components")
+    ):
+        validate_species(component, label=f"inspection.components[{index}]")
+    _validate_diagnostics(payload.get("diagnostics", []), "inspection.diagnostics")
+
+
+def validate_species_candidates(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_SPECIES_CANDIDATES, "species candidates")
+    _require_keys(
+        payload,
+        ("candidates_id", "record_id", "mode", "status", "activation_mode", "candidates"),
+        "species candidates",
+    )
+    if str(payload["mode"]) not in MODES:
+        raise contracts.ContractError(f"species candidates has unknown mode {payload['mode']!r}")
+    _validate_status(payload["status"], "species candidates.status")
+    if str(payload["activation_mode"]) not in ACTIVATION_MODES:
+        raise contracts.ContractError(
+            f"species candidates has unknown activation_mode {payload['activation_mode']!r}"
+        )
+    for index, candidate in enumerate(
+        contracts.require_sequence(payload["candidates"], "species candidates.candidates")
+    ):
+        validate_species(candidate, label=f"species candidates.candidates[{index}]")
+    _validate_diagnostics(payload.get("diagnostics", []), "species candidates.diagnostics")
+    _validate_rule_refs(payload.get("rules", []), "species candidates.rules")
+
+
+def _validate_core_graph_structure(payload: Mapping[str, Any], *, label: str) -> None:
+    species = contracts.require_sequence(payload["species"], f"{label}.species")
+    steps = contracts.require_sequence(payload["steps"], f"{label}.steps")
+    pathways = contracts.require_sequence(payload["pathways"], f"{label}.pathways")
+    species_ids: set[str] = set()
+    for index, item in enumerate(species):
+        validate_species(item, label=f"{label}.species[{index}]")
+        species_id = str(item["species_id"])
+        if species_id in species_ids:
+            raise contracts.ContractError(f"{label} has duplicate species_id {species_id!r}")
+        species_ids.add(species_id)
+    step_ids: set[str] = set()
+    step_by_id: dict[str, Mapping[str, Any]] = {}
+    for index, item in enumerate(steps):
+        step_label = f"{label}.steps[{index}]"
+        contracts.require_mapping(item, step_label)
+        _require_keys(
+            item,
+            ("step_id", "pathway_id", "reactants", "products", "bond_changes"),
+            step_label,
+        )
+        step_id = str(item["step_id"])
+        if step_id in step_ids:
+            raise contracts.ContractError(f"{label} has duplicate step_id {step_id!r}")
+        step_ids.add(step_id)
+        step_by_id[step_id] = item
+        reactants = contracts.require_sequence(item["reactants"], f"{step_label}.reactants")
+        products = contracts.require_sequence(item["products"], f"{step_label}.products")
+        if not reactants or not products:
+            raise contracts.ContractError(f"{step_label} must declare reactants and products")
+        unknown = (set(map(str, reactants)) | set(map(str, products))) - species_ids
+        if unknown:
+            raise contracts.ContractError(f"{step_label} references unknown species {sorted(unknown)}")
+        changes = contracts.require_sequence(item["bond_changes"], f"{step_label}.bond_changes")
+        if not changes:
+            raise contracts.ContractError(f"{step_label} must declare at least one bond change")
+        endpoint_species: set[str] = set()
+        for change_index, change in enumerate(changes):
+            validate_bond_change(change, label=f"{step_label}.bond_changes[{change_index}]")
+            endpoint_species.add(AtomUID.parse(change["a"]).species_id)
+            endpoint_species.add(AtomUID.parse(change["b"]).species_id)
+        if not endpoint_species <= set(map(str, reactants)) | set(map(str, products)):
+            raise contracts.ContractError(
+                f"{step_label} bond-change endpoints reference undeclared species"
+            )
+        if str(item.get("review_status") or "approved") not in REVIEW_STATUSES:
+            raise contracts.ContractError(f"{step_label} has unknown review_status")
+    for index, item in enumerate(pathways):
+        path_label = f"{label}.pathways[{index}]"
+        contracts.require_mapping(item, path_label)
+        _require_keys(
+            item,
+            ("path_id", "kind", "product_species_id", "step_ids", "review_status"),
+            path_label,
+        )
+        if str(item["kind"]) not in PATHWAY_KINDS:
+            raise contracts.ContractError(f"{path_label} has unknown kind {item['kind']!r}")
+        if str(item["product_species_id"]) not in species_ids:
+            raise contracts.ContractError(f"{path_label} references unknown product species")
+        if str(item["review_status"]) not in REVIEW_STATUSES:
+            raise contracts.ContractError(f"{path_label} has unknown review_status")
+        for step_id in contracts.require_sequence(item["step_ids"], f"{path_label}.step_ids"):
+            if str(step_id) not in step_by_id:
+                raise contracts.ContractError(f"{path_label} references unknown step {step_id!r}")
+    path_ids: set[str] = set()
+    for item in pathways:
+        path_id = str(item["path_id"])
+        if path_id in path_ids:
+            raise contracts.ContractError(f"{label} has duplicate path_id {path_id!r}")
+        path_ids.add(path_id)
+
+
+def validate_core_graph(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_CORE_GRAPH, "core graph")
+    _require_keys(
+        payload,
+        (
+            "graph_id",
+            "core_graph_hash",
+            "reaction_type",
+            "activation_mode",
+            "mode",
+            "status",
+            "species",
+            "steps",
+            "pathways",
+        ),
+        "core graph",
+    )
+    if str(payload["reaction_type"]) not in REACTION_TYPES:
+        raise contracts.ContractError(f"core graph has unknown reaction_type {payload['reaction_type']!r}")
+    if str(payload["activation_mode"]) not in ACTIVATION_MODES:
+        raise contracts.ContractError(
+            f"core graph has unknown activation_mode {payload['activation_mode']!r}"
+        )
+    if str(payload["mode"]) not in MODES:
+        raise contracts.ContractError(f"core graph has unknown mode {payload['mode']!r}")
+    _validate_status(payload["status"], "core graph.status")
+    _validate_core_graph_structure(payload, label="core graph")
+    _validate_diagnostics(payload.get("diagnostics", []), "core graph.diagnostics")
+    _validate_rule_refs(payload.get("rules", []), "core graph.rules")
+    expected = core_graph_hash(payload)
+    if str(payload["core_graph_hash"]) != expected:
+        raise contracts.ContractError(
+            f"core graph core_graph_hash does not match its chemistry: "
+            f"{payload['core_graph_hash']!r} != {expected!r}"
+        )
+
+
+def validate_dissipation(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_DISSIPATION, "dissipation")
+    _require_keys(
+        payload,
+        ("spec_id", "core_graph_hash", "status", "edges", "masks"),
+        "dissipation",
+    )
+    _validate_status(payload["status"], "dissipation.status")
+    edge_ids: set[str] = set()
+    for index, edge in enumerate(contracts.require_sequence(payload["edges"], "dissipation.edges")):
+        label = f"dissipation.edges[{index}]"
+        contracts.require_mapping(edge, label)
+        _require_keys(
+            edge,
+            ("edge_id", "stage", "loss_type", "kind", "reactants", "products", "evidence"),
+            label,
+        )
+        try:
+            stage = int(edge["stage"])
+        except (TypeError, ValueError):
+            raise contracts.ContractError(f"{label} stage must be an integer") from None
+        if stage not in DISSIPATION_STAGES:
+            raise contracts.ContractError(f"{label} has unknown stage {stage}")
+        if str(edge["loss_type"]) not in DISSIPATION_STAGES[stage]:
+            raise contracts.ContractError(
+                f"{label} loss_type {edge['loss_type']!r} is not a stage-{stage} loss"
+            )
+        if str(edge["kind"]) not in DISSIPATION_KINDS:
+            raise contracts.ContractError(f"{label} has unknown kind {edge['kind']!r}")
+        if str(edge.get("compute_class", "DESCRIPTOR_ONLY")) not in JOB_CLASSES:
+            raise contracts.ContractError(f"{label} has unknown compute_class")
+        edge_id = str(edge["edge_id"])
+        if edge_id in edge_ids:
+            raise contracts.ContractError(f"dissipation has duplicate edge_id {edge_id!r}")
+        edge_ids.add(edge_id)
+        for side in ("reactants", "products"):
+            for ref_index, ref in enumerate(contracts.require_sequence(edge[side], f"{label}.{side}")):
+                contracts.require_mapping(ref, f"{label}.{side}[{ref_index}]")
+                _require_keys(ref, ("species_id",), f"{label}.{side}[{ref_index}]")
+    _validate_diagnostics(payload.get("diagnostics", []), "dissipation.diagnostics")
+    _validate_rule_refs(payload.get("rules", []), "dissipation.rules")
+
+
+def _validate_compute_spec(spec: Any) -> None:
+    contracts.require_mapping(spec, "completed graph.compute_spec")
+    contracts.validate_schema_version(spec, SCHEMA_COMPUTE_SPEC, label="completed graph.compute_spec")
+    pathways = contracts.require_sequence(spec.get("pathways"), "completed graph.compute_spec.pathways")
+    for index, item in enumerate(pathways):
+        label = f"completed graph.compute_spec.pathways[{index}]"
+        contracts.require_mapping(item, label)
+        _require_keys(item, ("path_id", "job_class"), label)
+        if str(item["job_class"]) not in JOB_CLASSES:
+            raise contracts.ContractError(f"{label} has unknown job_class {item['job_class']!r}")
+
+
+def _validate_feature_spec(spec: Any) -> None:
+    contracts.require_mapping(spec, "completed graph.feature_spec")
+    contracts.validate_schema_version(spec, SCHEMA_FEATURE_SPEC, label="completed graph.feature_spec")
+    contracts.require_sequence(spec.get("pathways"), "completed graph.feature_spec.pathways")
+    contracts.require_sequence(spec.get("species"), "completed graph.feature_spec.species")
+
+
+def _validate_model_spec(spec: Any) -> None:
+    contracts.require_mapping(spec, "completed graph.model_spec")
+    contracts.validate_schema_version(spec, SCHEMA_MODEL_SPEC, label="completed graph.model_spec")
+    _require_keys(
+        spec,
+        ("equation", "stages", "denominator_sets", "masks"),
+        "completed graph.model_spec",
+    )
+    if str(spec["equation"]) != MODEL_EQUATION:
+        raise contracts.ContractError(
+            f"completed graph.model_spec.equation must be {MODEL_EQUATION!r}, got {spec['equation']!r}"
+        )
+    stages = contracts.require_sequence(spec["stages"], "completed graph.model_spec.stages")
+    if [int(item.get("stage", 0)) for item in stages if isinstance(item, Mapping)] != [1, 2, 3]:
+        raise contracts.ContractError("completed graph.model_spec.stages must declare stages 1, 2, 3 in order")
+    for index, set_item in enumerate(
+        contracts.require_sequence(spec["denominator_sets"], "completed graph.model_spec.denominator_sets")
+    ):
+        contracts.require_mapping(set_item, f"completed graph.model_spec.denominator_sets[{index}]")
+        _require_keys(
+            set_item,
+            ("set_id", "path_ids", "reference_state"),
+            f"completed graph.model_spec.denominator_sets[{index}]",
+        )
+
+
+def validate_completed_graph(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_COMPLETED_GRAPH, "completed graph")
+    _require_keys(
+        payload,
+        (
+            "graph_id",
+            "completed_graph_hash",
+            "core_graph_hash",
+            "status",
+            "core_graph",
+            "species",
+            "reactions",
+            "compute_spec",
+            "feature_spec",
+            "model_spec",
+        ),
+        "completed graph",
+    )
+    _validate_status(payload["status"], "completed graph.status")
+    core = payload["core_graph"]
+    validate_core_graph(core)
+    if str(payload["core_graph_hash"]) != str(core["core_graph_hash"]):
+        raise contracts.ContractError("completed graph.core_graph_hash does not match embedded core graph")
+    for index, item in enumerate(contracts.require_sequence(payload["species"], "completed graph.species")):
+        validate_species(item, label=f"completed graph.species[{index}]")
+    reaction_ids: set[str] = set()
+    for index, item in enumerate(
+        contracts.require_sequence(payload["reactions"], "completed graph.reactions")
+    ):
+        label = f"completed graph.reactions[{index}]"
+        contracts.require_mapping(item, label)
+        _require_keys(item, ("reaction_id", "kind", "reactants", "products"), label)
+        if str(item["kind"]) not in REACTION_NODE_KINDS:
+            raise contracts.ContractError(f"{label} has unknown kind {item['kind']!r}")
+        reaction_id = str(item["reaction_id"])
+        if reaction_id in reaction_ids:
+            raise contracts.ContractError(f"completed graph has duplicate reaction_id {reaction_id!r}")
+        reaction_ids.add(reaction_id)
+        for side in ("reactants", "products"):
+            for ref_index, ref in enumerate(
+                contracts.require_sequence(item[side], f"{label}.{side}")
+            ):
+                contracts.require_mapping(ref, f"{label}.{side}[{ref_index}]")
+                _require_keys(ref, ("species_id", "stoichiometry"), f"{label}.{side}[{ref_index}]")
+    _validate_compute_spec(payload["compute_spec"])
+    _validate_feature_spec(payload["feature_spec"])
+    _validate_model_spec(payload["model_spec"])
+    _validate_diagnostics(payload.get("diagnostics", []), "completed graph.diagnostics")
+    _validate_rule_refs(payload.get("rules", []), "completed graph.rules")
+    expected = completed_graph_hash(payload)
+    if str(payload["completed_graph_hash"]) != expected:
+        raise contracts.ContractError(
+            f"completed graph completed_graph_hash does not match its chemistry: "
+            f"{payload['completed_graph_hash']!r} != {expected!r}"
+        )
+
+
+def validate_validation_report(payload: Mapping[str, Any]) -> None:
+    _require_schema(payload, SCHEMA_VALIDATION, "validation report")
+    _require_keys(
+        payload,
+        ("report_id", "graph_id", "graph_hash", "status", "valid", "checks", "path_replays"),
+        "validation report",
+    )
+    _validate_status(payload["status"], "validation report.status")
+    if not isinstance(payload["valid"], bool):
+        raise contracts.ContractError("validation report.valid must be a boolean")
+    counts = {"pass": 0, "fail": 0, "skip": 0}
+    for index, check in enumerate(
+        contracts.require_sequence(payload["checks"], "validation report.checks")
+    ):
+        label = f"validation report.checks[{index}]"
+        contracts.require_mapping(check, label)
+        _require_keys(check, ("check_id", "status", "scope"), label)
+        status = str(check["status"])
+        if status not in counts:
+            raise contracts.ContractError(f"{label} has unknown status {status!r}")
+        counts[status] += 1
+    if bool(payload["valid"]) and counts["fail"]:
+        raise contracts.ContractError("validation report claims valid=True but has failing checks")
+    if not bool(payload["valid"]) and not counts["fail"]:
+        raise contracts.ContractError("validation report claims valid=False but has no failing check")
+    for index, replay in enumerate(
+        contracts.require_sequence(payload["path_replays"], "validation report.path_replays")
+    ):
+        label = f"validation report.path_replays[{index}]"
+        contracts.require_mapping(replay, label)
+        _require_keys(replay, ("path_id", "status"), label)
+    _validate_rule_refs(payload.get("rules", []), "validation report.rules")
+
+
+#: ``kind`` -> validator dispatch used by the CLI and the integration layer.
+VALIDATORS = {
+    "record": validate_record,
+    "inspection": validate_inspection,
+    "species_candidates": validate_species_candidates,
+    "core_graph": validate_core_graph,
+    "dissipation": validate_dissipation,
+    "completed_graph": validate_completed_graph,
+    "validation": validate_validation_report,
+}
+
+
+def validate_payload(kind: str, payload: Mapping[str, Any]) -> None:
+    """Validate ``payload`` against the frozen schema selected by ``kind``."""
+
+    try:
+        validator = VALIDATORS[kind]
+    except KeyError:
+        raise contracts.ContractError(f"unknown payload kind {kind!r}; expected {sorted(VALIDATORS)}") from None
+    validator(payload)
+
+
+# ---------------------------------------------------------------------------
+# JSON projection helpers
+# ---------------------------------------------------------------------------
+
+
+def to_json(payload: Any) -> str:
+    """Serialize a payload deterministically (UTF-8, no NaN)."""
+
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False, allow_nan=False)
+
+
+__all__ = [
+    "ACTIVATION_MODES",
+    "AtomUID",
+    "BondChange",
+    "CompletedReactionGraph",
+    "CoreReactionGraph",
+    "DIAG_COVERAGE_TRUNCATED",
+    "DIAG_ELEMENT_DIFFERENCE",
+    "DIAG_INVALID_STRUCTURE",
+    "DIAG_MISSING_ACTIVE_SPECIES",
+    "DIAG_MISSING_ROLE",
+    "DIAG_MULTIPLE_CANDIDATES",
+    "DIAG_NO_COMPATIBLE_RULE",
+    "DIAG_PRODUCT_MISMATCH",
+    "DIAG_SUSPECTED_MISSING_REAGENT",
+    "DIAG_UNDEFINED_STEREOCHEMISTRY",
+    "DISSIPATION_KINDS",
+    "DISSIPATION_STAGES",
+    "DissipationSpec",
+    "FILE_COMPLETED_GRAPH",
+    "FILE_CORE_GRAPH",
+    "FILE_DISSIPATION",
+    "FILE_INSPECTION",
+    "FILE_REACTION_GRAPH",
+    "FILE_SPECIES_CANDIDATES",
+    "FILE_UNRESOLVED",
+    "FILE_VALIDATION",
+    "IDENTITY_EXCLUDE_KEYS",
+    "InspectionReport",
+    "JOB_CLASSES",
+    "LOSS_TYPES",
+    "MODEL_EQUATION",
+    "MODEL_LOSS_EQ",
+    "MODES",
+    "PATHWAY_KINDS",
+    "REACTION_TYPES",
+    "REACTION_TYPE_TO_TEMPLATE",
+    "REACTION_NODE_KINDS",
+    "REVIEW_STATUSES",
+    "RULE_SET_VERSION",
+    "ReactionPath",
+    "ReactionStep",
+    "SCHEMA_COMPLETED_GRAPH",
+    "SCHEMA_COMPUTE_SPEC",
+    "SCHEMA_CORE_GRAPH",
+    "SCHEMA_DISSIPATION",
+    "SCHEMA_FEATURE_SPEC",
+    "SCHEMA_INSPECTION",
+    "SCHEMA_MODEL_SPEC",
+    "SCHEMA_RECORD",
+    "SCHEMA_RULE",
+    "SCHEMA_SPECIES_CANDIDATES",
+    "SCHEMA_VALIDATION",
+    "SEVERITIES",
+    "SPECIES_ROLES",
+    "STATUSES",
+    "Species",
+    "SpeciesCandidates",
+    "VALIDATORS",
+    "ValidationReport",
+    "atom_uid",
+    "canonical_hash",
+    "completed_graph_hash",
+    "core_graph_hash",
+    "diagnostic",
+    "dissipation_edge",
+    "make_core_graph",
+    "make_id",
+    "reaction_node",
+    "species_id_for",
+    "species_identity_hash",
+    "to_json",
+    "validate_bond_change",
+    "validate_completed_graph",
+    "validate_core_graph",
+    "validate_dissipation",
+    "validate_inspection",
+    "validate_payload",
+    "validate_record",
+    "validate_species",
+    "validate_species_candidates",
+    "validate_validation_report",
+    "validation_check",
+]

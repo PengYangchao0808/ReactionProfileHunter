@@ -1,0 +1,96 @@
+{
+  "schema_version": "rph_p_species_candidates.v1",
+  "candidates_id": "cand_1fcce2c09666",
+  "record_id": "direct_nitrone_predict_001",
+  "mode": "predict",
+  "status": "READY",
+  "activation_mode": "DIRECT",
+  "candidates": [
+    {
+      "species_id": "sp_6f30ccc74518",
+      "role": "active_species",
+      "smiles": "C[N+]([O-])=Cc1ccccc1",
+      "formula": "C8H9NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "activation_mode": "DIRECT",
+      "atom_uids": [
+        "sp_6f30ccc74518:0",
+        "sp_6f30ccc74518:1",
+        "sp_6f30ccc74518:2",
+        "sp_6f30ccc74518:3",
+        "sp_6f30ccc74518:4",
+        "sp_6f30ccc74518:5",
+        "sp_6f30ccc74518:6",
+        "sp_6f30ccc74518:7",
+        "sp_6f30ccc74518:8",
+        "sp_6f30ccc74518:9"
+      ],
+      "atom_maps": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "precursor_ids": [],
+      "source_rows": [],
+      "extras": {}
+    },
+    {
+      "species_id": "sp_132860eeec41",
+      "role": "dipolarophile",
+      "smiles": "C=C",
+      "formula": "C2H4",
+      "charge": 0,
+      "multiplicity": 1,
+      "stereo_defined": false,
+      "activation_mode": "DIRECT",
+      "atom_uids": [
+        "sp_132860eeec41:0",
+        "sp_132860eeec41:1"
+      ],
+      "atom_maps": [
+        11,
+        12
+      ],
+      "precursor_ids": [],
+      "source_rows": [],
+      "extras": {}
+    }
+  ],
+  "role_assignments": {
+    "active_species": [
+      "sp_6f30ccc74518"
+    ],
+    "dipolarophile": [
+      "sp_132860eeec41"
+    ]
+  },
+  "recovery": {
+    "rule_id": "direct_active_species",
+    "rule_version": "1.0.0",
+    "steps": [],
+    "conditions": {}
+  },
+  "alternatives": [],
+  "diagnostics": [],
+  "coverage": {
+    "complete": true
+  },
+  "rules": [
+    {
+      "rule_id": "nitrone_3_2_direct",
+      "version": "1.0.0",
+      "content_hash": "sha256:1780e53565536a646b4a787258d1103c7aae89f3ccda05fe5539f474098d5545",
+      "kind": "core",
+      "family": "nitrone_3_2"
+    }
+  ]
+}
