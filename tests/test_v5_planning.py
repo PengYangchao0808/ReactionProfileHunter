@@ -24,6 +24,7 @@ from rph_core.v5.planning import assets as asset_module
 from rph_core.v5.planning import cli
 from rph_core.v5.planning.obligations import job_type_counts
 from rph_core.v5.planning.store import JobStore
+from rph_core.v5.planning.executor import JobOutcome, RealExecutor
 
 FIXTURE = Path(__file__).resolve().parent / "v5_fixtures" / "planning" / "synthetic_graph.json"
 
@@ -130,7 +131,7 @@ def test_profiles_match_config_and_plan_section_five() -> None:
 
     l4 = _profile("L4", config=config)
     assert l4["jobs"]["conformer_search"]["method"] == "GFN2-xTB"
-    assert l4["jobs"]["single_point"]["method"] == "r2SCAN-3c"
+    assert l4["jobs"]["single_point"]["method"] == "HF-3c"
     assert l4["optional_jobs"]["single_point_b97_3c"]["method"] == "B97-3c"
     assert "b97_3c" in l4["optional_jobs"]["single_point_b97_3c"]["label"]
 
@@ -142,13 +143,16 @@ def test_profiles_match_config_and_plan_section_five() -> None:
     assert l3["jobs"]["single_point"]["method"] == "r2SCAN-3c"
 
     l2 = _profile("L2", config=config)
-    assert l2["jobs"]["geometry_opt"]["method"] == "r2SCAN-3c"
+    assert l2["jobs"]["geometry_opt"]["method"] == "B97-3c"
     assert l2["jobs"]["ts_opt"]["route"] == "OptTS"
-    assert l2["jobs"]["frequency"]["method"] == "r2SCAN-3c"
+    assert l2["jobs"]["frequency"]["method"] == "B97-3c"
+    assert l2["jobs"]["irc"]["method"] == "B97-3c"
     assert l2["jobs"]["irc"]["directions"] == "both"
-    assert l2["jobs"]["single_point_bridge"]["method"] == "wB97X-3c"
+    assert l2["jobs"]["single_point"]["method"] == "r2SCAN-3c"
+    assert l2["jobs"]["single_point_bridge"]["method"] == "wB97M-V"
+    assert l2["jobs"]["single_point_bridge"]["basis"] == "def2-TZVPP"
     assert l2["irc_enabled"] is True
-    assert l2["bridge_sp_method"] == "wB97X-3c"
+    assert l2["bridge_sp_method"] == "wB97M-V"
 
     l1 = _profile("L1", config=config)
     assert l1["geometry_method"] == "wB97X-D4"
@@ -564,6 +568,175 @@ def test_run_pending_failure_is_isolated(tmp_path: Path) -> None:
     assert report["ok"] is True, report["errors"]
 
 
+def test_real_run_does_not_reuse_synthetic_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    graph = _graph()
+    obligations = _plan("L2", graph)[:3]
+    out_dir = tmp_path / "run"
+    first = _run(out_dir, graph=graph, obligations=obligations)
+    assert first["counts"]["done"] == len(obligations)
+    assert all(asset["synthetic"] is True for asset in _payload(out_dir)["assets"])
+
+    class _FakeRealExecutor:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def adopt_reused_asset(
+            self,
+            obligation: dict[str, Any],
+            asset: dict[str, Any],
+            *,
+            run_dir: Path | None = None,
+        ) -> bool:
+            del obligation, asset, run_dir
+            return False
+
+        def execute(self, obligation: dict[str, Any]) -> JobOutcome:
+            return JobOutcome(
+                status="done",
+                job_type=str(obligation["job_type"]),
+                level=str(obligation["level"]),
+                obligation_id=str(obligation["obligation_id"]),
+            )
+
+        def write_geometry_index(self) -> None:
+            return None
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.RealExecutor", _FakeRealExecutor)
+    second = _run(
+        out_dir,
+        graph=graph,
+        obligations=obligations,
+        executor={"kind": "qc"},
+        resume=True,
+    )
+    # The fabricated assets cannot satisfy the real jobs.
+    assert second["counts"]["executed"] == len(obligations)
+    assert second["counts"]["reused"] == 0
+    payload = _payload(out_dir)
+    by_job_key: dict[str, list[dict[str, Any]]] = {}
+    for asset in payload["assets"]:
+        by_job_key.setdefault(str(asset["job_key"]), []).append(asset)
+    for group in by_job_key.values():
+        done = [asset for asset in group if asset["status"] == "done"]
+        assert len(done) == 1
+        assert done[0]["synthetic"] is False
+        assert any(asset["status"] == "superseded" for asset in group)
+
+
+def test_failed_real_attempt_supersedes_synthetic_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    graph = _graph()
+    obligations = _plan("L2", graph)[:2]
+    out_dir = tmp_path / "run"
+    _run(out_dir, graph=graph, obligations=obligations)
+
+    class _FailingRealExecutor:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def adopt_reused_asset(
+            self,
+            obligation: dict[str, Any],
+            asset: dict[str, Any],
+            *,
+            run_dir: Path | None = None,
+        ) -> bool:
+            del obligation, asset, run_dir
+            return False
+
+        def execute(self, obligation: dict[str, Any]) -> JobOutcome:
+            return JobOutcome(
+                status="failed",
+                job_type=str(obligation["job_type"]),
+                level=str(obligation["level"]),
+                obligation_id=str(obligation["obligation_id"]),
+                error="injected real failure",
+            )
+
+        def write_geometry_index(self) -> None:
+            return None
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.RealExecutor", _FailingRealExecutor)
+    second = _run(
+        out_dir,
+        graph=graph,
+        obligations=obligations,
+        executor={"kind": "qc"},
+        resume=True,
+    )
+    assert second["counts"]["failed"] == len(obligations)
+    payload = _payload(out_dir)
+    for asset in payload["assets"]:
+        if asset.get("synthetic") is not False:
+            assert asset["status"] == "superseded"
+        else:
+            assert asset["status"] == "failed"
+
+
+def test_run_pending_rejects_duplicate_job_keys(tmp_path: Path) -> None:
+    obligations = _plan("L2")[:1]
+    duplicated = [obligations[0], dict(obligations[0])]
+    with pytest.raises(contracts.ContractError, match="duplicate job_key"):
+        _run(tmp_path / "run", obligations=duplicated)
+
+
+def test_run_pending_rejects_a_mapping_instead_of_a_sequence(tmp_path: Path) -> None:
+    with pytest.raises(contracts.ContractError, match="sequence"):
+        api.run_pending(
+            {"obligations": _plan("L2")[:1]},  # type: ignore[arg-type]
+            {},
+            out_dir=tmp_path / "run",
+            graph=_graph(),
+            executor={"kind": "dry_run"},
+        )
+
+
+def test_run_pending_rejects_appending_a_different_graph(tmp_path: Path) -> None:
+    out_dir = tmp_path / "run"
+    graph = _graph()
+    first = _run(out_dir, level="L4", graph=graph, obligations=_plan("L4", graph))
+    assert first["counts"]["done"] == len(_plan("L4", graph))
+    asset_file = out_dir / contracts.FILE_QC_ASSET
+    payload = json.loads(asset_file.read_text(encoding="utf-8"))
+    payload["graph_id"] = "rg_some_other_graph"
+    asset_file.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(contracts.ContractError, match="already holds graph"):
+        _run(out_dir, level="L4", graph=graph, obligations=_plan("L4", graph))
+
+
+def test_run_pending_validates_assets_before_writing(tmp_path: Path) -> None:
+    obligation = dict(_plan("L2")[0])
+    obligation["job_type"] = "frobnicate"
+    out_dir = tmp_path / "run"
+    with pytest.raises(contracts.ContractError, match="unknown job_type"):
+        _run(out_dir, obligations=[obligation])
+    assert not (out_dir / contracts.FILE_QC_ASSET).exists()
+
+
+def test_cli_rejects_non_mapping_obligations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "bad_obligations.json"
+    bad.write_text(json.dumps({"obligations": [1, 2, 3]}), encoding="utf-8")
+    code = cli.main(
+        [
+            "run",
+            "--graph",
+            str(FIXTURE),
+            "--obligations",
+            str(bad),
+            "--out",
+            str(tmp_path / "out"),
+            "--dry-run",
+        ]
+    )
+    assert code == cli.EXIT_INPUT_ERROR
+    assert "must be an object" in capsys.readouterr().err
+
+
 def test_failed_retry_never_replaces_usable_asset(tmp_path: Path) -> None:
     """A failed higher-level retry keeps the previously usable (done) asset."""
 
@@ -641,6 +814,429 @@ def test_run_pending_real_executor_is_a_skeleton_only(tmp_path: Path) -> None:
             obligations=obligations,
             executor={"kind": "not-an-executor"},
         )
+
+
+def test_real_executor_adopts_reused_geometry_for_dependents(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    asset_dir = tmp_path / "assets" / "qc_geom"
+    asset_dir.mkdir(parents=True)
+    optimized = asset_dir / "opt.xyz"
+    optimized.write_text(
+        "5\nmethane\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+        encoding="utf-8",
+    )
+    asset = {
+        "asset_id": "qc_geom",
+        "files": [
+            {"kind": "input_xyz", "path": "assets/qc_geom/input.xyz"},
+            {"kind": "opt_xyz", "path": "assets/qc_geom/opt.xyz"},
+        ],
+    }
+    geometry_obligation = {
+        "obligation_id": "ob_geom",
+        "job_type": "geometry_opt",
+        "species_id": "sp_x",
+    }
+    assert executor.adopt_reused_asset(geometry_obligation, asset, run_dir=tmp_path) is True
+    assert executor.outputs_by_obligation["ob_geom"] == optimized
+    assert executor.outputs_by_key[("species", "sp_x")] == optimized
+
+    dependent = {
+        "obligation_id": "ob_sp",
+        "job_type": "single_point",
+        "species_id": "sp_x",
+        "depends_on": ["ob_geom"],
+    }
+    assert executor._input_for(dependent) == optimized
+
+    missing_asset = {
+        "asset_id": "qc_missing",
+        "files": [{"kind": "opt_xyz", "path": "assets/qc_missing/opt.xyz"}],
+    }
+    missing_obligation = {
+        "obligation_id": "ob_missing",
+        "job_type": "geometry_opt",
+        "species_id": "sp_x",
+    }
+    assert executor.adopt_reused_asset(missing_obligation, missing_asset, run_dir=tmp_path) is False
+    assert "ob_missing" not in executor.outputs_by_obligation
+
+
+def test_hf3c_route_is_a_self_contained_composite() -> None:
+    from rph_core.utils.orca_interface import ORCAInterface
+
+    interface = ORCAInterface(
+        method="HF-3c",
+        basis="",
+        aux_basis="",
+        nprocs=20,
+        maxcore=1996,
+        solvent="",
+        solvent_model="CPCM",
+        config=load_config(),
+    )
+    route = interface._render_route("sp")
+    assert route.startswith("! HF-3c")
+    assert "RIJCOSX" not in route
+    assert "tightSCF" not in route
+
+
+def test_frequency_honours_configured_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    base = tmp_path / "base.xyz"
+    base.write_text("5\nx\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n", encoding="utf-8")
+    executor.outputs_by_obligation["ob_dep"] = base
+    captured: dict[str, str] = {}
+
+    def _fake_frequency(spec: Any, *_args: Any, **_kwargs: Any) -> SimpleNamespace:
+        captured["task"] = spec.task
+        return SimpleNamespace(
+            status="complete",
+            frequencies_cm1=(0.0, 0.0, 0.0, 30.0),
+            output_file=tmp_path / "freq.out",
+            energy_hartree=-1.0,
+            orca_version="6.1.1",
+            error=None,
+        )
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.qc_jobs.run_frequency", _fake_frequency)
+    obligation = {
+        "obligation_id": "ob_freq",
+        "job_type": "frequency",
+        "level": "L3",
+        "role": "active_species",
+        "species_id": "sp_x",
+        "depends_on": ["ob_dep"],
+        "job_options": {"task": "NumFreq", "method": "XTB2"},
+        "charge": 0,
+        "multiplicity": 1,
+    }
+    outcome = executor._run_frequency(obligation)
+    assert captured["task"] == "NumFreq"
+    assert outcome.status == "done"
+
+
+def test_ts_seed_policy_defaults_to_energy_peak() -> None:
+    config = load_config()
+    assert config["v5"]["planning"]["select"]["ts_seed_policy"] == "energy_peak"
+
+
+def test_frequency_reuses_ts_opt_spectrum(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [{"step_id": "st_x", "reactants": ["sp_x"], "products": []}],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    ts_geometry = tmp_path / "ts.xyz"
+    ts_geometry.write_text(
+        "5\nts\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+        encoding="utf-8",
+    )
+    ts_output = tmp_path / "ts.out"
+    ts_output.write_text(
+        "FINAL SINGLE POINT ENERGY      -943.199450202644\n", encoding="utf-8"
+    )
+    executor.outputs_by_obligation["ob_ts"] = ts_geometry
+    executor.frequencies_by_key[("ts", "st_x")] = (0.0, 0.0, 0.0, -59.91, 30.0)
+    executor.ts_geometries["st_x"] = ts_geometry
+    executor.ts_output_files["st_x"] = ts_output
+
+    def _forbidden(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("frequency must be reused from ts_opt, not recomputed")
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.qc_jobs.run_frequency", _forbidden)
+    obligation = {
+        "obligation_id": "ob_freq",
+        "job_type": "frequency",
+        "level": "L2",
+        "role": "ts",
+        "step_id": "st_x",
+        "depends_on": ["ob_ts"],
+        "charge": 0,
+        "multiplicity": 1,
+    }
+    outcome = executor._run_frequency(obligation)
+    assert outcome.status == "done"
+    assert outcome.evidence["reused_from"] == "ts_opt"
+    assert outcome.evidence["n_imag"] == 1
+    assert outcome.evidence["imaginary_frequencies_cm1"] == [-59.91]
+    assert outcome.output_file == ts_output
+    assert outcome.energy_hartree == pytest.approx(-943.199450202644)
+
+
+def test_frequency_reuse_is_skipped_for_a_different_geometry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [{"step_id": "st_x", "reactants": ["sp_x"], "products": []}],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    base_geometry = tmp_path / "base.xyz"
+    base_geometry.write_text("5\nx\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n", encoding="utf-8")
+    other_geometry = tmp_path / "other.xyz"
+    other_geometry.write_text("5\ny\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n", encoding="utf-8")
+    executor.outputs_by_obligation["ob_ts"] = base_geometry
+    executor.frequencies_by_key[("ts", "st_x")] = (0.0, 0.0, 0.0, -59.91, 30.0)
+    executor.ts_geometries["st_x"] = other_geometry
+    executor.ts_output_files["st_x"] = tmp_path / "old.out"
+
+    calls = {"n": 0}
+
+    def _fake_frequency(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
+        calls["n"] += 1
+        return SimpleNamespace(
+            status="complete",
+            frequencies_cm1=(0.0, 0.0, 0.0, -70.0, 40.0),
+            output_file=tmp_path / "fresh.out",
+            energy_hartree=-943.2,
+            orca_version="6.1.1",
+            error=None,
+        )
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.qc_jobs.run_frequency", _fake_frequency)
+    obligation = {
+        "obligation_id": "ob_freq",
+        "job_type": "frequency",
+        "level": "L2",
+        "role": "ts",
+        "step_id": "st_x",
+        "depends_on": ["ob_ts"],
+        "charge": 0,
+        "multiplicity": 1,
+    }
+    outcome = executor._run_frequency(obligation)
+    assert calls["n"] == 1
+    assert "reused_from" not in outcome.evidence
+    assert outcome.evidence["imaginary_frequencies_cm1"] == [-70.0]
+
+
+def test_adopt_reused_ts_asset_loads_spectrum(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [{"step_id": "st_x", "reactants": ["sp_x"], "products": []}],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    asset_dir = tmp_path / "assets" / "qc_ts"
+    asset_dir.mkdir(parents=True)
+    for name in ("input.xyz", "opt.xyz"):
+        (asset_dir / name).write_text(
+            "5\nts\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+            encoding="utf-8",
+        )
+    (asset_dir / "output.out").write_text(
+        "FINAL SINGLE POINT ENERGY      -943.199450202644\n", encoding="utf-8"
+    )
+    asset = {
+        "asset_id": "qc_ts",
+        "files": [
+            {"kind": "input_xyz", "path": "assets/qc_ts/input.xyz"},
+            {"kind": "opt_xyz", "path": "assets/qc_ts/opt.xyz"},
+            {"kind": "log", "path": "assets/qc_ts/output.out"},
+        ],
+        "evidence": {
+            "frequencies_cm1": [0.0, 0.0, 0.0, -59.91, 30.0],
+            "imaginary_frequencies_cm1": [-59.91],
+        },
+    }
+    obligation = {
+        "obligation_id": "ob_ts",
+        "job_type": "ts_opt",
+        "step_id": "st_x",
+    }
+    assert executor.adopt_reused_asset(obligation, asset, run_dir=tmp_path) is True
+    assert executor.frequencies_by_key[("ts", "st_x")] == (0.0, 0.0, 0.0, -59.91, 30.0)
+    assert executor.ts_geometries["st_x"] == asset_dir / "opt.xyz"
+    assert executor.ts_output_files["st_x"] == asset_dir / "output.out"
+
+
+def test_species_geometry_records_the_prior_geometry_in_the_index(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [],
+        "pathways": [],
+    }
+    prior_dir = tmp_path / "prior"
+    prior_dir.mkdir()
+    prior_geometry = prior_dir / "prior.xyz"
+    prior_geometry.write_text(
+        "5\nmethane\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+        encoding="utf-8",
+    )
+    (prior_dir / "geometry_index.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "v5_geometry_index.v1",
+                "entries": [
+                    {"key_type": "species", "key_id": "sp_x", "path": str(prior_geometry)}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    executor = RealExecutor(
+        graph=graph,
+        config={"v5": {}},
+        run_dir=tmp_path / "run",
+        prior_dirs=[prior_dir],
+    )
+    resolved, _map_table = executor._species_geometry("sp_x")
+    # The level must publish the prior geometry it actually used, not the
+    # RDKit start.xyz that building the map table writes.
+    assert resolved == prior_geometry
+    assert executor.outputs_by_key[("species", "sp_x")] == prior_geometry
+
+
+def test_species_geometry_prefers_current_level_optimized_geometry(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [],
+        "pathways": [],
+    }
+    prior_dir = tmp_path / "prior"
+    prior_dir.mkdir()
+    prior_geometry = prior_dir / "prior.xyz"
+    prior_geometry.write_text(
+        "5\nmethane\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+        encoding="utf-8",
+    )
+    (prior_dir / "geometry_index.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "v5_geometry_index.v1",
+                "entries": [
+                    {"key_type": "species", "key_id": "sp_x", "path": str(prior_geometry)}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    executor = RealExecutor(
+        graph=graph,
+        config={"v5": {}},
+        run_dir=tmp_path / "run",
+        prior_dirs=[prior_dir],
+    )
+    optimized = tmp_path / "run" / "opt" / "opt.xyz"
+    optimized.parent.mkdir(parents=True)
+    optimized.write_text(
+        "5\nmethane\nC 0 0 0\nH 1.1 0 0\nH 0 1.1 0\nH 0 0 1.1\nH -1.1 -1.1 -1.1\n",
+        encoding="utf-8",
+    )
+    executor.outputs_by_key[("species", "sp_x")] = optimized
+    resolved, _map_table = executor._species_geometry("sp_x")
+    assert resolved == optimized
+    assert executor.outputs_by_key[("species", "sp_x")] == optimized
+
+
+def test_real_executor_adopts_input_geometry_for_reused_frequency(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [{"step_id": "st_x", "reactants": ["sp_x"], "products": []}],
+        "pathways": [],
+    }
+    executor = RealExecutor(graph=graph, config={"v5": {}}, run_dir=tmp_path)
+    asset_dir = tmp_path / "assets" / "qc_freq"
+    asset_dir.mkdir(parents=True)
+    ts_geometry = asset_dir / "input.xyz"
+    ts_geometry.write_text(
+        "5\nts\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\nH -1 -1 -1\n",
+        encoding="utf-8",
+    )
+    asset = {
+        "asset_id": "qc_freq",
+        "files": [{"kind": "input_xyz", "path": "assets/qc_freq/input.xyz"}],
+    }
+    frequency_obligation = {
+        "obligation_id": "ob_freq",
+        "job_type": "frequency",
+        "step_id": "st_x",
+        "role": "ts",
+    }
+    assert executor.adopt_reused_asset(frequency_obligation, asset, run_dir=tmp_path) is True
+    assert executor.outputs_by_obligation["ob_freq"] == ts_geometry
+
+    irc = {
+        "obligation_id": "ob_irc",
+        "job_type": "irc",
+        "step_id": "st_x",
+        "depends_on": ["ob_freq"],
+    }
+    assert executor._input_for(irc) == ts_geometry
+
+
+def test_run_pending_real_executor_re_adopts_reused_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    graph = _graph()
+    obligations = _plan("L1", graph)[:3]
+    calls: list[str] = []
+
+    class _RecordingExecutor:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def adopt_reused_asset(
+            self, obligation: dict[str, Any], asset: dict[str, Any], *, run_dir: Path | None = None
+        ) -> bool:
+            del asset, run_dir
+            calls.append(str(obligation["obligation_id"]))
+            return True
+
+        def execute(self, obligation: dict[str, Any]) -> JobOutcome:
+            return JobOutcome(
+                status="done",
+                job_type=str(obligation["job_type"]),
+                level=str(obligation["level"]),
+                obligation_id=str(obligation["obligation_id"]),
+            )
+
+        def write_geometry_index(self) -> None:
+            return None
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.RealExecutor", _RecordingExecutor)
+    out_dir = tmp_path / "run"
+    first = _run(
+        out_dir,
+        level="L1",
+        graph=graph,
+        obligations=obligations,
+        executor={"kind": "qc"},
+    )
+    assert first["counts"]["done"] == len(obligations)
+    calls.clear()
+
+    second = _run(
+        out_dir,
+        level="L1",
+        graph=graph,
+        obligations=obligations,
+        executor={"kind": "qc"},
+        resume=True,
+    )
+    assert second["counts"]["reused"] == len(obligations)
+    assert calls == [str(obligation["obligation_id"]) for obligation in obligations]
 
 
 def test_run_pending_resource_admission(tmp_path: Path) -> None:

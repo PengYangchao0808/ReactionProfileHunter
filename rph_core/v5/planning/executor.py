@@ -154,6 +154,13 @@ def _job_options(obligation: Mapping[str, Any]) -> dict[str, Any]:
 
 _XTB_METHODS = {"XTB1", "XTB2", "XTB", "GFN2-XTB", "GFN1-XTB"}
 
+#: Job types whose real asset carries the geometry the next job should start
+#: from.  A resumed run reuses these assets without executing them, so their
+#: geometry has to be re-adopted into the executor's dependency cache.
+_GEOMETRY_PRODUCING_JOB_TYPES = frozenset(
+    {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}
+)
+
 
 def _solvent_options(
     obligation: Mapping[str, Any],
@@ -188,17 +195,27 @@ def _qc_spec(
         # ORCA refuses CPCM/PCM with the XTB Hamiltonians; ALPB is the
         # documented semi-empirical solvent model.
         solvent_model = "ALPB"
+    route_extras = str(options.get("route_extras") or obligation.get("route_extras") or "")
+    grid = options.get("grid")
+    resolved_task = task or str(options.get("task") or obligation.get("task") or "sp")
+    if str(resolved_task).lower() == "sp" and grid:
+        # ``qc_jobs.run_single_point`` passes only ``spec.route_extras`` to the
+        # interface, so a configured SP grid would be silently dropped.  Fold it
+        # into the extras here instead of leaving the config unenforced.
+        if str(grid).lower() not in route_extras.lower().split():
+            route_extras = " ".join(part for part in (route_extras, str(grid)) if part)
+        grid = None
     return QCJobSpec(
         engine=str(options.get("engine") or obligation.get("engine") or "orca"),
-        task=task or str(options.get("task") or obligation.get("task") or "sp"),
+        task=resolved_task,
         method=method,
         basis=str(options.get("basis") or obligation.get("basis") or ""),
         aux_basis=str(options.get("aux_basis") or obligation.get("aux_basis") or ""),
         solvent=solvent,
         solvent_model=solvent_model,
         route=str(options.get("route") or obligation.get("route") or ""),
-        route_extras=str(options.get("route_extras") or obligation.get("route_extras") or ""),
-        grid=options.get("grid"),
+        route_extras=route_extras,
+        grid=grid,
         scf=options.get("scf"),
         max_cycles=max_cycles if max_cycles is not None else options.get("max_cycles"),
         charge=int(obligation.get("charge") or 0),
@@ -291,6 +308,8 @@ class RealExecutor:
         self.outputs_by_obligation: dict[str, Path] = {}
         self.outputs_by_key: dict[tuple[str, str], Path] = {}
         self.ts_output_files: dict[str, Path] = {}
+        self.frequencies_by_key: dict[tuple[str, str], tuple[float, ...]] = {}
+        self.ts_geometries: dict[str, Path] = {}
         self.prior: dict[tuple[str, str], Path] = {}
         if (self.run_dir / "geometry_index.json").is_file():
             self._load_prior(self.run_dir)
@@ -339,6 +358,93 @@ class RealExecutor:
         contracts.write_json(path, index)
         return path
 
+    def adopt_reused_asset(
+        self,
+        obligation: Mapping[str, Any],
+        asset: Mapping[str, Any],
+        *,
+        run_dir: Path | None = None,
+    ) -> bool:
+        """Register the geometry carried by an already-``done`` asset.
+
+        A resumed run reuses done obligations without executing them, but a
+        dependent job resolves its starting geometry through
+        ``outputs_by_obligation`` first.  Without re-adoption the dependent
+        silently falls back to the prior level's geometry (or an RDKit embed),
+        i.e. it runs on a different structure than a fresh run would use.
+        Returns ``True`` when a usable geometry was registered.
+        """
+
+        if not isinstance(asset, Mapping):
+            return False
+        files = [entry for entry in asset.get("files") or [] if isinstance(entry, Mapping)]
+        chosen: Mapping[str, Any] | None = None
+        for kind in ("opt_xyz", "input_xyz"):
+            chosen = next(
+                (
+                    entry
+                    for entry in files
+                    if str(entry.get("kind")) == kind and entry.get("path")
+                ),
+                None,
+            )
+            if chosen is not None:
+                break
+        if chosen is None:
+            return False
+        path = Path(str(chosen["path"]))
+        if not path.is_absolute():
+            path = Path(run_dir if run_dir is not None else self.run_dir) / path
+        if not path.is_file():
+            logger.warning(
+                "reused asset %s declares a missing geometry file: %s",
+                asset.get("asset_id"),
+                path,
+            )
+            return False
+        obligation_id = str(
+            obligation.get("obligation_id") or asset.get("obligation_id") or ""
+        )
+        if obligation_id:
+            self.outputs_by_obligation[obligation_id] = path
+        job_type = str(obligation.get("job_type") or asset.get("job_type") or "")
+        species_id = str(obligation.get("species_id") or asset.get("species_id") or "")
+        step_id = str(obligation.get("step_id") or asset.get("step_id") or "")
+        if job_type in _GEOMETRY_PRODUCING_JOB_TYPES:
+            if species_id and job_type != "peb_scan":
+                self.outputs_by_key[("species", species_id)] = path
+            if step_id and job_type in {"ts_opt", "peb_scan"}:
+                self.outputs_by_key[("ts", step_id)] = path
+        elif species_id and not step_id and job_type in {"single_point", "frequency", "irc"}:
+            # A reused SP/FREQ asset carries the optimized (or prior-level)
+            # geometry it ran on; publish it as the species key when no
+            # geometry-producing job has done so already.
+            self.outputs_by_key.setdefault(("species", species_id), path)
+        if job_type == "ts_opt" and step_id:
+            # A resumed run reuses the done ts_opt asset; its analytic
+            # frequencies must satisfy the standalone frequency obligation.
+            evidence = asset.get("evidence") or {}
+            cached = tuple(
+                float(value)
+                for value in evidence.get("frequencies_cm1") or ()
+                if isinstance(value, (int, float))
+            )
+            if cached:
+                self.frequencies_by_key[("ts", step_id)] = cached
+            if job_type == "ts_opt":
+                self.ts_geometries[step_id] = path
+            log_entry = next(
+                (entry for entry in files if str(entry.get("kind")) == "log"),
+                None,
+            )
+            if log_entry is not None and log_entry.get("path"):
+                log_path = Path(str(log_entry["path"]))
+                if not log_path.is_absolute():
+                    log_path = Path(run_dir if run_dir is not None else self.run_dir) / log_path
+                if log_path.is_file():
+                    self.ts_output_files.setdefault(step_id, log_path)
+        return True
+
     # -- geometry resolution ---------------------------------------------
     def _map_table(self, species_id: str) -> dict[int, int]:
         """Map-number -> XYZ index for a species (independent of its geometry)."""
@@ -352,8 +458,7 @@ class RealExecutor:
         embedded = geometry_module.embed_species(mapped, seed=self.seed)
         self.map_tables[species_id] = dict(embedded.map_to_xyz)
         directory = self.work_dir / "geometry" / "species" / species_id
-        path = geometry_module.write_xyz(embedded.xyz_text, directory / "start.xyz")
-        self.outputs_by_key.setdefault(("species", species_id), path)
+        geometry_module.write_xyz(embedded.xyz_text, directory / "start.xyz")
         return dict(embedded.map_to_xyz)
 
     def _species_geometry(self, species_id: str) -> tuple[Path, dict[int, int]]:
@@ -361,11 +466,18 @@ class RealExecutor:
         if species is None:
             raise ExecutionError(f"unknown species {species_id!r}")
         map_table = self._map_table(species_id)
-        cached = self.prior.get(("species", species_id)) or self.outputs_by_key.get(("species", species_id))
+        # A geometry refined in *this* level (geometry_opt/conformer_search)
+        # wins over the prior level; the prior is only a seed for the first
+        # job.  ``setdefault`` keeps the current-level output if present.
+        cached = self.outputs_by_key.get(("species", species_id)) or self.prior.get(
+            ("species", species_id)
+        )
         if cached is not None:
+            self.outputs_by_key.setdefault(("species", species_id), cached)
             return cached, map_table
         directory = self.work_dir / "geometry" / "species" / species_id
-        path = self.outputs_by_key.get(("species", species_id)) or (directory / "start.xyz")
+        path = directory / "start.xyz"
+        self.outputs_by_key.setdefault(("species", species_id), path)
         return path, map_table
 
     def _step_complex_geometry(self, step_id: str) -> tuple[Path, dict[int, int]]:
@@ -399,7 +511,7 @@ class RealExecutor:
         return path, map_table
 
     def _step_geometry(self, step_id: str) -> Path | None:
-        return self.prior.get(("ts", step_id)) or self.outputs_by_key.get(("ts", step_id))
+        return self.outputs_by_key.get(("ts", step_id)) or self.prior.get(("ts", step_id))
 
     def _ts_guess(self, obligation: Mapping[str, Any]) -> Path:
         """Return a TS starting geometry, running a constrained pre-opt if needed."""
@@ -545,6 +657,21 @@ class RealExecutor:
 
     def _run_ts_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
+        step_id = str(obligation.get("step_id") or "")
+        # A level that runs its own PEB scan uses that scan's selected frame
+        # (dependency seed).  Only a level without a scan (L1) falls back to the
+        # previous level's refined TS.  This is the historical refinement rule:
+        # the raw scan frame is the primary seed, the prior saddle a fallback.
+        has_dependency_seed = any(
+            self.outputs_by_obligation.get(str(dependency)) is not None
+            for dependency in obligation.get("depends_on") or []
+        )
+        if has_dependency_seed:
+            seed_source = "scan_seed"
+        elif step_id and self.prior.get(("ts", step_id)) is not None:
+            seed_source = "prior_level_ts"
+        else:
+            seed_source = "generated_seed"
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
         # OptTS + Freq: the frequency evidence is part of the TS asset contract.
         # A calculated initial Hessian is what makes OptTS follow the *right*
@@ -579,7 +706,14 @@ class RealExecutor:
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
-        outcome.evidence.update({"n_imag": len(imaginary), "ts_mode_valid": len(imaginary) == 1})
+        outcome.evidence.update(
+            {
+                "n_imag": len(imaginary),
+                "ts_mode_valid": len(imaginary) == 1,
+                "ts_start_geometry": seed_source,
+                "ts_start_file": str(base),
+            }
+        )
         # Keep the refined saddle even when the mode count is wrong: it is a
         # far better starting point for the next level / IRC than the scan peak.
         step_id = str(obligation.get("step_id") or "")
@@ -587,6 +721,12 @@ class RealExecutor:
             self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
             if outcome.output_file is not None:
                 self.ts_output_files[step_id] = outcome.output_file
+            if outcome.result_geometry is not None:
+                self.ts_geometries[step_id] = outcome.result_geometry
+            if outcome.status == "done" and frequencies:
+                # OptTS already ran ``Freq`` at this geometry; the standalone
+                # frequency obligation must reuse it instead of recomputing.
+                self.frequencies_by_key[("ts", step_id)] = frequencies
         if outcome.status == "done":
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
@@ -594,12 +734,58 @@ class RealExecutor:
     def _run_frequency(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
-        spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
+        role = str(obligation.get("role") or "")
+        expected = 1 if role == "ts" else 0
+        # Honour the per-level task keyword (L3's XTB2 frequency is ``NumFreq``;
+        # L2's is ``Freq``).  Hardcoding ``freq`` silently ignored the config.
+        frequency_task = str(_job_options(obligation).get("task") or "freq")
+        step_id = str(obligation.get("step_id") or "")
+        cached = self.frequencies_by_key.get(("ts", step_id)) if role == "ts" and step_id else None
+        cached_geometry = self.ts_geometries.get(step_id) if role == "ts" and step_id else None
+        if cached and cached_geometry is not None:
+            try:
+                same_geometry = Path(base).resolve() == Path(cached_geometry).resolve()
+            except OSError:
+                same_geometry = False
+            if not same_geometry:
+                cached = None
+        if cached:
+            imaginary = [value for value in cached if value < 0.0]
+            ok = len(imaginary) == expected
+            output_file = self.ts_output_files.get(step_id)
+            outcome = JobOutcome(
+                status="done" if ok else "failed",
+                job_type="frequency",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                input_geometry=base,
+                result_geometry=base,
+                output_file=output_file,
+                energy_hartree=last_scf_energy(output_file),
+                frequencies_cm1=cached,
+                converged=True,
+                error=None if ok else f"expected {expected} imaginary modes, got {len(imaginary)}",
+                charge=int(obligation.get("charge") or 0),
+                multiplicity=int(obligation.get("multiplicity") or 1),
+            )
+            outcome.evidence.update(
+                {
+                    "n_imag": len(imaginary),
+                    "imaginary_frequencies_cm1": imaginary,
+                    "ts_mode_valid": len(imaginary) == 1,
+                    "reused_from": "ts_opt",
+                    "reuse_reason": (
+                        "ts_opt already computed the analytic frequency spectrum at this geometry"
+                    ),
+                }
+            )
+            if outcome.status == "done":
+                self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
+            return outcome
+        spec = _qc_spec(obligation, task=frequency_task, timeout=self.default_timeout)
         result = qc_jobs.run_frequency(spec, base, directory, self.config)
         frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
         imaginary = [value for value in frequencies if value < 0.0]
-        role = str(obligation.get("role") or "")
-        expected = 1 if role == "ts" else 0
         ok = result.status == "complete" and bool(frequencies) and len(imaginary) == expected
         outcome = JobOutcome(
             status="done" if ok else "failed",
@@ -833,32 +1019,55 @@ class RealExecutor:
         else:
             peak_path = Path(result.output_xyz) if result.output_xyz is not None else None
 
-        # The scan's energy maximum is not the TS (see ``ts_seed``): select the
-        # seed with the V4 knee-shift selector over the frames that are on the
-        # path, and keep the peak only as an audited fallback.
-        seed_decision = ts_seed_module.select_ts_seed(
-            frames=frames,
-            energies_hartree=energies,
-            forming_bonds=pairs,
-            reference_xyz=base,
-            policy=ts_seed_module.selection_policy(self.config),
-            source_provenance={
-                "obligation_id": obligation.get("obligation_id"),
-                "step_id": step_id,
-                "scan_bonds": [list(pair) for pair in pairs],
-            },
+        # Seed policy.  ``energy_peak`` restores the historical PES-maximum
+        # choice; ``knee_shift`` uses V4's endpoint_knee_shift_midpoint_v1
+        # selector over topology-valid frames.  row_039 showed the knee-shift
+        # frame sitting in a flat, multi-imaginary region, so the batch default
+        # is the peak.  The selector is still evaluated for diagnostics, and
+        # its decision is recorded on the asset for an auditable A/B comparison.
+        select_cfg = dict(
+            ((self.config.get("v5") or {}).get("planning") or {}).get("select") or {}
         )
-        selected_index = seed_decision.frame_index
-        fallback_reason = seed_decision.rejection_reason
-        selection_path = seed_decision.geometry
-        if selection_path is None:
+        seed_policy = str(select_cfg.get("ts_seed_policy") or "energy_peak").strip().lower()
+        if seed_policy not in {"energy_peak", "knee_shift"}:
+            raise ExecutionError(f"unsupported ts_seed_policy {seed_policy!r}")
+        try:
+            seed_decision = ts_seed_module.select_ts_seed(
+                frames=frames,
+                energies_hartree=energies,
+                forming_bonds=pairs,
+                reference_xyz=base,
+                policy=ts_seed_module.selection_policy(self.config),
+                source_provenance={
+                    "obligation_id": obligation.get("obligation_id"),
+                    "step_id": step_id,
+                    "scan_bonds": [list(pair) for pair in pairs],
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - diagnostics must not block the peak seed
+            logger.warning("knee-shift diagnostic failed for %s: %s", obligation.get("obligation_id"), exc)
+            seed_decision = ts_seed_module.TsSeedDecision(
+                geometry=None,
+                frame_index=None,
+                selection_mode=ts_seed_module.ENERGY_PEAK_FALLBACK,
+                rejection_reason=f"selector_error:{type(exc).__name__}",
+            )
+        if seed_policy == "knee_shift":
+            selected_index = seed_decision.frame_index
+            fallback_reason = seed_decision.rejection_reason
+            selection_path = seed_decision.geometry
+            if selection_path is None:
+                selection_path = peak_path
+                selected_index = peak_index
+            selection_mode = seed_decision.selection_mode
+        else:
             selection_path = peak_path
             selected_index = peak_index
+            fallback_reason = None
+            selection_mode = "energy_peak"
         seed_path: Path | None = selection_path
         if seed_path is not None and seed_path.is_file():
-            seed_copy = directory / (
-                "ts_seed.xyz" if seed_decision.resolved else "ts_peak.xyz"
-            )
+            seed_copy = directory / "ts_seed.xyz"
             shutil.copyfile(seed_path, seed_copy)
             seed_path = seed_copy
         ok = result.status == "complete" and seed_path is not None and seed_path.is_file()
@@ -878,9 +1087,20 @@ class RealExecutor:
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
         ts_seed_evidence = seed_decision.to_dict()
-        if seed_decision.rejection_reason is not None:
-            ts_seed_evidence["fallback_reason"] = seed_decision.rejection_reason
-            ts_seed_evidence["fallback_selection_mode"] = ts_seed_module.ENERGY_PEAK_FALLBACK
+        ts_seed_evidence.update(
+            {
+                "policy": seed_policy,
+                "selection_mode": selection_mode,
+                "frame_index": selected_index,
+                "geometry": None if seed_path is None else str(seed_path),
+            }
+        )
+        if seed_policy == "energy_peak":
+            # Keep the knee-shift decision available as a diagnostic, but the
+            # selected geometry above is the peak frame.
+            ts_seed_evidence["knee_shift_diagnostic"] = seed_decision.to_dict()
+        if fallback_reason is not None:
+            ts_seed_evidence["fallback_reason"] = fallback_reason
         outcome.evidence.update(
             {
                 "scan_kind": "relaxed_bond_scan",
@@ -892,7 +1112,8 @@ class RealExecutor:
                 "scan_peak_index": peak_index,
                 "ts_seed": ts_seed_evidence,
                 "ts_seed_frame_index": selected_index,
-                "ts_seed_selection_mode": seed_decision.selection_mode,
+                "ts_seed_selection_mode": selection_mode,
+                "ts_seed_policy": seed_policy,
                 "ts_seed_fallback_reason": fallback_reason,
             }
         )
@@ -1320,6 +1541,7 @@ def build_real_asset(
         "asset_id": asset_id,
         "job_key": str(obligation.get("job_key") or ""),
         "obligation_id": str(obligation.get("obligation_id") or ""),
+        "attempt": int(attempt),
         "run_id": run_id,
         "species_id": obligation.get("species_id"),
         "step_id": obligation.get("step_id"),

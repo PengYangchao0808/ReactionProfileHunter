@@ -43,7 +43,14 @@ def _read_obligations(path: str) -> list[dict[str, Any]]:
         )
     if not isinstance(items, list):
         raise contracts.ContractError("obligations file has no 'obligations' array")
-    return [dict(item) for item in items if isinstance(item, Mapping)]
+    obligations: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping):
+            raise contracts.ContractError(
+                f"obligations[{index}] must be an object, got {type(item).__name__}"
+            )
+        obligations.append(dict(item))
+    return obligations
 
 
 def _read_resources(value: str | None) -> dict[str, Any]:

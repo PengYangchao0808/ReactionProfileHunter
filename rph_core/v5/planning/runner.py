@@ -170,6 +170,48 @@ def _failure_entry(
     return entry
 
 
+def _supersede_synthetic_assets(assets: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hide dry-run assets once the same job key has a real attempt.
+
+    A dry-run asset is contract-shaped fabricated evidence.  It must never
+    satisfy a real job, and once the real job has produced (or attempted) the
+    same job key the synthetic entry must not stay ``done`` alongside it: that
+    would let a feature reader pick fabricated evidence first.  It is kept in
+    the file as ``superseded`` so the audit trail survives.
+    """
+
+    by_job_key: dict[str, list[dict[str, Any]]] = {}
+    for asset in assets:
+        job_key = str(asset.get("job_key") or "")
+        if job_key:
+            by_job_key.setdefault(job_key, []).append(asset)
+    for group in by_job_key.values():
+        # A real attempt that failed still supersedes the fabricated evidence:
+        # leaving the synthetic entry ``done`` would let a reader treat made-up
+        # numbers as the result of a job that actually failed.
+        real_attempts = [
+            asset
+            for asset in group
+            if asset.get("synthetic") is False
+            and str(asset.get("status")) in {"done", "failed"}
+        ]
+        synthetic_done = [
+            asset
+            for asset in group
+            if asset.get("synthetic") is not False and str(asset.get("status")) == "done"
+        ]
+        if not real_attempts or not synthetic_done:
+            continue
+        for asset in synthetic_done:
+            asset["status"] = "superseded"
+            evidence = dict(_mapping(asset.get("evidence")))
+            evidence["superseded_reason"] = (
+                "synthetic dry-run evidence replaced by a real execution attempt"
+            )
+            asset["evidence"] = evidence
+    return list(assets)
+
+
 def run_pending(
     obligations: Sequence[Mapping[str, Any]],
     resources: Mapping[str, Any] | None,
@@ -193,13 +235,35 @@ def run_pending(
     if not isinstance(graph, Mapping):
         raise contracts.ContractError("graph must be a mapping")
     contracts.validate_reaction_graph(graph)
+    if isinstance(obligations, (str, bytes)) or not isinstance(obligations, Sequence):
+        raise contracts.ContractError(
+            "obligations must be a sequence of obligation objects (a mapping is not accepted)"
+        )
     obligation_list = [dict(_mapping(item)) for item in _sequence(obligations)]
+    seen_job_keys: set[str] = set()
+    seen_obligation_ids: set[str] = set()
     for index, obligation in enumerate(obligation_list):
         missing = [key for key in _OBLIGATION_REQUIRED_KEYS if key not in obligation]
         if missing:
             raise contracts.ContractError(
                 f"obligation[{index}] is missing required keys: {missing}"
             )
+        job_key = _text(obligation.get("job_key"))
+        if not job_key:
+            raise contracts.ContractError(f"obligation[{index}] has an empty job_key")
+        if job_key in seen_job_keys:
+            raise contracts.ContractError(
+                f"duplicate job_key {job_key!r} at obligations[{index}]"
+            )
+        seen_job_keys.add(job_key)
+        obligation_id = _text(obligation.get("obligation_id"))
+        if not obligation_id:
+            raise contracts.ContractError(f"obligation[{index}] has an empty obligation_id")
+        if obligation_id in seen_obligation_ids:
+            raise contracts.ContractError(
+                f"duplicate obligation_id {obligation_id!r} at obligations[{index}]"
+            )
+        seen_obligation_ids.add(obligation_id)
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -242,6 +306,17 @@ def run_pending(
         _text(_mapping(existing_payload).get("level")) or None,
     )
     graph_id = _text(graph.get("graph_id")) or None
+    existing_graph_id = _text(_mapping(existing_payload).get("graph_id"))
+    if (
+        existing_payload is not None
+        and existing_graph_id
+        and graph_id
+        and existing_graph_id != graph_id
+    ):
+        raise contracts.ContractError(
+            f"run directory {out_dir} already holds graph {existing_graph_id!r}; "
+            f"refusing to append graph {graph_id!r} obligations"
+        )
     units = dict(_mapping(_mapping(existing_payload).get("units"))) or {
         "energy": contracts.UNITS["energy_hartree"],
         "distance": contracts.UNITS["distance_angstrom"],
@@ -347,6 +422,7 @@ def run_pending(
         for asset in extra_assets:
             _append_asset(asset)
 
+        final_assets = _supersede_synthetic_assets(final_assets)
         asset_file = asset_module.build_asset_file(
             run_id=run_id,
             profile_id=profile_id,
@@ -356,6 +432,9 @@ def run_pending(
             units=units,
             created_utc=created_utc,
         )
+        # Validate before persisting: a builder regression must fail loudly
+        # instead of leaving a qc_asset file that the next read rejects.
+        contracts.validate_qc_asset(asset_file)
         contracts.write_json(asset_path, asset_file)
         return final_assets
 
@@ -367,6 +446,22 @@ def run_pending(
                 store.ensure(obligation, max_attempts=max_attempts)
                 row = store.get(job_key) or {}
                 prior_done_asset = done_by_job_key.get(job_key)
+                if (
+                    prior_done_asset is not None
+                    and executor_spec["kind"] == "real"
+                    and prior_done_asset.get("synthetic") is True
+                ):
+                    # A synthetic dry-run asset is fabricated evidence.  The
+                    # job key is config-identical, so without this filter a
+                    # real run would "reuse" it and never compute anything.
+                    prior_done_asset = None
+                if prior_done_asset is not None and real_executor is not None:
+                    # Re-adopt the reused asset's geometry so dependents that
+                    # are executed in this invocation start from it instead of
+                    # falling back to a prior-level (or embedded) structure.
+                    real_executor.adopt_reused_asset(
+                        obligation, prior_done_asset, run_dir=out_dir
+                    )
                 injected = _is_injected_failure(obligation, executor_spec)
                 entry: dict[str, Any] = {
                     "obligation_id": obligation.get("obligation_id"),

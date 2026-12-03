@@ -294,6 +294,7 @@ def _f1_features(
     else:
         bond_value: specs.FeatureValue | None = None
         inspected: list[str] = []
+        saw_bond_order_table = False
         priority = list(
             sources.as_mapping(ctx.specs.get("F1")).get("bond_order_priority") or ()
         )
@@ -304,6 +305,7 @@ def _f1_features(
             )
             if not orders:
                 continue
+            saw_bond_order_table = True
             mean = charge.mean_bond_order(orders, center_bonds)
             if mean is None:
                 continue
@@ -318,8 +320,16 @@ def _f1_features(
         if bond_value is not None:
             results["F1.center_bond_order"] = bond_value
         else:
+            # A table exists but the declared centre pair is not bonded in this
+            # species (e.g. the forming bonds of a reactant).  That is a
+            # chemical fact, not a missing output, and the reason must say so.
+            reason = (
+                "reaction_center_bond_absent_in_species"
+                if saw_bond_order_table
+                else "missing_bond_order_output"
+            )
             results["F1.center_bond_order"] = _MISSING(
-                "missing_bond_order_output",
+                reason,
                 level=level_hint,
                 source_asset_ids=inspected,
             )

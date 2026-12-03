@@ -197,6 +197,18 @@ class MethodRegistry:
             self_contained=True,
             gradients_supported=True,
         ),
+        "HF-3C": MethodProfile(
+            # HF-3c is a self-contained composite (HF/def2-SV(P) + gCP + D3):
+            # ORCA rejects the generic def2/J + RIJCOSX + tightSCF decorations
+            # that the registry would otherwise add for a plain HF method.
+            family="composite_3c",
+            base_method="HF-3c",
+            scf_default=SCFSpec(accel="none", aux_j=None),
+            correlation_default=CorrelationSpec(model="none", aux_c=None),
+            dispersion_default=DispersionSpec(mode="forbidden", keyword=None),
+            self_contained=True,
+            gradients_supported=True,
+        ),
         "B97-3C": MethodProfile(
             family="composite_3c",
             base_method="B97-3c",

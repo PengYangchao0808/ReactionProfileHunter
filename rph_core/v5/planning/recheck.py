@@ -212,7 +212,7 @@ def _attempt_number(payload: Mapping[str, Any], job_key: str) -> int:
         if isinstance(recorded, int) and not isinstance(recorded, bool):
             highest = max(highest, recorded)
         asset_id = _text(asset.get("asset_id"))
-        for attempt in range(2, 64):
+        for attempt in range(1, 64):
             if asset_id and asset_id == asset_module.asset_id_for(job_key, attempt=attempt):
                 highest = max(highest, attempt)
                 break

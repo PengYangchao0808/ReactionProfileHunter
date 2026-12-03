@@ -414,6 +414,36 @@ def test_recheck_apply_appends_done_asset_and_supersedes_failed_one(
     assert again["status"] == "nothing_to_recheck"
 
 
+def test_recheck_apply_handles_real_first_attempt_asset_without_attempt_field(
+    tmp_path: Path,
+) -> None:
+    """A real first-attempt asset predates the ``attempt`` field.
+
+    ``build_real_asset`` used to omit ``attempt``; the recheck next-attempt
+    calculation then reused attempt 1 and wrote a duplicate ``asset_id``.
+    """
+
+    fixture = _make_run(tmp_path)
+    payload = contracts.read_json_mapping(fixture["asset_path"])
+    failed = next(asset for asset in payload["assets"] if asset["status"] == "failed")
+    old_real_id = asset_module.asset_id_for(JOB_KEY, attempt=1)
+    failed.pop("attempt", None)
+    failed["asset_id"] = old_real_id
+    contracts.write_json(fixture["asset_path"], payload)
+
+    summary = recheck_module.recheck_run(fixture["run_dir"], apply=True)
+
+    assert summary["status"] == "applied"
+    finding = summary["recoverable"][0]
+    assert finding["attempt"] == 2
+    assert finding["new_asset_id"] == asset_module.asset_id_for(JOB_KEY, attempt=2)
+    written = contracts.read_json_mapping(fixture["asset_path"])
+    contracts.validate_qc_asset(written)
+    asset_ids = [asset["asset_id"] for asset in written["assets"]]
+    assert len(asset_ids) == len(set(asset_ids))
+    assert asset_module.asset_id_for(JOB_KEY, attempt=2) in asset_ids
+
+
 def test_recheck_cli_dry_run_and_apply(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fixture = _make_run(tmp_path)
     before = fixture["asset_path"].read_bytes()

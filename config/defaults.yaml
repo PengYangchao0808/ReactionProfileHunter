@@ -833,6 +833,13 @@ v5:
     max_attempts: 2
     lease_seconds: 900
 
+  batch:
+    # Levels the batch pipeline runs, in order.  L1 is intentionally excluded:
+    # the wB97X-D4 anchor refinement is not worth its cost for the current
+    # classification goal.  `rph-c plan/run --level L1` stays available for
+    # ad-hoc diagnostic work, but batch scripts must iterate this list.
+    levels: ["L4", "L3", "L2"]
+
   planning:
     reference_phase: gas
     # Charged/radical species are declared by the graph; the planner does not
@@ -855,6 +862,18 @@ v5:
     # a fallback.  Every key omitted here falls back to SelectionPolicy's
     # defaults, so an empty block reproduces V4's behaviour exactly.
     select:
+      # TS seed policy:
+      #   energy_peak  -- take the highest-energy relaxed-scan frame (the
+      #                   historical V5/V4 behaviour).
+      #   knee_shift   -- reuse V4's endpoint_knee_shift_midpoint_v1 selector
+      #                   over topology-valid frames.
+      # row_039 showed the knee-shift frame landing in a flat, multi-imaginary
+      # region: the raw frame failed OptTS (7 imaginary modes, no convergence)
+      # and the L3-prior refinement settled on a soft -59.9 cm^-1 mode with a
+      # ~6.5 kcal barrier against ~19 kcal from the peak-seeded reference.
+      # The peak is therefore the batch default; knee_shift stays available for
+      # A/B work but is not used by default.
+      ts_seed_policy: energy_peak
       # Frames closer than this to the reactant/product end of the scan are not
       # seed candidates.
       endpoint_exclusion_frames: 2
@@ -877,10 +896,10 @@ v5:
 
   levels:
     L4:
-      profile_id: v5_L4_crest_gfn2_r2scan3c_v1
+      profile_id: v5_L4_crest_gfn2_hf3c_v1
       description: >-
-        precursor/active-species conformers (CREST/GFN2-xTB search, r2SCAN-3c
-        single-point ranking)
+        precursor/active-species conformers (CREST/GFN2-xTB search, HF-3c
+        single-point ranking for low cost)
       jobs:
         conformer_search:
           engine: crest
@@ -895,10 +914,11 @@ v5:
         single_point:
           engine: orca
           task: sp
-          method: r2SCAN-3c
+          method: HF-3c
           basis: ""
           aux_basis: ""
-          grid: DefGrid3
+          # HF-3c is a composite HF method: no DFT grid keyword.
+          grid: ""
           solvent: ""
           solvent_model: CPCM
       optional_jobs:
@@ -955,37 +975,38 @@ v5:
           points: 17
 
     L2:
-      profile_id: v5_L2_r2scan3c_irc_v1
+      profile_id: v5_L2_b973c_wb97mv_v1
       description: >-
-        standard mechanism (r2SCAN-3c Opt/OptTS/Freq, double-ended IRC endpoint
-        validation, same-geometry r2SCAN-3c + wB97X-3c bridge energies)
+        standard mechanism (B97-3c Opt/OptTS/Freq/IRC, double-ended IRC endpoint
+        validation, r2SCAN-3c single-point reference and wB97M-V/def2-TZVPP
+        bridge energies)
       jobs:
         geometry_opt:
           engine: orca
           task: opt
           route: Opt
-          method: r2SCAN-3c
+          method: B97-3c
           basis: ""
           max_cycles: 100
-          grid: DefGrid3
+          grid: ""
           solvent: ""
           solvent_model: CPCM
         ts_opt:
           engine: orca
           task: opt_ts
           route: OptTS
-          method: r2SCAN-3c
+          method: B97-3c
           basis: ""
           max_cycles: 100
-          grid: DefGrid3
+          grid: ""
           solvent: ""
           solvent_model: CPCM
         frequency:
           engine: orca
           task: freq
-          method: r2SCAN-3c
+          method: B97-3c
           basis: ""
-          grid: DefGrid3
+          grid: ""
           solvent: ""
           solvent_model: CPCM
         single_point:
@@ -998,19 +1019,20 @@ v5:
           solvent: ""
           solvent_model: CPCM
         single_point_bridge:
-          label: bridge_wb97x_3c
+          label: bridge_wb97m_v
           engine: orca
           task: sp
-          method: wB97X-3c
-          basis: ""
-          aux_basis: ""
+          method: wB97M-V
+          basis: def2-TZVPP
+          # RIJCOSX auxiliary for the def2-TZVPP hybrid SP.
+          aux_basis: def2/J
           grid: DefGrid3
           solvent: ""
           solvent_model: CPCM
         irc:
           engine: orca
           task: irc
-          method: r2SCAN-3c
+          method: B97-3c
           basis: ""
           directions: both
           max_iter: 50

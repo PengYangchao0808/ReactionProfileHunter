@@ -1465,6 +1465,20 @@ def infer_reference_method(
     """Infer the dominant F1 electronic-structure method across usable assets."""
 
     excluded = {str(job_type) for job_type in exclude_job_types}
+    # The F1 electronic-structure reference is defined by the *single-point*
+    # channel.  Geometry/frequency/IRC jobs may use a cheaper method (e.g.
+    # B97-3c geometry with r2SCAN-3c SPs) and must not outvote the SPs just
+    # because there are more of them.
+    sp_methods: list[str] = []
+    for asset in ctx.assets:
+        if not asset_is_usable(asset) or asset_job_type(asset) != "single_point":
+            continue
+        method = asset_energy_method(asset)
+        if method:
+            sp_methods.append(method)
+    if sp_methods:
+        return _most_common(sp_methods) or None
+    # Backward-compatible fallback for asset sets without an SP.
     methods: list[str] = []
     for asset in ctx.assets:
         if not asset_is_usable(asset):
