@@ -2424,7 +2424,8 @@ class ORCAInterface:
         shutil.copy(Path(reactant_xyz), start_copy)
         shutil.copy(Path(product_xyz), end_copy)
 
-        route = f"! {method_keyword} NEB-TS noautostart miniprint nopop"
+        # No ``miniprint``: it suppresses the population tables that F1 reads.
+        route = f"! {method_keyword} NEB-TS noautostart"
         pal_block = self._pal_block()
         neb_block = (
             "%neb\n"

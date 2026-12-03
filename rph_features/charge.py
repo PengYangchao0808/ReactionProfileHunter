@@ -43,6 +43,9 @@ CHARGE_MODEL_ALIASES: Mapping[str, str] = {
     "cm5": "CM5",
     "mulliken": "MULLIKEN",
     "mulliken_charges": "MULLIKEN",
+    "loewdin": "Loewdin",
+    "lowdin": "Loewdin",
+    "loewdin_charges": "Loewdin",
     "hirshfeld": "Hirshfeld",
     "hirshfeld_i": "Hirshfeld",
     "mayer": "Mayer",
@@ -57,6 +60,20 @@ _FCHK_SUFFIXES = (".fchk",)
 _ELEMENT_RE = re.compile(r"^[A-Z][a-z]?$")
 _INT_TOKEN_RE = re.compile(r"^\d+\.?$")
 _FLOAT_RE = re.compile(r"^[+-]?(?:\d+\.\d*|\d*\.\d+)(?:[EeDd][+-]?\d+)?$")
+
+#: ``   0 O :   -0.610371`` — ORCA Mulliken/Loewdin atomic-charge row.
+_ORCA_ATOMIC_CHARGE_RE = re.compile(
+    r"^\s*(\d+)\s+([A-Za-z]{1,3})\s*:\s*([+-]?\d+\.\d+)\s*$"
+)
+#: ``B(  0-O ,  1-H ) :   0.9113`` — ORCA Mayer bond order (0-based atoms).
+_ORCA_MAYER_BOND_ORDER_RE = re.compile(
+    r"B\(\s*(\d+)-([A-Za-z]{1,3})\s*,\s*(\d+)-([A-Za-z]{1,3})\s*\)\s*:\s*([+-]?\d+\.\d+)",
+    re.IGNORECASE,
+)
+#: ``ATOM       NA         ZA         QA`` — ORCA Mayer population table.
+_ORCA_MAYER_TABLE_HEADER_RE = re.compile(
+    r"^\s*ATOM\s+NA\s+ZA\s+QA\b", re.IGNORECASE
+)
 
 
 def _as_float(value: Any) -> float | None:
@@ -380,6 +397,75 @@ def read_orca_orbital_energies(path: Path) -> tuple[float | None, float | None]:
     return homo, lumo
 
 
+def _read_orca_charge_block(path: Path, header: str) -> list[float] | None:
+    """Read the last ORCA ``<header>`` atomic-charge table in ``path``."""
+
+    content = _read_text(path)
+    if content is None:
+        return None
+    lines = content.splitlines()
+    upper_header = header.upper()
+    blocks: list[list[float]] = []
+    for index, line in enumerate(lines):
+        if upper_header not in line.upper():
+            continue
+        charges: list[float] = []
+        for candidate in lines[index + 1 :]:
+            match = _ORCA_ATOMIC_CHARGE_RE.match(candidate)
+            if match is not None:
+                charges.append(float(match.group(3)))
+                continue
+            if charges:
+                break
+            if candidate.strip().startswith("-"):
+                continue
+            if candidate.strip():
+                break
+        if charges:
+            blocks.append(charges)
+    return blocks[-1] if blocks else None
+
+
+def read_orca_mulliken_charges(path: Path) -> list[float] | None:
+    """Parse an ORCA ``MULLIKEN ATOMIC CHARGES`` table (default print level)."""
+
+    return _read_orca_charge_block(path, "MULLIKEN ATOMIC CHARGES")
+
+
+def read_orca_loewdin_charges(path: Path) -> list[float] | None:
+    """Parse an ORCA ``LOEWDIN ATOMIC CHARGES`` table."""
+
+    return _read_orca_charge_block(path, "LOEWDIN ATOMIC CHARGES")
+
+
+def read_orca_mayer_charges(path: Path) -> list[float] | None:
+    """Parse the ``QA`` column of an ORCA Mayer population table."""
+
+    content = _read_text(path)
+    if content is None:
+        return None
+    lines = content.splitlines()
+    blocks: list[list[float]] = []
+    for index, line in enumerate(lines):
+        if _ORCA_MAYER_TABLE_HEADER_RE.match(line) is None:
+            continue
+        charges: list[float] = []
+        for candidate in lines[index + 1 :]:
+            tokens = candidate.split()
+            if len(tokens) >= 5 and tokens[0].rstrip(".").isdigit():
+                value = _as_float(tokens[4])
+                if value is not None:
+                    charges.append(value)
+                    continue
+            if charges:
+                break
+            if candidate.strip():
+                break
+        if charges:
+            blocks.append(charges)
+    return blocks[-1] if blocks else None
+
+
 def read_hirshfeld_charges(path: Path) -> list[float] | None:
     """Parse a Hirshfeld charge table when the program output contains one."""
 
@@ -440,7 +526,13 @@ def _parse_charge_table(lines: Sequence[str]) -> list[float] | None:
 
 
 def read_mayer_bond_orders(path: Path) -> dict[tuple[int, int], float] | None:
-    """Parse a ``i j order`` Mayer bond-order table when present (1-based)."""
+    """Parse a Mayer bond-order table.
+
+    Handles ORCA's ``B(  0-O ,  1-H ) :   0.9113`` lines (the indices are
+    already 0-based) as well as a generic ``i j order`` form (1-based atoms).
+    Only bonds above the program's reporting threshold are listed, which is
+    sufficient for reaction-centre bonds in the TS.
+    """
 
     content = _read_text(path)
     if content is None:
@@ -456,31 +548,34 @@ def read_mayer_bond_orders(path: Path) -> dict[tuple[int, int], float] | None:
         if not in_section:
             continue
         stripped = line.strip()
+        orca_matches = list(_ORCA_MAYER_BOND_ORDER_RE.finditer(line))
+        if orca_matches:
+            for match in orca_matches:
+                left, right = int(match.group(1)), int(match.group(3))
+                order = _as_float(match.group(5))
+                if order is not None:
+                    orders[(left, right)] = order
+            continue
         if not stripped:
             if orders:
                 break
             continue
         tokens = stripped.split()
         if len(tokens) < 3:
+            if orders:
+                break
             continue
         pair: tuple[int, int] | None = None
         order: float | None = None
         if tokens[0].rstrip(".").isdigit() and tokens[1].rstrip(".").isdigit():
             pair = (int(tokens[0].rstrip(".")) - 1, int(tokens[1].rstrip(".")) - 1)
             order = _as_float(tokens[2])
-        elif _ELEMENT_RE.match(tokens[0]) and len(tokens) >= 4 and tokens[1].rstrip(".").isdigit():
-            other = re.findall(r"\d+", " ".join(tokens[2:]))
-            if other:
-                pair = (int(tokens[1].rstrip(".")) - 1, int(other[0]) - 1)
-                order = _as_float(tokens[-1])
-        if pair is not None and pair[0] != pair[1] and order is not None:
-            orders[pair] = order
+        if pair is None or order is None:
+            if orders:
+                break
+            continue
+        orders[pair] = order
     return orders or None
-
-
-# ---------------------------------------------------------------------------
-# Asset-level resolvers (structured first, files optional)
-# ---------------------------------------------------------------------------
 
 
 def _candidate_files(
@@ -496,7 +591,7 @@ def _candidate_files(
     suffix_set = {item.lower() for item in suffixes}
     found: list[Path] = []
     for kind, raw, _unused in sources.iter_asset_files(asset):
-        path = sources.resolve_path(ctx, raw)
+        path = sources.resolve_asset_path(ctx, asset, raw)
         if path is None:
             continue
         basename = path.name.lower()
@@ -555,7 +650,35 @@ def resolve_charges(
             return list(declared[model]), model, "evidence"
 
     for model in normalized_priority:
-        if model in ("CM5", "MULLIKEN"):
+        if model == "MULLIKEN":
+            # ORCA prints these at the default print level; an fchk is only a
+            # fallback for Gaussian-shaped assets.
+            output_kinds = ("sp_out", "log", "freq_out", "ts_out", "out")
+            for path in _candidate_files(
+                ctx, asset, kinds=output_kinds, suffixes=_LOG_SUFFIXES
+            ):
+                if not path.is_file():
+                    continue
+                charges = read_orca_mulliken_charges(path)
+                if charges:
+                    return charges, model, str(path)
+            for path in _candidate_files(
+                ctx, asset, kinds=output_kinds, suffixes=_LOG_SUFFIXES
+            ):
+                if not path.is_file():
+                    continue
+                charges = read_orca_loewdin_charges(path)
+                if charges:
+                    return charges, "Loewdin", str(path)
+            for path in _candidate_files(
+                ctx, asset, kinds=_FCHK_KINDS, suffixes=_FCHK_SUFFIXES
+            ):
+                if not path.is_file():
+                    continue
+                charges = read_fchk_charges(path, model)
+                if charges:
+                    return charges, model, str(path)
+        elif model == "CM5":
             for path in _candidate_files(ctx, asset, kinds=_FCHK_KINDS, suffixes=_FCHK_SUFFIXES):
                 if not path.is_file():
                     continue
@@ -671,6 +794,9 @@ __all__ = [
     "read_mayer_charges",
     "read_nbo_charges",
     "read_nbo_wiberg_bond_orders",
+    "read_orca_loewdin_charges",
+    "read_orca_mayer_charges",
+    "read_orca_mulliken_charges",
     "read_orca_orbital_energies",
     "resolve_bond_orders",
     "resolve_charges",

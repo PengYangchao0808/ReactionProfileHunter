@@ -560,23 +560,9 @@ def _crosscheck_energy_file(
 
 
 def _work_dirs_for_asset(ctx: sources.AssetContext, asset: Mapping[str, Any]) -> tuple[Path, ...]:
-    """Work directories to search for one asset's files.
+    """Work directories to search for one asset's files (see sources)."""
 
-    A merged ``--assets`` payload records the directory each asset came from, so
-    ``work/jobs/<obligation_id>/`` resolves even when F is handed several runs
-    at once.  The context work dir stays the fallback.
-    """
-
-    dirs: list[Path] = []
-    mapping = sources.as_mapping(ctx.payload.get("asset_work_dirs"))
-    raw = mapping.get(sources.asset_id(asset))
-    if raw:
-        annotated = Path(str(raw))
-        if annotated not in dirs:
-            dirs.append(annotated)
-    if ctx.work_dir not in dirs:
-        dirs.append(ctx.work_dir)
-    return tuple(dirs)
+    return sources.asset_work_dirs(ctx, asset)
 
 
 def _resolve_against(
@@ -584,17 +570,7 @@ def _resolve_against(
     asset: Mapping[str, Any],
     value: Any,
 ) -> Path | None:
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-    declared = Path(raw)
-    if declared.is_absolute():
-        return declared if declared.is_file() else None
-    for base in _work_dirs_for_asset(ctx, asset):
-        candidate = base / declared
-        if candidate.is_file():
-            return candidate
-    return None
+    return sources.resolve_asset_path(ctx, asset, value, must_exist=True)
 
 
 def _display_path(

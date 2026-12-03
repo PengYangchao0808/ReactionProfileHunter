@@ -57,9 +57,32 @@
   --bridge` joins on them and `--min-trainable N` allows an explicitly
   `degenerate` OOF below the three-row minimum with `y_pred = NaN` rather than
   in-sample numbers dressed up as out-of-fold.
+- **ORCA population parsing.** `read_orca_mulliken_charges`,
+  `read_orca_loewdin_charges` and `read_orca_mayer_charges` parse the tables
+  ORCA prints at the default print level (``   0 O :   -0.610371``); the Mayer
+  bond-order parser now also reads ORCA's ``B(  0-O ,  1-H ) :   0.9113`` rows
+  (0-based indices) in addition to the generic ``i j order`` form. F1's charge
+  priority tries Mulliken, then Loewdin (reported as `Loewdin`), then fchk.
 
 ### Fixed
 
+- **Population-printing route.** `nopop` and `miniprint` are gone from the ORCA
+  route: `nopop` suppressed every population table and `miniprint` suppresses
+  them as well (an explicit `%output Print[P_Mulliken] 1` does not override it),
+  so F1 could not recover charges or Mayer bond orders from a real asset. Output
+  files grow (roughly 40% on a small system) and pre-change assets still carry
+  no table; re-running a level is what makes the columns available.
+- **Merged-asset file resolution.** `find_asset_file`/`asset_geometry` resolved
+  declared `files[].path` against `ctx.work_dir` only, so with a merged
+  `--assets` payload (`L4` + `L2` + `L1`) every asset's relative pointer was
+  looked up under the caller's cwd. F2 hid the bug because it carried its own
+  `asset_work_dirs` helper; F3 reported `geometry_unavailable` and dropped the
+  three TS forming-distance features. Resolution now goes through
+  `sources.resolve_asset_path`, which walks the per-asset `asset_work_dirs`
+  recorded by `merge_asset_payloads`; `conformal.py` and `charge.py` delegate to
+  it instead of duplicating the lookup. `row_039` moves from 31/41 to 34/41
+  features with the TS distances (2.357 / 2.090 Å, 0.268 Å asynchronicity)
+  restored.
 - **Forming-bond index space.** Atom-map numbers were used as geometry indices
   (and wrapped modulo the atom count) whenever `a_xyz_idx`/`b_xyz_idx` were null,
   so `F3.ts_forming_distance_1/2`, `ts_asynchronicity`, the F2 reaction-centre
@@ -85,7 +108,7 @@
 - **F1 reaction centre.** The centre is derived from the step's bond edits in the
   species' own index space, so a fully specified reaction no longer reports
   `no_reaction_center_definition`; missing charges/bond orders now report the real
-  reason (no population output).
+  reason (no population output in that asset).
 - **TS frequency evidence.** `ts_mode_valid` is derived from the parsed spectrum
   instead of being absent, which is what the asset validator asked for.
 - **Hanging test.** `test_cli_run_real_without_executable_is_an_input_error`,

@@ -73,7 +73,12 @@ class OrcaInputRenderer:
             ]
             parts.extend(extra_keywords)
 
-        parts.extend(["noautostart", "miniprint", "nopop"])
+        # Population analysis stays on: F1 consumes Mulliken/Loewdin charges
+        # and Mayer bond orders from the output, and `nopop` suppressed all of
+        # them.  `miniprint` also suppresses the population tables (an explicit
+        # ``%output Print[P_Mulliken] 1`` does not override it), so the route
+        # keeps the default print level instead.
+        parts.extend(["noautostart"])
         return " ".join(parts)
 
     def render_blocks(self) -> Dict[str, str]:

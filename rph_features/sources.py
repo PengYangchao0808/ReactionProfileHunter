@@ -336,7 +336,13 @@ def _as_finite_float(value: Any) -> float | None:
 
 
 def resolve_path(ctx: AssetContext, value: Any) -> Path | None:
-    """Resolve an asset file pointer against ``work_dir`` (may not exist)."""
+    """Resolve a context-level file pointer against ``work_dir`` (may not exist).
+
+    Use :func:`resolve_asset_path` when the pointer belongs to one asset: a
+    merged ``--assets`` payload records the directory each asset came from, and
+    relative ``files[].path`` entries must be resolved against that directory
+    rather than against the caller's current working directory.
+    """
 
     text = str(value or "").strip()
     if not text:
@@ -345,6 +351,59 @@ def resolve_path(ctx: AssetContext, value: Any) -> Path | None:
     if path.is_absolute():
         return path
     return ctx.work_dir / path
+
+
+def asset_work_dirs(ctx: AssetContext, asset: Mapping[str, Any]) -> tuple[Path, ...]:
+    """Work directories to search for one asset's declared files.
+
+    A merged payload records the source directory of every asset under
+    ``asset_work_dirs``; the context work dir remains the final fallback so a
+    single-run payload keeps its historical behaviour.
+    """
+
+    dirs: list[Path] = []
+    mapping = _as_mapping(ctx.payload.get("asset_work_dirs"))
+    raw = mapping.get(asset_id(asset))
+    if raw:
+        annotated = Path(str(raw))
+        if annotated not in dirs:
+            dirs.append(annotated)
+    if ctx.work_dir not in dirs:
+        dirs.append(ctx.work_dir)
+    return tuple(dirs)
+
+
+def resolve_asset_path(
+    ctx: AssetContext,
+    asset: Mapping[str, Any],
+    value: Any,
+    *,
+    must_exist: bool = False,
+) -> Path | None:
+    """Resolve one asset's file pointer, honouring its recorded work directory.
+
+    Returns the first existing candidate among :func:`asset_work_dirs`.  When no
+    candidate exists and ``must_exist`` is false, the unresolved
+    ``ctx.work_dir`` path is returned so callers can still report the declared
+    location instead of losing it.
+    """
+
+    text = str(value or "").strip()
+    if not text:
+        return None
+    path = Path(text)
+    if path.is_absolute():
+        return path if (path.is_file() or not must_exist) else None
+    fallback: Path | None = None
+    for base in asset_work_dirs(ctx, asset):
+        candidate = base / path
+        if candidate.is_file():
+            return candidate
+        if fallback is None:
+            fallback = candidate
+    if must_exist:
+        return None
+    return fallback if fallback is not None else ctx.work_dir / path
 
 
 def iter_asset_files(asset: Mapping[str, Any]) -> Iterable[tuple[str, str, Path]]:
@@ -360,7 +419,7 @@ def iter_asset_files(asset: Mapping[str, Any]) -> Iterable[tuple[str, str, Path]
         path = Path(raw)
         if not path.is_absolute():
             # ``iter_asset_files`` has no context; callers resolve with
-            # :func:`resolve_asset_file` when a work_dir is required.
+            # :func:`resolve_asset_path` when a work directory is required.
             path = Path(raw)
         yield kind, raw, path
 
@@ -378,7 +437,7 @@ def find_asset_file(
     kind_set = {kind.lower() for kind in kinds}
     suffix_set = {suffix.lower() for suffix in suffixes}
     for kind, raw, _unused in iter_asset_files(asset):
-        path = resolve_path(ctx, raw)
+        path = resolve_asset_path(ctx, asset, raw)
         if path is None:
             continue
         basename = path.name.lower()
@@ -1364,11 +1423,11 @@ def resolve_refinement_manifest(
         evidence = asset_evidence(asset)
         for key in _MANIFEST_EVIDENCE_KEYS:
             raw = evidence.get(key)
-            path = resolve_path(ctx, raw)
+            path = resolve_asset_path(ctx, asset, raw)
             if path is not None:
                 return ManifestReference(path=path, declared=True, source_asset_id=asset_id(asset), evidence_key=key)
         for kind, raw, _unused in iter_asset_files(asset):
-            path = resolve_path(ctx, raw)
+            path = resolve_asset_path(ctx, asset, raw)
             if path is None:
                 continue
             basename = path.name.lower()
@@ -1463,6 +1522,7 @@ __all__ = [
     "asset_species_id",
     "asset_step_id",
     "asset_units",
+    "asset_work_dirs",
     "assets_for_species",
     "assets_for_step",
     "energy_unit_is_hartree",
@@ -1478,6 +1538,7 @@ __all__ = [
     "normalize_asset_index",
     "pathway_by_id",
     "read_xyz",
+    "resolve_asset_path",
     "resolve_path",
     "resolve_reference_energies",
     "resolve_refinement_manifest",

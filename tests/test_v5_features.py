@@ -2190,3 +2190,91 @@ def test_dry_run_assets_drop_and_report_out_of_range_indices() -> None:
     assert evidence["dropped_out_of_range_bonds"] == [[1, 9]]
     assert evidence["dropped_out_of_range_atoms"] == [7]
     assert all(max(pair) < 6 for pair in evidence["reaction_center_bonds"])
+
+
+def test_merged_asset_files_resolve_against_their_own_run_dir(tmp_path: Path) -> None:
+    """A merged ``--assets`` payload keeps each asset's own file base.
+
+    Regression: ``find_asset_file`` resolved declared ``files[].path`` against
+    the context work dir only, so a merged payload silently looked for every
+    asset under the caller's cwd.  F2 resolved through its own helper and hid
+    the bug; F3's TS distances reported ``geometry_unavailable`` instead.
+    """
+
+    from rph_features import sources as sources_module
+    from rph_features.extract import merge_asset_payloads
+
+    run_a = tmp_path / "run_a"
+    run_b = tmp_path / "run_b"
+    _write_xyz(
+        run_a / "assets" / "qc_a" / "opt.xyz",
+        [("O", 0.0, 0.0, 0.0), ("H", 0.96, 0.0, 0.0)],
+    )
+    _write_xyz(
+        run_b / "assets" / "qc_b" / "opt.xyz",
+        [("O", 0.0, 0.0, 0.0), ("H", 1.02, 0.0, 0.0)],
+    )
+
+    def _payload(asset_id: str) -> dict:
+        return {
+            "schema_version": "qc_asset.v1",
+            "assets": [
+                {
+                    "asset_id": asset_id,
+                    "job_type": "geometry_opt",
+                    "status": "done",
+                    "files": [
+                        {
+                            "kind": "opt_xyz",
+                            "path": f"assets/{asset_id}/opt.xyz",
+                            "role": "optimized",
+                        }
+                    ],
+                }
+            ],
+        }
+
+    merged = merge_asset_payloads(
+        [_payload("qc_a"), _payload("qc_b")], source_dirs=[run_a, run_b]
+    )
+    ctx = sources_module.normalize_asset_index(merged, work_dir=tmp_path / "cwd")
+    by_id = {asset["asset_id"]: asset for asset in ctx.assets}
+
+    geometry_b, path_b = sources_module.asset_geometry(ctx, by_id["qc_b"])
+    assert Path(path_b) == run_b / "assets" / "qc_b" / "opt.xyz"
+    assert geometry_b is not None
+    assert geometry_b.atoms[1][1] == pytest.approx(1.02, abs=1e-9)
+
+    resolved = sources_module.find_asset_file(
+        ctx, by_id["qc_a"], kinds=("opt_xyz",)
+    )
+    assert resolved == run_a / "assets" / "qc_a" / "opt.xyz"
+
+    # The declared-path fallback (must_exist=False) still reports the asset's
+    # own base instead of the caller's cwd.
+    unreachable = {
+        "asset_id": "qc_b",
+        "files": [{"kind": "opt_xyz", "path": "assets/qc_b/missing.xyz"}],
+    }
+    declared = sources_module.find_asset_file(
+        ctx, unreachable, kinds=("opt_xyz",), must_exist=False
+    )
+    assert declared == run_b / "assets" / "qc_b" / "missing.xyz"
+
+
+def test_resolve_asset_path_prefers_existing_candidate_over_cwd(tmp_path: Path) -> None:
+    from rph_features import sources as sources_module
+
+    run_dir = tmp_path / "run"
+    (run_dir / "sub").mkdir(parents=True)
+    (run_dir / "sub" / "f.xyz").write_text("1\nx\nH 0 0 0\n", encoding="utf-8")
+    payload = {
+        "schema_version": "qc_asset.v1",
+        "assets": [{"asset_id": "qc_x", "files": []}],
+        "asset_work_dirs": {"qc_x": str(run_dir)},
+    }
+    ctx = sources_module.normalize_asset_index(payload, work_dir=tmp_path / "cwd")
+    asset = ctx.assets[0]
+    assert sources_module.resolve_asset_path(ctx, asset, "sub/f.xyz") == run_dir / "sub" / "f.xyz"
+    assert sources_module.resolve_asset_path(ctx, asset, "sub/f.xyz", must_exist=True) == run_dir / "sub" / "f.xyz"
+    assert sources_module.resolve_asset_path(ctx, asset, "sub/nope.xyz", must_exist=True) is None
