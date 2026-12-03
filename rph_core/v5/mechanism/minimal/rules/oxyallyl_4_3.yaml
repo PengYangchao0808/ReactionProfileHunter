@@ -1,0 +1,89 @@
+schema_version: rph_p_rule.v1
+rule_id: oxyallyl_4_3_furan
+version: 0.9.0
+kind: core
+family: oxyallyl_4_3
+description: >-
+  Intramolecular dearomatising [4+3] cycloaddition of an N-substituted
+  2-oxyallyl (from DMDO oxidation of an allenamide) with a furan 4-pi diene.
+content:
+  reaction_type: oxyallyl_4_3
+  executor: concerted_cycloaddition
+  molecularity: [1]
+  active_species:
+    role: active_species
+    smarts: "[O-][C](=[CH0,CH1,CH2])[C+]"
+    atom_labels: [O, Cx, Ca, Cb]
+  dipolarophile:
+    role: dipolarophile
+    smarts: "[c;R1]1[c;R1][c;R1][c;R1][o;R1]1"
+    atom_labels: [C8, C9, C10, C11, O12]
+  site:
+    site_id: "oxyallyl_C=O_C+_furan"
+    description: >-
+      2-Oxyallyl 4-pi component (O=C-C(+)-C, charge-separated as [O-]C(=C)C+)
+      cycloadds across the two furan alpha carbons; the two new sigma bonds are
+      Ca->C11 and Cb->C8, the allyl C=C becomes single, the central carbon
+      becomes the ketone, and the furan is dearomatised to a 2,5-dihydrofuran.
+  bond_formation:
+    - {between: [active_species:Ca, dipolarophile:C11], order: 1.0}
+    - {between: [active_species:Cb, dipolarophile:C8], order: 1.0}
+  bond_order_changes:
+    - {between: [active_species:Ca, active_species:Cx], order: 1.0}
+    - {between: [active_species:Cx, active_species:O], order: 2.0}
+    - {between: [dipolarophile:C8, dipolarophile:C9], order: 1.0}
+    - {between: [dipolarophile:C9, dipolarophile:C10], order: 2.0}
+    - {between: [dipolarophile:C10, dipolarophile:C11], order: 1.0}
+    - {between: [dipolarophile:C11, dipolarophile:O12], order: 1.0}
+    - {between: [dipolarophile:C8, dipolarophile:O12], order: 1.0}
+  charge_changes:
+    - {atom: active_species:O, to: 0}
+    - {atom: active_species:Cb, to: 0}
+  stereo:
+    modes: [re, si]
+    product_stereo: unspecified
+  regio:
+    enumerate_orientations: true
+    allowed_orientations: []
+  applicability:
+    description: >-
+      VERIFIED CORE STEP / PROVISIONAL ACTIVATION INTERFACE. Verified core
+      scope: the intramolecular [4+3] cycloaddition of an N-substituted
+      2-oxyallyl with a furan, i.e. the dearomatising 7-membered-ring
+      oxyallyl/furan cycloaddition. Evidence: for all 17 furan-tethered records
+      of data/reaxys_cleaned.csv (reaction_type 4+3, precursor_type allenamide,
+      oxidant DMDO, new_ring_size 7, mapping trusted for mechanistic use) an
+      independent RDKit reconstruction - oxidation of the allene to the
+      charge-separated 2-oxyallyl followed by the two registered sigma bonds,
+      allyl-order and furan-dearomatisation edits - reproduces the recorded
+      product connectivity exactly (17/17). The 20 historical records are
+      therefore classified as: 17 confirmed furan oxyallyl [4+3] (this rule)
+      and 3 out of scope for this sub-rule because the 4-pi component is a
+      diene tether rather than a furan (same oxyallyl family, separate diene
+      sub-rule to be registered after review). DATA BLOCKERS, clearly stated:
+      (i) the frozen contract has no registered precursor-activation transform
+      for the DMDO oxidation allenamide -> 2-oxyallyl, so the executor cannot
+      yet obtain this active species from a record automatically; the required
+      active-species representation is fixed here as the charge-separated
+      2-oxyallyl shown in active_species ([O-]C(=C)C+, net charge 0, one formal
+      C+). Until Agent B registers that transform and the representation is
+      agreed, this rule is provisional at the activation interface even though
+      the core step itself is verified; (ii) no second independent literature
+      source was available locally, and all 20 records derive from one Reaxys
+      export (cleaning_report.md: xiong_2003_for_cleaner.xlsx); (iii)
+      intermolecular oxyallyl/furan, benzofuran/indole/pyrrole
+      dearomatisation, and alkyne-dipolarophile variants are NOT verified and
+      are not registered by this rule. Regiochemistry and face selectivity are
+      not fixed by the rule: both dipolarophile orientations and both faces
+      (re/si) are enumerated, and the recorded products correspond to the
+      identity orientation with the 2,5-dihydrofuran ring trans-fused as
+      observed.
+    counterexamples:
+      - "Furan alone without an oxyallyl/allenamide precursor does not undergo this cycloaddition; a furan Diels-Alder with a dienophile is a different reaction class."
+      - "Simple ketones, ketenes (O=C=C), enones (O=C-C=C) and isolated allyl cations are not the 2-oxyallyl 4-pi component registered here."
+      - "Nitrones ([O-][N+]=C), nitrile oxides and other 1,3-dipoles are not oxyallyl species and must not match."
+      - "An unoxidised allenamide is only the precursor: without the DMDO (or equivalent) oxidation that generates the oxyallyl, the direct core rule does not apply."
+      - "3 of the 20 historical records are 1,3-diene-tethered rather than furan-tethered; they are the same oxyallyl family but outside this furan dearomatisation sub-rule."
+      - "Five- and six-membered-ring dearomatisations (benzofuran, indole, pyrrole, thiophene) and intermolecular oxyallyl+furan are outside the verified scope."
+      - "Wrong ring size: tethers that cannot accommodate the 7-membered oxyallyl/furan ring (or that would make the two new sigma bonds geometrically impossible) are outside the verified scope."
+      - "Alkene or alkyne dipolarophiles other than an aromatic 4-pi diene (e.g. a simple C=C) are NOT a [4+3] furan partner."
