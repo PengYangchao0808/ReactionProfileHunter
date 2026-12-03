@@ -2,6 +2,70 @@
 
 ## [Unreleased]
 
+### Added
+
+- **V5 real execution.** `rph-c run --real` dispatches every obligation through
+  `rph_core.utils.qc_jobs` (ORCA/CREST/xTB) via
+  `rph_core/v5/planning/executor.py`, recording real energies, frequencies, IRC
+  endpoints and file hashes. Starting geometries come from
+  `rph_core/v5/planning/geometry.py` (deterministic RDKit embed that keeps the
+  mapped-SMILES heavy-atom order) and prior-level `geometry_index.json` files, so
+  an atom-map number resolves to an XYZ index by lookup rather than by guess.
+- **`rph-c recheck`.** Re-judges a `failed` IRC asset from the preserved,
+  normally terminated ORCA output: dry-run by default, `--apply` rewrites
+  `qc_asset.v1.json` only after byte-copying it, appends a `done` asset with the
+  audited `.out`/endpoint files and keeps the old entry as `superseded`.
+- **P mapping.** `rph-p map` turns unmapped workbook SMILES into mapped species
+  plus `approved_edits.v1` (`rph_core/v5/mechanism/mapping.py`).
+- **L4 product conformer ensembles.** L4 plans `conformer_search` for the product
+  as well as the active species (`profiles.L4_CONFORMER_ROLES`): a product
+  equilibrated over its own conformers is a different object from a single
+  embedded guess, and product-side F2 features had no data source without it.
+- **F2 conformer-ensemble resolution.** `rph-f extract --assets` is repeatable
+  (payloads merged, per-asset level/profile preserved) and F2 reads a CREST
+  ensemble from per-conformer assets, a declared `evidence.conformer_ensemble`,
+  or the conventional `work/jobs/<obligation_id>/crest_conformers.xyz`.
+- **F→T identity bridge.** `rph_ml/bridge.py` + `rph-t link` map graph
+  species/steps/pathways onto observation ids by recomputing the ledger's own
+  identity hashes (ambiguity is reported, never guessed); `rph-t fit/evaluate
+  --bridge` joins on them and `--min-trainable N` allows an explicitly
+  `degenerate` OOF below the three-row minimum with `y_pred = NaN` rather than
+  in-sample numbers dressed up as out-of-fold.
+
+### Fixed
+
+- **Forming-bond index space.** Atom-map numbers were used as geometry indices
+  (and wrapped modulo the atom count) whenever `a_xyz_idx`/`b_xyz_idx` were null,
+  so `F3.ts_forming_distance_1/2`, `ts_asynchronicity`, the F2 reaction-centre
+  geometry and the dry-run `forming_bonds` evidence could all be wrong. Pairs are
+  now resolved deterministically from the species' mapped SMILES; `forming_bonds`
+  only ever carries resolved XYZ pairs (`forming_map_pairs` plus an explicit
+  `reaction_center_bonds_index_space` otherwise); out-of-range indices are dropped
+  and reported instead of wrapped.
+- **IRC endpoint discovery.** ORCA writes `_IRC_F`/`_IRC_B` endpoint files that
+  the direction classifier did not recognise, so discovery fell back to
+  alphabetical `*.xyz` inside a directory reused across retries and picked stale
+  TS geometries — a normally terminated IRC was then recorded as failed.
+  Discovery is now scoped to the current job, prefers final geometries over
+  trajectories, never treats `_IRC_Full_trj` as an endpoint, and refuses
+  `InitHess read` without a Hess filename. `_endpoint_flag` also prefers
+  `status="done"` assets, so a failed attempt can no longer pin
+  `F3.irc_endpoint_ok` to 0.
+- **F2 geometry rule (`geomrule.2`).** For forming pairs that share no atom the
+  angle is read at the virtual shared centre (`180 - angle(v1, v2)`), which is
+  invariant to swapping a pair's two atoms, and a 1.75 Å bond-length floor stops
+  "forming" contacts from being satisfied by existing bonds. Feature version
+  `f1.1.0 → f1.2.0`.
+- **F1 reaction centre.** The centre is derived from the step's bond edits in the
+  species' own index space, so a fully specified reaction no longer reports
+  `no_reaction_center_definition`; missing charges/bond orders now report the real
+  reason (no population output).
+- **TS frequency evidence.** `ts_mode_valid` is derived from the parsed spectrum
+  instead of being absent, which is what the asset validator asked for.
+- **Hanging test.** `test_cli_run_real_without_executable_is_an_input_error`,
+  which launched a real job once `--real` was wired to the QC executor, is
+  replaced by an executor-selection test.
+
 ### Added (documentation)
 
 - `docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md` — post-stage-1 research roadmap:
