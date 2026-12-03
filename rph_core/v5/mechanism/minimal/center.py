@@ -457,6 +457,24 @@ def identify_center(
     diagnostics: list[dict[str, Any]] = []
     unsupported_sites: list[dict[str, Any]] = []
     documents = _load_core_rules()
+    declared_reaction_type = str(species_candidates.get("reaction_type") or "").strip()
+    if declared_reaction_type:
+        documents = [
+            document
+            for document in documents
+            if str((document.get("content") or {}).get("reaction_type") or "")
+            == declared_reaction_type
+        ]
+        if not documents:
+            diagnostics.append(
+                models.diagnostic(
+                    models.DIAG_NO_COMPATIBLE_RULE,
+                    f"no registered core rule matches reaction_type {declared_reaction_type!r}",
+                    severity="blocker",
+                    scope="rules",
+                    evidence={"reaction_type": declared_reaction_type},
+                )
+            )
 
     mol_by_id: dict[str, Chem.Mol] = {}
     for species in candidates:
@@ -573,16 +591,49 @@ def identify_center(
                 species_id = str(product["species_id"])
                 existing = species_registry.get(species_id)
                 if existing is not None and existing != product:
-                    diagnostics.append(
-                        models.diagnostic(
-                            models.DIAG_INVALID_STRUCTURE,
-                            f"product {species_id!r} was constructed with inconsistent atom maps",
-                            severity="error",
-                            scope="product",
-                            evidence={"species_id": species_id},
+                    # The candidates payload may already carry the product species
+                    # (e.g. recovery/transform supplies the observed endpoint with
+                    # its own atom-map numbering).  Equal species_id means the same
+                    # chemical species, so the constructed representation (whose
+                    # maps are inherited from the reactants) is authoritative and
+                    # the two views are merged instead of rejected.
+                    if _same_species_identity(existing, product):
+                        merged = dict(product)
+                        merged["extras"] = {
+                            **dict(existing.get("extras") or {}),
+                            **dict(product.get("extras") or {}),
+                        }
+                        merged["precursor_ids"] = sorted(
+                            set(existing.get("precursor_ids") or [])
+                            | set(product.get("precursor_ids") or [])
                         )
-                    )
-                    continue
+                        merged["source_rows"] = sorted(
+                            set(existing.get("source_rows") or [])
+                            | set(product.get("source_rows") or [])
+                        )
+                        diagnostics.append(
+                            models.diagnostic(
+                                "PRODUCT_SPECIES_MERGED",
+                                f"candidate product {species_id!r} was re-keyed onto the "
+                                "constructed reactant-derived atom maps",
+                                severity="info",
+                                scope="product",
+                                evidence={"species_id": species_id},
+                            )
+                        )
+                        product = merged
+                        species_registry[species_id] = merged
+                    else:
+                        diagnostics.append(
+                            models.diagnostic(
+                                models.DIAG_INVALID_STRUCTURE,
+                                f"product {species_id!r} was constructed with inconsistent atom maps",
+                                severity="error",
+                                scope="product",
+                                evidence={"species_id": species_id},
+                            )
+                        )
+                        continue
                 species_registry.setdefault(species_id, product)
                 path_products.setdefault(species_id, product)
                 applied_rules[rule.rule_id] = rule.document
@@ -793,7 +844,7 @@ def identify_center(
     )
     if not rule_refs and documents:
         rule_refs = rules.rule_refs(documents)
-    reaction_type = _graph_reaction_type(compiled_rules, applied_rules)
+    reaction_type = declared_reaction_type or _graph_reaction_type(compiled_rules, applied_rules)
     template_rule = sorted(applied_rules)[0] if applied_rules else ""
 
     coverage = {
@@ -846,6 +897,20 @@ def _graph_reaction_type(
     if compiled_rules:
         return sorted(str(rule.reaction_type) for rule in compiled_rules)[0]
     return models.REACTION_TYPES[0]
+
+
+def _same_species_identity(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
+    """True when two species payloads describe the same chemical species.
+
+    ``species_id`` is the content identity (canonical SMILES + charge +
+    multiplicity), so an equal id is sufficient; the remaining fields guard
+    against a producer that broke the id convention.
+    """
+
+    for key in ("species_id", "smiles", "charge", "multiplicity"):
+        if left.get(key) != right.get(key):
+            return False
+    return True
 
 
 def _ordered_species(registry: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
