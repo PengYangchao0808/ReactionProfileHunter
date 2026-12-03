@@ -3,7 +3,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from rph_core.utils import qc_jobs
-from rph_core.utils.qc_jobs import _orca_geom_block, run_irc
+from rph_core.utils.orca_interface import ORCAInterface
+from rph_core.utils.qc_jobs import (
+    _frequency_route_extras,
+    _orca_geom_block,
+    _orca_route_extras,
+    run_irc,
+)
 from rph_core.utils.qc_models import IRCJobSpec, OptimizationSpec, QCJobResult, QCJobSpec
 
 
@@ -133,3 +139,64 @@ def test_run_irc_is_callable(tmp_path: Path):
 
     assert result is expected
     mocked_run_irc.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Task keywords: a frequency job must actually ask ORCA for a Hessian
+# ---------------------------------------------------------------------------
+
+
+def _route_for(spec: QCJobSpec, *, task: str | None = None) -> str:
+    interface = ORCAInterface(
+        method=spec.method,
+        basis=spec.basis,
+        aux_basis=spec.aux_basis,
+        solvent=spec.solvent or "",
+        solvent_model=spec.solvent_model,
+        route_extras=_frequency_route_extras(spec) if spec.task in {"freq", "numfreq"} else _orca_route_extras(spec),
+        config={},
+    )
+    return interface._render_route(task or "sp")
+
+
+def test_frequency_spec_renders_the_hessian_keyword() -> None:
+    """A ``task="freq"`` job must not degrade into a single point."""
+
+    spec = QCJobSpec(engine="orca", task="freq", method="r2SCAN-3c", grid="DefGrid3")
+
+    route = _route_for(spec)
+
+    assert route.split()[0] == "!"
+    assert "Freq" in route.split()
+    assert "DefGrid3" in route.split()
+    assert "Opt" not in route.split()
+
+
+def test_numerical_frequency_spec_renders_numfreq() -> None:
+    spec = QCJobSpec(engine="orca", task="numfreq", method="XTB2")
+
+    route = _route_for(spec)
+
+    assert "NumFreq" in route.split()
+
+
+def test_single_point_has_no_action_keyword() -> None:
+    """ORCA treats a keyword-less input as a single point: that is the contract."""
+
+    spec = QCJobSpec(engine="orca", task="sp", method="r2SCAN-3c")
+
+    route = _route_for(spec)
+
+    for keyword in ("Opt", "OptTS", "Freq", "NumFreq", "IRC"):
+        assert keyword not in route.split()
+
+
+def test_renderer_standalone_freq_task_renders_freq() -> None:
+    """``render_simple_keywords`` itself must not silently drop the task."""
+
+    interface = ORCAInterface(method="r2SCAN-3c", basis="", config={})
+
+    assert "Freq" in interface.render_simple_keywords(task_type="freq").split()
+    assert "NumFreq" in interface.render_simple_keywords(task_type="numfreq").split()
+    assert "Opt" in interface.render_simple_keywords(task_type="opt").split()
+    assert "OptTS" in interface.render_simple_keywords(task_type="ts").split()

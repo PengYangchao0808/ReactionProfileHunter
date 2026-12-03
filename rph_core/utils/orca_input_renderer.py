@@ -41,8 +41,15 @@ class OrcaInputRenderer:
             parts.append("OptTS")
         elif task == "ts_freq":
             parts.extend(["OptTS", "Freq"])
+        elif task in {"freq", "numfreq"}:
+            # A standalone Hessian job: without one of these keywords ORCA
+            # computes a single point and the "frequency" job silently returns
+            # no modes at all.  ``numfreq`` is ORCA's numerical Hessian keyword.
+            parts.append("Freq" if task == "freq" else "NumFreq")
         elif task == "irc":
             pass
+        # Any other task (notably "sp") carries no action keyword on purpose:
+        # in ORCA a keyword-less input *is* a single point.
 
         if not self_contained:
             parts.append("tightSCF")
