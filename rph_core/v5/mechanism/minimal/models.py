@@ -1588,6 +1588,222 @@ def validate_payload(kind: str, payload: Mapping[str, Any]) -> None:
     validator(payload)
 
 
+#: Frozen executor families for core rules.  ``concerted_cycloaddition`` covers
+#: both registered families; a new family must register a new executor id here
+#: and in the executor package.
+CORE_EXECUTOR_FAMILIES = ("concerted_cycloaddition",)
+
+#: Allowed values of a core rule's ``stereo.product_stereo`` declaration.
+CORE_PRODUCT_STEREO = ("unspecified", "defined")
+
+#: Reference syntax inside core rule content: ``"<role>:<atom_label>"`` where
+#: ``role`` is ``active_species`` or ``dipolarophile`` and ``atom_label`` names
+#: one entry of that side's ``atom_labels`` list.
+_CORE_RULE_ROLES = ("active_species", "dipolarophile")
+
+
+def _core_rule_ref(value: Any, label: str, labels_by_side: Mapping[str, set[str]]) -> None:
+    text = _text(value)
+    side, separator, atom_label = text.partition(":")
+    if not separator or side not in _CORE_RULE_ROLES or not atom_label:
+        raise contracts.ContractError(
+            f"{label} must be '<active_species|dipolarophile>:<atom_label>', got {value!r}"
+        )
+    if atom_label not in labels_by_side[side]:
+        raise contracts.ContractError(
+            f"{label} references unknown {side} atom label {atom_label!r}; "
+            f"declared labels are {sorted(labels_by_side[side])}"
+        )
+
+
+def validate_core_rule_content(content: Mapping[str, Any], *, label: str = "core rule") -> None:
+    """Validate the frozen content schema of a ``kind: core`` rule.
+
+    A core rule describes one concerted cycloaddition executor invocation:
+    which SMARTS patterns define the two reacting fragments, how they are
+    labelled, which labelled atoms form sigma bonds, and which orders/charges
+    change.  The executor is family-agnostic; chemistry lives entirely here.
+
+    Required keys::
+
+        reaction_type      nitrone_3_2 | oxyallyl_4_3
+        executor           concerted_cycloaddition
+        molecularity       [2] (intermolecular) and/or [1] (intramolecular)
+        active_species     {role, smarts, atom_labels: [...]}
+        dipolarophile      {role, smarts, atom_labels: [...]}
+        site               {site_id, description}
+        bond_formation     exactly two {between: [ref, ref], order: 1.0}
+        bond_order_changes [ {between: [ref, ref], order} ]
+        charge_changes     [ {atom: ref, to: int} ]
+        stereo             {modes: [re, si, ...], product_stereo}
+        regio              {enumerate_orientations, allowed_orientations: []}
+        applicability      {description, counterexamples: [...]}
+    """
+
+    contracts.require_mapping(content, label)
+    contracts.require_keys(
+        content,
+        (
+            "reaction_type",
+            "executor",
+            "molecularity",
+            "active_species",
+            "dipolarophile",
+            "site",
+            "bond_formation",
+            "bond_order_changes",
+            "charge_changes",
+            "stereo",
+            "regio",
+            "applicability",
+        ),
+        label=label,
+    )
+    if str(content["reaction_type"]) not in REACTION_TYPES:
+        raise contracts.ContractError(
+            f"{label}.reaction_type must be one of {list(REACTION_TYPES)}, "
+            f"got {content['reaction_type']!r}"
+        )
+    if str(content["executor"]) not in CORE_EXECUTOR_FAMILIES:
+        raise contracts.ContractError(
+            f"{label}.executor must be one of {list(CORE_EXECUTOR_FAMILIES)}, "
+            f"got {content['executor']!r}"
+        )
+    molecularity = contracts.require_sequence(content["molecularity"], f"{label}.molecularity")
+    if not molecularity:
+        raise contracts.ContractError(f"{label}.molecularity must not be empty")
+    for value in molecularity:
+        if int(value) not in (1, 2):
+            raise contracts.ContractError(
+                f"{label}.molecularity entries must be 1 (intramolecular) or 2 (intermolecular)"
+            )
+
+    labels_by_side: dict[str, set[str]] = {}
+    for side in _CORE_RULE_ROLES:
+        block = content[side]
+        contracts.require_mapping(block, f"{label}.{side}")
+        contracts.require_keys(block, ("role", "smarts", "atom_labels"), label=f"{label}.{side}")
+        role = str(block["role"])
+        allowed_roles = {
+            "active_species": ("active_species",),
+            "dipolarophile": ("dipolarophile",),
+        }[side]
+        if role not in allowed_roles:
+            raise contracts.ContractError(
+                f"{label}.{side}.role must be {allowed_roles[0]!r} for this executor, got {role!r}"
+            )
+        if not str(block["smarts"]).strip():
+            raise contracts.ContractError(f"{label}.{side}.smarts must be a non-empty SMARTS")
+        atom_labels = contracts.require_sequence(
+            block["atom_labels"], f"{label}.{side}.atom_labels"
+        )
+        if not atom_labels:
+            raise contracts.ContractError(f"{label}.{side}.atom_labels must not be empty")
+        labels = [str(item).strip() for item in atom_labels]
+        if any(not item for item in labels):
+            raise contracts.ContractError(f"{label}.{side}.atom_labels entries must be non-empty")
+        if len(set(labels)) != len(labels):
+            raise contracts.ContractError(f"{label}.{side}.atom_labels must be unique")
+        labels_by_side[side] = set(labels)
+
+    site = content["site"]
+    contracts.require_mapping(site, f"{label}.site")
+    contracts.require_keys(site, ("site_id", "description"), label=f"{label}.site")
+    if not _text(site["site_id"]):
+        raise contracts.ContractError(f"{label}.site.site_id must be non-empty")
+
+    formation = contracts.require_sequence(content["bond_formation"], f"{label}.bond_formation")
+    if len(formation) != 2:
+        raise contracts.ContractError(
+            f"{label}.bond_formation must declare exactly two new sigma bonds, got {len(formation)}"
+        )
+    for index, item in enumerate(formation):
+        item_label = f"{label}.bond_formation[{index}]"
+        contracts.require_mapping(item, item_label)
+        contracts.require_keys(item, ("between", "order"), label=item_label)
+        pair = contracts.require_sequence(item["between"], f"{item_label}.between")
+        if len(pair) != 2:
+            raise contracts.ContractError(f"{item_label}.between must name exactly two atoms")
+        for ref_index, ref in enumerate(pair):
+            _core_rule_ref(ref, f"{item_label}.between[{ref_index}]", labels_by_side)
+        if abs(float(item["order"]) - 1.0) > 1e-6:
+            raise contracts.ContractError(f"{item_label}.order must be 1.0 (a new sigma bond)")
+
+    for index, item in enumerate(
+        contracts.require_sequence(content["bond_order_changes"], f"{label}.bond_order_changes")
+    ):
+        item_label = f"{label}.bond_order_changes[{index}]"
+        contracts.require_mapping(item, item_label)
+        contracts.require_keys(item, ("between", "order"), label=item_label)
+        pair = contracts.require_sequence(item["between"], f"{item_label}.between")
+        if len(pair) != 2:
+            raise contracts.ContractError(f"{item_label}.between must name exactly two atoms")
+        for ref_index, ref in enumerate(pair):
+            _core_rule_ref(ref, f"{item_label}.between[{ref_index}]", labels_by_side)
+        if float(item["order"]) not in (1.0, 2.0, 3.0):
+            raise contracts.ContractError(f"{item_label}.order must be 1.0, 2.0 or 3.0")
+
+    for index, item in enumerate(
+        contracts.require_sequence(content["charge_changes"], f"{label}.charge_changes")
+    ):
+        item_label = f"{label}.charge_changes[{index}]"
+        contracts.require_mapping(item, item_label)
+        contracts.require_keys(item, ("atom", "to"), label=item_label)
+        _core_rule_ref(item["atom"], f"{item_label}.atom", labels_by_side)
+        int(item["to"])
+
+    stereo = content["stereo"]
+    contracts.require_mapping(stereo, f"{label}.stereo")
+    contracts.require_keys(stereo, ("modes", "product_stereo"), label=f"{label}.stereo")
+    modes = contracts.require_sequence(stereo["modes"], f"{label}.stereo.modes")
+    if not modes or any(not _text(mode) for mode in modes):
+        raise contracts.ContractError(f"{label}.stereo.modes must be a non-empty list of ids")
+    if str(stereo["product_stereo"]) not in CORE_PRODUCT_STEREO:
+        raise contracts.ContractError(
+            f"{label}.stereo.product_stereo must be one of {list(CORE_PRODUCT_STEREO)}"
+        )
+
+    regio = content["regio"]
+    contracts.require_mapping(regio, f"{label}.regio")
+    contracts.require_keys(
+        regio, ("enumerate_orientations", "allowed_orientations"), label=f"{label}.regio"
+    )
+    if not isinstance(regio["enumerate_orientations"], bool):
+        raise contracts.ContractError(f"{label}.regio.enumerate_orientations must be a boolean")
+    allowed = contracts.require_sequence(
+        regio["allowed_orientations"], f"{label}.regio.allowed_orientations"
+    )
+    for value in allowed:
+        if str(value) not in ("identity", "swapped"):
+            raise contracts.ContractError(
+                f"{label}.regio.allowed_orientations entries must be 'identity' or 'swapped'"
+            )
+
+    applicability = content["applicability"]
+    contracts.require_mapping(applicability, f"{label}.applicability")
+    contracts.require_keys(
+        applicability, ("description", "counterexamples"), label=f"{label}.applicability"
+    )
+    if not _text(applicability["description"]):
+        raise contracts.ContractError(f"{label}.applicability.description must be non-empty")
+    contracts.require_sequence(
+        applicability["counterexamples"], f"{label}.applicability.counterexamples"
+    )
+
+
+def validate_core_rule_document(document: Mapping[str, Any]) -> None:
+    """Validate a loaded core rule document (envelope + frozen content schema)."""
+
+    contracts.require_mapping(document, "core rule document")
+    if str(document.get("kind")) != "core":
+        raise contracts.ContractError(
+            f"core rule {document.get('rule_id')!r} must declare kind: core"
+        )
+    content = document.get("content")
+    contracts.require_mapping(content, f"core rule {document.get('rule_id')}.content")
+    validate_core_rule_content(content, label=f"core rule {document.get('rule_id')}")
+
+
 # ---------------------------------------------------------------------------
 # JSON projection helpers
 # ---------------------------------------------------------------------------
@@ -1603,6 +1819,8 @@ __all__ = [
     "ACTIVATION_MODES",
     "AtomUID",
     "BondChange",
+    "CORE_EXECUTOR_FAMILIES",
+    "CORE_PRODUCT_STEREO",
     "CompletedReactionGraph",
     "CoreReactionGraph",
     "DIAG_COVERAGE_TRUNCATED",
@@ -1674,6 +1892,8 @@ __all__ = [
     "validate_bond_change",
     "validate_completed_graph",
     "validate_core_graph",
+    "validate_core_rule_content",
+    "validate_core_rule_document",
     "validate_dissipation",
     "validate_inspection",
     "validate_payload",

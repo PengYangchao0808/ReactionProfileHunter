@@ -323,6 +323,79 @@ def test_rule_loader_rejects_bad_envelope(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# core rule content schema (executor <-> chemistry interface)
+# ---------------------------------------------------------------------------
+
+
+def core_rule_content() -> dict:
+    return {
+        "reaction_type": "nitrone_3_2",
+        "executor": "concerted_cycloaddition",
+        "molecularity": [2],
+        "active_species": {
+            "role": "active_species",
+            "smarts": "[O-][N+]=C",
+            "atom_labels": ["O", "N", "Calpha"],
+        },
+        "dipolarophile": {
+            "role": "dipolarophile",
+            "smarts": "C=C",
+            "atom_labels": ["Wa", "Wb"],
+        },
+        "site": {"site_id": "nitrone_C_N_O", "description": "test site"},
+        "bond_formation": [
+            {"between": ["active_species:O", "dipolarophile:Wa"], "order": 1.0},
+            {"between": ["active_species:Calpha", "dipolarophile:Wb"], "order": 1.0},
+        ],
+        "bond_order_changes": [
+            {"between": ["active_species:N", "active_species:Calpha"], "order": 1.0},
+            {"between": ["dipolarophile:Wa", "dipolarophile:Wb"], "order": 1.0},
+        ],
+        "charge_changes": [
+            {"atom": "active_species:N", "to": 0},
+            {"atom": "active_species:O", "to": 0},
+        ],
+        "stereo": {"modes": ["re", "si"], "product_stereo": "unspecified"},
+        "regio": {"enumerate_orientations": True, "allowed_orientations": []},
+        "applicability": {"description": "test scope", "counterexamples": []},
+    }
+
+
+def test_core_rule_content_schema_accepts_minimal_rule() -> None:
+    models.validate_core_rule_content(core_rule_content())
+    document = rules.rule_document(
+        rule_id="test_rule",
+        version="1.0.0",
+        kind="core",
+        family="nitrone_3_2",
+        content=core_rule_content(),
+    )
+    models.validate_core_rule_document(document)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda content: content["bond_formation"].pop(),
+        lambda content: content["bond_formation"][0].update({"order": 2.0}),
+        lambda content: content["active_species"]["atom_labels"].append("N"),
+        lambda content: content.update({"molecularity": [3]}),
+        lambda content: content["stereo"].update({"product_stereo": "maybe"}),
+        lambda content: content["bond_formation"][0].update(
+            {"between": ["active_species:missing", "dipolarophile:Wa"]}
+        ),
+        lambda content: content["regio"].update({"enumerate_orientations": "yes"}),
+        lambda content: content.pop("applicability"),
+    ],
+)
+def test_core_rule_content_schema_rejects_drift(mutation) -> None:
+    content = core_rule_content()
+    mutation(content)
+    with pytest.raises(contracts.ContractError):
+        models.validate_core_rule_content(content)
+
+
+# ---------------------------------------------------------------------------
 # validation report semantics
 # ---------------------------------------------------------------------------
 
