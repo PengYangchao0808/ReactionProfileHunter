@@ -1,0 +1,179 @@
+schema_version: rph_p_rule.v1
+rule_id: peripheral_dissipation_v1
+version: 1.0.0
+kind: dissipation
+family: peripheral
+description: >-
+  First-order peripheral dissipation channels for RPH-P Minimal V1.0.
+  One channel per frozen loss type; a channel is a *trigger*, not a reaction
+  mechanism: the enumerator only emits an edge when the trigger structure is
+  actually present in the core graph / inspection / species candidates.
+  ``verified`` channels are structurally decidable from the frozen inputs;
+  ``provisional`` channels require experimental or additional structural
+  evidence before they may be promoted to an explicit edge.
+
+content:
+  #: Frozen stage -> loss-type taxonomy (must equal models.DISSIPATION_STAGES).
+  taxonomy:
+    stage_1:
+      - GENERATION_LOSS
+      - PRECURSOR_DEGRADATION
+    stage_2:
+      - ACTIVE_SPECIES_LOSS
+      - NON_CORE_COMPETITION
+    stage_3:
+      - PRODUCT_DEGRADATION
+      - REVERSE_PROCESS
+
+  #: One channel per loss type.  ``trigger.structural`` tokens are read by
+  #: ``minimal.dissipation``; an unknown token is a rule-pack error.
+  #:
+  #: * recovery_activation_step  - species_candidates.recovery.steps contains an
+  #:                               activation/condensation step (stage 1 route).
+  #: * precursor_degradation_step- a recovery step classified as degradation.
+  #: * precursor_species          - a precursor/byproduct candidate exists.
+  #: * water_or_protic_medium    - water (byproduct or reagent) is present.
+  #: * alternative_dipolarophile - a second dipolarophile/competitor species is
+  #:                               present outside the core reactants.
+  #: * product_lifetime           - product is present and may degrade in workup.
+  #: * reverse_cycloaddition      - product may revert to reactants.
+  channels:
+    - channel_id: generation_loss_in_situ
+      stage: 1
+      loss_type: GENERATION_LOSS
+      default_kind: EXPLICIT_EDGE
+      trigger:
+        structural:
+          - recovery_activation_step
+        activation_modes:
+          - CONDENSATION
+          - OXIDATION
+      evidence_requirement: >-
+        recovery activation step with complete reactant/product stoichiometry,
+        element conservation, and the documented byproduct (water for
+        in-situ nitrone condensation)
+      descriptor_slots:
+        - delta_g_activation
+        - water_activity
+      compute_class: DESCRIPTOR_ONLY
+      confidence: verified
+      notes: >-
+        Direct activation closes this loss: the active species is already the
+        starting material, so no generation channel exists.
+
+    - channel_id: precursor_degradation
+      stage: 1
+      loss_type: PRECURSOR_DEGRADATION
+      default_kind: HYPOTHETICAL_EDGE
+      trigger:
+        structural:
+          - precursor_degradation_step
+          - precursor_species
+      evidence_requirement: >-
+        explicit degradation step with balanced stoichiometry promotes the
+        channel to EXPLICIT_EDGE; otherwise the channel stays hypothetical with
+        pending evidence
+      descriptor_slots:
+        - precursor_stability
+        - delta_g_degradation
+      compute_class: DESCRIPTOR_ONLY
+      confidence: provisional
+      notes: >-
+        Sensitive precursors (carbonyls, hydroxylamines) may be lost before
+        activation; only a characterized degradation step counts as verified.
+
+    - channel_id: active_species_hydrolysis
+      stage: 2
+      loss_type: ACTIVE_SPECIES_LOSS
+      default_kind: HYPOTHETICAL_EDGE
+      trigger:
+        structural:
+          - water_or_protic_medium
+      evidence_requirement: >-
+        water/protic medium is structural evidence that the active species can
+        be quenched; a characterized loss product would be required for an
+        explicit edge (not available in Minimal V1.0)
+      descriptor_slots:
+        - water_fraction
+        - ph
+      compute_class: NO_COMPUTE
+      confidence: provisional
+      notes: >-
+        Hypothetical in V1.0: no new QC job; only condition descriptors are
+        recorded.
+
+    - channel_id: non_core_competition
+      stage: 2
+      loss_type: NON_CORE_COMPETITION
+      default_kind: HYPOTHETICAL_EDGE
+      trigger:
+        structural:
+          - alternative_dipolarophile
+      evidence_requirement: >-
+        a structurally identified competing dipolarophile/spectator is
+        evidence that a parallel non-core pathway exists; the off-path adduct
+        itself is not enumerated in Minimal V1.0
+      descriptor_slots:
+        - competitor_fraction
+        - relative_rate_proxy
+      compute_class: NO_COMPUTE
+      confidence: provisional
+      notes: >-
+        Hypothetical in V1.0: competitor identity is recorded, the competing
+        product is left to the audit/ML residual workstream.
+
+    - channel_id: product_degradation
+      stage: 3
+      loss_type: PRODUCT_DEGRADATION
+      default_kind: EFFECTIVE_CHANNEL
+      trigger:
+        structural:
+          - product_lifetime
+      evidence_requirement: >-
+        effective channel: observed or expected product loss under the workup
+        protocol; recorded as descriptor slots only, never as a new QC job
+      descriptor_slots:
+        - ph
+        - workup_time_h
+        - temperature_C
+      compute_class: NO_COMPUTE
+      confidence: verified
+      notes: >-
+        Effective channels pool the unresolved product loss; the audit
+        workstream signs the final evidence state.
+
+    - channel_id: reverse_process
+      stage: 3
+      loss_type: REVERSE_PROCESS
+      default_kind: EFFECTIVE_CHANNEL
+      trigger:
+        structural:
+          - reverse_cycloaddition
+      evidence_requirement: >-
+        effective channel: reversible cycloaddition / retro-cycloaddition
+        recorded as a loss of product without a separate QC job
+      descriptor_slots:
+        - equilibrium_fraction
+        - temperature_C
+      compute_class: NO_COMPUTE
+      confidence: provisional
+      notes: >-
+        The reverse reaction regenerates the reactant reference state; it must
+        not be double counted as a separate generation loss.
+
+  #: Mask declarations.  ``direct_activation_closes_generation_loss`` is
+  #: applied by the enumerator from the core graph activation mode; the rule
+  #: only documents that the mask is part of the frozen model.
+  masks:
+    direct_activation_closes_generation_loss: true
+    one_count_per_loss: true
+
+  #: Scoped diagnostics this rule pack may emit (frozen models.diagnostic shape).
+  diagnostics:
+    codes:
+      - DISSIPATION_RULES_MISSING
+      - DISSIPATION_RULE_INCOMPLETE
+      - RECOVERY_ROUTE_INCOMPLETE
+      - RECOVERY_ROUTE_IGNORED
+      - CONSERVATION_FAILED
+      - UNKNOWN_PROCESS
