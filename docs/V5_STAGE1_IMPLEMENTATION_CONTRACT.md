@@ -215,6 +215,22 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   L2 r²SCAN-3c Opt/Freq + ωB97X-3c SP + 双向 IRC；L1 wB97X-D4/def2-SVP +
   revDSD-PBEP86-D4/2021 + def2-TZVPP/C SP）。V5 的 `profile_id` 独立于 V4
   `FidelityProfile`，但要复用 `FidelityProfile` 的字段组织方式（不要改 V4 行为）。
+- **气相是 V5 的默认口径**：`v5.planning.default_solvent` 与各 job 的 `solvent: ""`
+  表示不加隐式溶剂；ORCA 路由不出现 `CPCM(...)`，CREST/xTB 不出现 `--alpb`。
+  一旦写回溶剂名，`solvent_model` 才生效。`None`（未声明）在 QC 层仍表示「继承
+  V4 低层溶剂」，V5 的职责是永远显式声明（空串 = 气相），不得让批跑被 V4 配置
+  悄悄重新溶剂化。资产 `energy.reference` 由路由派生（`gas` / `cpcm(acetone)` /
+  `implicit(<solvent>)`），不得在 stage 代码里硬编码。
+- **TS 初猜不是扫描最高能量帧**：`peb_scan` 之后由
+  `rph_core/v5/planning/ts_seed.py` 复用 V4 的选择器
+  （`rph_core.steps.step2_retro.path_selector`，算法标识
+  `endpoint_knee_shift_midpoint_v1`）在拓扑有效帧上做 knee 锚定、按 knee→端点
+  跨度比例的右移取帧；参数来自 `v5.planning.select`（缺省键回落
+  `SelectionPolicy` 默认值）。选取失败必须带 reason 回落最高能量帧，并在资产
+  `evidence.ts_seed` 里写清 `selection_mode`、`ts_seed_frame_index`、
+  `scan_peak_index`、`knee_frame_index`、`right_shift_A` 与 `rejection_reason`。
+  V5 的扫描是 reactant→product、且几何在**步骤复合物**下标空间（双分子步骤必须
+  把两个反应物一起嵌入），所以拓扑参考是扫描起点几何而不是产物几何。
 
 ### 3.3 F：特征 parquet
 

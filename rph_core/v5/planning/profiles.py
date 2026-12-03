@@ -384,9 +384,12 @@ class V5TheoryProfile:
         frequency_spec = jobs.get("frequency") or geometry_spec
         single_point_spec = jobs.get("single_point") or {}
         bridge_spec = jobs.get("single_point_bridge") or {}
+        # Gas phase is the default: an absent/empty solvent means no implicit
+        # solvation at all, and `solvent_model` only matters when a solvent is
+        # named.  Both values come from config; nothing here hardcodes acetone.
         solvent = _text(
             geometry_spec.get("solvent"),
-            _text(planning_cfg.get("default_solvent"), "acetone"),
+            _text(planning_cfg.get("default_solvent"), ""),
         )
         solvent_model = _text(
             geometry_spec.get("solvent_model"),
@@ -516,7 +519,10 @@ def _resolve_job_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
             resolved[name] = value
         else:
             text = _text(value)
-            if text or name in {"basis", "aux_basis", "route_extras"}:
+            # An explicit empty string is meaningful for ``solvent``: it states
+            # gas phase instead of leaving the key absent (which would look like
+            # a configuration omission in the obligation's audit trail).
+            if text or name in {"basis", "aux_basis", "route_extras", "solvent"}:
                 resolved[name] = text
     if "task" not in resolved:
         raise contracts.ContractError(

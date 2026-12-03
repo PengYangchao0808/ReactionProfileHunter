@@ -836,13 +836,38 @@ v5:
   planning:
     reference_phase: gas
     # Charged/radical species are declared by the graph; the planner does not
-    # guess them.  Solvent blocks are recorded from config for later input
-    # rendering.
-    default_solvent: acetone
+    # guess them.
+    #
+    # Gas phase is the V5 batch default: implicit solvation changed the nitrone
+    # [3+2] barrier by less than the method spread at these levels, and it costs
+    # a CPCM grid for every job.  Set `default_solvent` (and the per-job
+    # `solvent:` keys below) to a named solvent to re-enable it; `solvent_model`
+    # only matters when a solvent is present.
+    default_solvent: ""
     default_solvent_model: CPCM
     irc:
       directions: both
       max_iter: 50
+    # TS starting geometry chosen from the relaxed forming-bond scan by the
+    # reuse of V4's S2 selector (`rph_core/steps/step2_retro/path_selector.py`,
+    # `endpoint_knee_shift_midpoint_v1`): a knee-anchored, span-proportional
+    # right shift over topology-valid frames.  The scan's energy maximum is only
+    # a fallback.  Every key omitted here falls back to SelectionPolicy's
+    # defaults, so an empty block reproduces V4's behaviour exactly.
+    select:
+      # Frames closer than this to the reactant/product end of the scan are not
+      # seed candidates.
+      endpoint_exclusion_frames: 2
+      # A frame must already be this far along the reaction coordinate.
+      min_reaction_progress: 0.35
+      # Peak prominence needed before a maximum may anchor the knee.
+      ts_min_prominence_kcal_mol: 0.40
+      # Seed displacement from the knee toward the product, as a fraction of
+      # the knee->endpoint span, clamped to [min, max] Angstrom.
+      ts_right_shift_base_A: 0.15
+      ts_right_shift_span_fraction: 0.10
+      ts_right_shift_min_A: 0.05
+      ts_right_shift_max_A: 0.40
     conformer:
       # L4 retention rule: relative electronic energy only.  Temperature
       # populations and Gibbs corrections are intentionally not used.
@@ -862,7 +887,7 @@ v5:
           task: conformer_search
           method: GFN2-xTB
           basis: ""
-          solvent: acetone
+          solvent: ""
           solvent_model: ALPB
           energy_window_kcal: 10.0
           retention_rule: electronic_energy_only
@@ -874,7 +899,7 @@ v5:
           basis: ""
           aux_basis: ""
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
       optional_jobs:
         single_point_b97_3c:
@@ -884,7 +909,7 @@ v5:
           method: B97-3c
           basis: ""
           aux_basis: ""
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
 
     L3:
@@ -900,14 +925,14 @@ v5:
           method: XTB2
           basis: ""
           max_cycles: 100
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         frequency:
           engine: orca
           task: NumFreq
           method: XTB2
           basis: ""
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         single_point:
           engine: orca
@@ -917,14 +942,14 @@ v5:
           aux_basis: ""
           route_extras: EnGrad
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         peb_scan:
           engine: orca
           task: scan
           method: GFN2-xTB
           basis: ""
-          solvent: acetone
+          solvent: ""
           solvent_model: ALPB
           stretch_end_angstrom: 3.40
           points: 17
@@ -943,7 +968,7 @@ v5:
           basis: ""
           max_cycles: 100
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         ts_opt:
           engine: orca
@@ -953,7 +978,7 @@ v5:
           basis: ""
           max_cycles: 100
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         frequency:
           engine: orca
@@ -961,7 +986,7 @@ v5:
           method: r2SCAN-3c
           basis: ""
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         single_point:
           engine: orca
@@ -970,7 +995,7 @@ v5:
           basis: ""
           aux_basis: ""
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         single_point_bridge:
           label: bridge_wb97x_3c
@@ -980,7 +1005,7 @@ v5:
           basis: ""
           aux_basis: ""
           grid: DefGrid3
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         irc:
           engine: orca
@@ -989,14 +1014,14 @@ v5:
           basis: ""
           directions: both
           max_iter: 50
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         peb_scan:
           engine: orca
           task: scan
           method: GFN2-xTB
           basis: ""
-          solvent: acetone
+          solvent: ""
           solvent_model: ALPB
           stretch_end_angstrom: 3.40
           points: 17
@@ -1016,7 +1041,7 @@ v5:
           max_cycles: 200
           grid: DefGrid3
           scf: TightSCF
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         ts_opt:
           engine: orca
@@ -1027,7 +1052,7 @@ v5:
           max_cycles: 200
           grid: DefGrid3
           scf: TightSCF
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         frequency:
           engine: orca
@@ -1036,7 +1061,7 @@ v5:
           basis: def2-SVP
           grid: DefGrid3
           scf: TightSCF
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
         single_point:
           engine: orca
@@ -1047,7 +1072,7 @@ v5:
           route_extras: def2-TZVPP/C
           grid: DefGrid3
           scf: TightSCF
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM
       optional_jobs:
         single_point_def2_tzvp:
@@ -1060,5 +1085,5 @@ v5:
           route_extras: def2-TZVP/C
           grid: DefGrid3
           scf: TightSCF
-          solvent: acetone
+          solvent: ""
           solvent_model: CPCM

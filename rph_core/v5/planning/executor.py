@@ -45,6 +45,7 @@ from rph_core.utils import qc_jobs
 from rph_core.utils.qc_models import IRCJobSpec, QCJobSpec, SurfaceScanCoordinate, SurfaceScanSpec
 from rph_core.v5 import contracts
 from rph_core.v5.planning import geometry as geometry_module
+from rph_core.v5.planning import ts_seed as ts_seed_module
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,23 @@ def _job_options(obligation: Mapping[str, Any]) -> dict[str, Any]:
 _XTB_METHODS = {"XTB1", "XTB2", "XTB", "GFN2-XTB", "GFN1-XTB"}
 
 
+def _solvent_options(
+    obligation: Mapping[str, Any],
+) -> tuple[str | None, str | None]:
+    """Return ``(solvent, solvent_model)`` for a V5 job, gas phase by default.
+
+    V5 never inherits the V4 low-level solvation profile: the obligation's own
+    job spec is authoritative, and an absent or empty ``solvent`` means gas
+    phase.  The empty string (not ``None``) is passed downstream so the QC
+    layer can tell "deliberately no solvent" from "caller did not say".
+    """
+
+    options = _job_options(obligation)
+    solvent = str(options.get("solvent") or "").strip()
+    solvent_model = str(options.get("solvent_model") or "").strip() or None
+    return solvent, solvent_model
+
+
 def _qc_spec(
     obligation: Mapping[str, Any],
     *,
@@ -165,7 +183,7 @@ def _qc_spec(
 ) -> QCJobSpec:
     options = _job_options(obligation)
     method = _normalize_method(options.get("method") or obligation.get("method") or "")
-    solvent_model = options.get("solvent_model") or None
+    solvent, solvent_model = _solvent_options(obligation)
     if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
         # ORCA refuses CPCM/PCM with the XTB Hamiltonians; ALPB is the
         # documented semi-empirical solvent model.
@@ -176,7 +194,7 @@ def _qc_spec(
         method=method,
         basis=str(options.get("basis") or obligation.get("basis") or ""),
         aux_basis=str(options.get("aux_basis") or obligation.get("aux_basis") or ""),
-        solvent=options.get("solvent") or None,
+        solvent=solvent,
         solvent_model=solvent_model,
         route=str(options.get("route") or obligation.get("route") or ""),
         route_extras=str(options.get("route_extras") or obligation.get("route_extras") or ""),
@@ -269,6 +287,7 @@ class RealExecutor:
             str(item.get("step_id")): item for item in graph.get("steps") or [] if isinstance(item, Mapping)
         }
         self.map_tables: dict[str, dict[int, int]] = {}
+        self.complex_map_tables: dict[str, dict[int, int]] = {}
         self.outputs_by_obligation: dict[str, Path] = {}
         self.outputs_by_key: dict[tuple[str, str], Path] = {}
         self.ts_output_files: dict[str, Path] = {}
@@ -349,6 +368,36 @@ class RealExecutor:
         path = self.outputs_by_key.get(("species", species_id)) or (directory / "start.xyz")
         return path, map_table
 
+    def _step_complex_geometry(self, step_id: str) -> tuple[Path, dict[int, int]]:
+        """Starting geometry for a step's *complex*, plus its map table.
+
+        A one-reactant step uses that species' geometry.  A multi-reactant
+        (bimolecular) step is embedded as ``reactant_a.reactant_b`` in declared
+        order -- the same index space the TS guess and the PEB scan must share,
+        and the reason the partner molecule cannot simply be dropped.
+        """
+
+        step = self.steps.get(step_id) or {}
+        reactant_ids = [str(item) for item in step.get("reactants") or []]
+        if not reactant_ids:
+            raise ExecutionError(f"step {step_id!r} has no reactants")
+        if len(reactant_ids) == 1:
+            return self._species_geometry(reactant_ids[0])
+        if step_id in self.complex_map_tables:
+            cached = self.outputs_by_key.get(("complex", step_id))
+            if cached is not None and Path(cached).is_file():
+                return Path(cached), dict(self.complex_map_tables[step_id])
+        smiles = [str(self.species[item].get("mapped_smiles") or "") for item in reactant_ids]
+        combined = geometry_module.embed_species(".".join(smiles), seed=self.seed)
+        directory = self.work_dir / "geometry" / "complex" / step_id
+        path = geometry_module.write_xyz(combined.xyz_text, directory / "start.xyz")
+        # Components are ordered exactly as declared, so the combined map table
+        # is valid for every later job on this step.
+        map_table = dict(combined.map_to_xyz)
+        self.complex_map_tables[step_id] = map_table
+        self.outputs_by_key[("complex", step_id)] = path
+        return path, map_table
+
     def _step_geometry(self, step_id: str) -> Path | None:
         return self.prior.get(("ts", step_id)) or self.outputs_by_key.get(("ts", step_id))
 
@@ -361,20 +410,9 @@ class RealExecutor:
             return cached
 
         step = self.steps.get(step_id) or {}
-        reactant_ids = [str(item) for item in step.get("reactants") or []]
-        if not reactant_ids:
+        if not (step.get("reactants") or []):
             raise ExecutionError(f"step {step_id!r} has no reactants; cannot build a TS guess")
-        if len(reactant_ids) == 1:
-            base, map_table = self._species_geometry(reactant_ids[0])
-            map_table = self._map_table(reactant_ids[0])
-        else:
-            # Bimolecular: embed the components together (map numbers are shared
-            # across components, so the XYZ lookup still works).
-            smiles = [str(self.species[item].get("mapped_smiles") or "") for item in reactant_ids]
-            combined = geometry_module.embed_species(".".join(smiles), seed=self.seed)
-            directory = self.work_dir / "geometry" / "complex" / step_id
-            base = geometry_module.write_xyz(combined.xyz_text, directory / "start.xyz")
-            map_table = dict(combined.map_to_xyz)
+        base, map_table = self._step_complex_geometry(step_id)
 
         bonds = obligation.get("reaction_center_bonds") or []
         constraints: list[tuple[int, int, float]] = []
@@ -457,11 +495,8 @@ class RealExecutor:
         step_id = str(obligation.get("step_id") or "")
         species_id = str(obligation.get("species_id") or "")
         if job_type == "peb_scan" and step_id:
-            step = self.steps.get(step_id) or {}
-            reactants = [str(item) for item in step.get("reactants") or []]
-            if reactants:
-                path, _map = self._species_geometry(reactants[0])
-                return path
+            path, _map_table = self._step_complex_geometry(step_id)
+            return path
         if job_type in {"ts_opt", "irc"} and step_id:
             cached = self._step_geometry(step_id)
             if cached is not None:
@@ -722,23 +757,26 @@ class RealExecutor:
         return outcome
 
     def _run_peb_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
-        """Relaxed scan along one forming bond; the energy peak seeds OptTS.
+        """Relaxed scan along the forming bonds; the selector seeds OptTS.
 
         A doubly-constrained pre-optimisation (both new bonds fixed) distorts a
         flexible substrate and lands ~120 kcal above the minimum -- useless as a
-        TS guess.  Scanning **one** bond while the rest relaxes is the PEB idea
-        and gives a chemically meaningful peak.
+        TS guess.  Relaxing the rest of the molecule while the forming bonds are
+        scanned is the PEB idea; the *frame* chosen out of that scan is decided
+        by :mod:`rph_core.v5.planning.ts_seed` (V4's knee-shift selector), not by
+        the energy maximum.
+
+        The scan runs on the step's *complex* geometry, so a bimolecular step
+        scans both partners instead of silently dropping one.
         """
 
         base = self._input_for(obligation)
         step_id = str(obligation.get("step_id") or "")
         species_id = str(obligation.get("species_id") or "")
-        if not species_id and step_id:
-            step = self.steps.get(step_id) or {}
-            reactants = [str(item) for item in step.get("reactants") or []]
-            if reactants:
-                species_id = reactants[0]
-        map_table = self._map_table(species_id) if species_id else {}
+        if step_id:
+            base, map_table = self._step_complex_geometry(step_id)
+        else:
+            map_table = self._map_table(species_id) if species_id else {}
         options = _job_options(obligation)
         bonds = obligation.get("reaction_center_bonds") or []
         pairs: list[tuple[int, int]] = []
@@ -760,14 +798,16 @@ class RealExecutor:
         ) ** 0.5
         start = max(2.8, min(4.0, round(distance, 2)))
         method = _normalize_method(options.get("method") or "XTB2")
-        solvent_model = options.get("solvent_model") or None
+        scan_solvent, solvent_model = _solvent_options(obligation)
         if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
             solvent_model = "ALPB"
         spec = SurfaceScanSpec(
             method=method,
             basis=str(options.get("basis") or ""),
             aux_basis="",
-            solvent=options.get("solvent") or None,
+            # Explicit empty string = gas phase; ``None`` would inherit the V4
+            # low-level solvent in ``resolve_surface_scan_spec``.
+            solvent=scan_solvent,
             solvent_model=solvent_model,
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
@@ -786,26 +826,49 @@ class RealExecutor:
         extra = result.extra or {}
         frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
         energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
-        # The interface only returns ``output_xyz`` for ScanTS; for a plain
-        # relaxed scan the caller picks the highest-energy frame (the TS guess).
-        peak_path: Path | None = None
+        peak_path: Path | None
+        peak_index: int | None = None
         if frames and len(energies) == len(frames):
-            peak_index = max(range(len(energies)), key=lambda index: energies[index])
-            peak_path = frames[peak_index]
-        elif result.output_xyz is not None:
-            peak_path = Path(result.output_xyz)
-        if peak_path is not None and peak_path.is_file():
-            peak_copy = directory / "ts_peak.xyz"
-            shutil.copyfile(peak_path, peak_copy)
-            peak_path = peak_copy
-        ok = result.status == "complete" and peak_path is not None and peak_path.is_file()
+            peak_path, peak_index = ts_seed_module.energy_peak_frame(frames, energies)
+        else:
+            peak_path = Path(result.output_xyz) if result.output_xyz is not None else None
+
+        # The scan's energy maximum is not the TS (see ``ts_seed``): select the
+        # seed with the V4 knee-shift selector over the frames that are on the
+        # path, and keep the peak only as an audited fallback.
+        seed_decision = ts_seed_module.select_ts_seed(
+            frames=frames,
+            energies_hartree=energies,
+            forming_bonds=pairs,
+            reference_xyz=base,
+            policy=ts_seed_module.selection_policy(self.config),
+            source_provenance={
+                "obligation_id": obligation.get("obligation_id"),
+                "step_id": step_id,
+                "scan_bonds": [list(pair) for pair in pairs],
+            },
+        )
+        selected_index = seed_decision.frame_index
+        fallback_reason = seed_decision.rejection_reason
+        selection_path = seed_decision.geometry
+        if selection_path is None:
+            selection_path = peak_path
+            selected_index = peak_index
+        seed_path: Path | None = selection_path
+        if seed_path is not None and seed_path.is_file():
+            seed_copy = directory / (
+                "ts_seed.xyz" if seed_decision.resolved else "ts_peak.xyz"
+            )
+            shutil.copyfile(seed_path, seed_copy)
+            seed_path = seed_copy
+        ok = result.status == "complete" and seed_path is not None and seed_path.is_file()
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="peb_scan",
             level=str(obligation.get("level")),
             obligation_id=str(obligation.get("obligation_id")),
             input_geometry=base,
-            result_geometry=peak_path if peak_path is not None else base,
+            result_geometry=seed_path if seed_path is not None else base,
             output_file=Path(result.output_file) if result.output_file else None,
             energy_hartree=max(energies) if energies else result.energy_hartree,
             converged=True,
@@ -814,6 +877,10 @@ class RealExecutor:
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
+        ts_seed_evidence = seed_decision.to_dict()
+        if seed_decision.rejection_reason is not None:
+            ts_seed_evidence["fallback_reason"] = seed_decision.rejection_reason
+            ts_seed_evidence["fallback_selection_mode"] = ts_seed_module.ENERGY_PEAK_FALLBACK
         outcome.evidence.update(
             {
                 "scan_kind": "relaxed_bond_scan",
@@ -822,11 +889,11 @@ class RealExecutor:
                 "scan_range": [start, 1.70, 13],
                 "scan_frames": len(frames),
                 "scan_peak_energy_hartree": max(energies) if energies else None,
-                "scan_peak_index": (
-                    max(range(len(energies)), key=lambda index: energies[index])
-                    if frames and energies
-                    else None
-                ),
+                "scan_peak_index": peak_index,
+                "ts_seed": ts_seed_evidence,
+                "ts_seed_frame_index": selected_index,
+                "ts_seed_selection_mode": seed_decision.selection_mode,
+                "ts_seed_fallback_reason": fallback_reason,
             }
         )
         if outcome.status == "done" and step_id:
@@ -840,9 +907,10 @@ class RealExecutor:
         base = self._input_for(obligation)
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
         options = _job_options(obligation)
+        crest_solvent = str(options.get("solvent") or "").strip() or None
         runner = CRESTInterface(
             gfn_level=2,
-            solvent=options.get("solvent") or None,
+            solvent=crest_solvent,
             nproc=int(self.resources.get("total_cores") or 1),
             config=dict(self.config),
             energy_window_kcal=options.get("energy_window_kcal"),
@@ -925,6 +993,7 @@ class RealExecutor:
             init_hessian="read" if hessian_name else "calc_anfreq",
             hessian_filename=hessian_name,
         )
+        irc_solvent, irc_solvent_model = _solvent_options(obligation)
         result = qc_jobs.run_irc(
             spec,
             base,
@@ -932,6 +1001,10 @@ class RealExecutor:
             self.config,
             charge=int(obligation.get("charge") or 0),
             spin=int(obligation.get("multiplicity") or 1),
+            # ``""`` = gas phase: without this the IRC interface inherits the V4
+            # low-level solvation profile and silently re-solvates the run.
+            solvent=irc_solvent,
+            solvent_model=irc_solvent_model,
         )
         extra = result.extra or {}
         endpoint_a = Path(extra["endpoint_a_xyz"]) if extra.get("endpoint_a_xyz") else None
@@ -1161,6 +1234,23 @@ def identify_irc_endpoints(
 
 
 
+def _energy_reference(options: Mapping[str, Any]) -> str:
+    """Describe the electronic-energy reference from the job's own options.
+
+    The reference is a property of the *route*, not of the stage: a run without
+    a solvent is gas phase, and the solvent model/solvent name come from config
+    (``v5.levels.*.jobs.*``).  Hardcoding ``cpcm(acetone)`` here would mislabel
+    every gas-phase and every other-solvent run.
+    """
+
+    solvent = str(options.get("solvent") or "").strip()
+    if not solvent or solvent.upper() == "NONE":
+        return "gas"
+    model = str(options.get("solvent_model") or "").strip()
+    model = model or "implicit"
+    return f"{model.lower()}({solvent.lower()})"
+
+
 def build_real_asset(
     *,
     obligation: Mapping[str, Any],
@@ -1254,7 +1344,7 @@ def build_real_asset(
                 "method": _normalize_method(options.get("method") or ""),
                 "basis": options.get("basis") or None,
                 "hartree": float(energy_hartree),
-                "reference": "cpcm(acetone)",
+                "reference": _energy_reference(options),
             }
         ),
         "evidence": evidence,

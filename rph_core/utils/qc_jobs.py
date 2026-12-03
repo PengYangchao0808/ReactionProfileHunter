@@ -143,7 +143,16 @@ def _resolve_orca_interface_for_irc(
     *,
     method: str,
     basis: str,
+    solvent: Optional[str] = None,
+    solvent_model: Optional[str] = None,
 ) -> ORCAInterface:
+    """Build the ORCA interface for an IRC job.
+
+    ``solvent=None`` inherits the project-wide low-level solvent; an explicit
+    value (including the empty string, meaning gas phase) wins.  A caller that
+    deliberately runs without solvation must not silently inherit it.
+    """
+
     optimization = _s3_optimization_config(config)
     resources = dict(config.get("resources", {}) or {}) if isinstance(config, Mapping) else {}
     route_extras = _merge_orca_route_extras(
@@ -151,15 +160,21 @@ def _resolve_orca_interface_for_irc(
         optimization.get("grid", ""),
         optimization.get("scf", ""),
     )
+    if solvent is None:
+        resolved_solvent = str(optimization.get("solvent", "") or "")
+    else:
+        resolved_solvent = str(solvent or "")
+    if solvent_model is None:
+        resolved_model = str(optimization.get("solvent_model", "") or "").strip()
+    else:
+        resolved_model = str(solvent_model or "").strip()
     return ORCAInterface(
         method=method,
         basis=basis,
         aux_basis=str(optimization.get("aux_basis", "") or ""),
         nprocs=int(resources.get("nproc", 1)),
-        solvent=str(optimization.get("solvent", "") or ""),
-        solvent_model=(
-            str(optimization.get("solvent_model", "") or "").strip() or None
-        ),
+        solvent=resolved_solvent,
+        solvent_model=(resolved_model or None),
         route_extras=route_extras,
         scf_maxiter=(
             int(optimization["scf_maxiter"])
@@ -493,8 +508,14 @@ def run_irc(
     subprocess_callback: Optional[Callable[[Any], None]] = None,
     charge: int = 0,
     spin: int = 1,
+    solvent: Optional[str] = None,
+    solvent_model: Optional[str] = None,
 ) -> QCJobResult:
-    """Execute an ORCA IRC calculation for TS endpoint discovery."""
+    """Execute an ORCA IRC calculation for TS endpoint discovery.
+
+    ``solvent=None`` inherits the project-wide low-level solvent; pass ``""``
+    for gas phase (see :func:`_resolve_orca_interface_for_irc`).
+    """
 
     input_xyz = Path(input_xyz).resolve()
     output_dir = Path(output_dir)
@@ -516,6 +537,8 @@ def run_irc(
         config,
         method=resolved_method,
         basis=resolved_basis,
+        solvent=solvent,
+        solvent_model=solvent_model,
     )
     return interface.run_irc(
         spec=resolved_spec,
@@ -611,11 +634,19 @@ def resolve_surface_scan_spec(
     method = str(spec.method or optimization.get("method", "") or "").strip()
     basis = str(spec.basis or optimization.get("basis", "") or "").strip()
     aux_basis = str(spec.aux_basis or optimization.get("aux_basis", "") or "").strip()
-    solvent = str(spec.solvent or optimization.get("solvent", "") or "").strip() or None
-    solvent_model = (
-        str(spec.solvent_model or optimization.get("solvent_model", "") or "").strip()
-        or None
-    )
+    # ``None`` inherits the project-wide low-level solvent; an explicit value
+    # (including the empty string, i.e. gas phase) wins.  A V5 batch that turns
+    # solvation off must not be re-solvated by this inherit rule.
+    if spec.solvent is None:
+        solvent = str(optimization.get("solvent", "") or "").strip() or None
+    else:
+        solvent = str(spec.solvent).strip() or None
+    if spec.solvent_model is None:
+        solvent_model = (
+            str(optimization.get("solvent_model", "") or "").strip() or None
+        )
+    else:
+        solvent_model = str(spec.solvent_model).strip() or None
     route_extras = _merge_orca_route_extras(
         optimization.get("route_extras", ""),
         spec.route_extras,

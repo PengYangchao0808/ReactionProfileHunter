@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -226,3 +226,170 @@ def test_runner_real_executor_writes_non_synthetic_assets(
     assets = capi.read_assets(tmp_path / "run" / contracts.FILE_QC_ASSET)
     assert len(assets["assets"]) == 1
     assert assets["assets"][0]["synthetic"] is False
+
+
+# ---------------------------------------------------------------------------
+# PEB scan: the TS seed comes from the selector, not from the energy maximum
+# ---------------------------------------------------------------------------
+
+#: A barrier whose maximum (frame 10) is NOT the selected seed: the curvature
+#: knee sits at frame 8 and the knee-shift lands on frame 9.
+_SCAN_ENERGIES_KCAL = (
+    0.0, 0.2, 0.5, 1.0, 1.8, 2.8, 3.8, 4.6, 4.9, 4.6, 5.0, 4.2, 3.2
+)
+
+
+def _read_xyz_rows(path: Path) -> tuple[list[str], list[list[float]]]:
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    count = int(lines[0])
+    symbols: list[str] = []
+    coords: list[list[float]] = []
+    for line in lines[2 : 2 + count]:
+        parts = line.split()
+        symbols.append(parts[0])
+        coords.append([float(parts[1]), float(parts[2]), float(parts[3])])
+    return symbols, coords
+
+
+def _fragment_of(coords: list[list[float]], atom: int, *, cutoff: float = 1.8) -> set[int]:
+    """Atoms connected to ``atom`` by a covalent-ish bond (test geometry helper)."""
+
+    def _bonded(i: int, j: int) -> bool:
+        return sum((coords[i][axis] - coords[j][axis]) ** 2 for axis in (0, 1, 2)) ** 0.5 < cutoff
+
+    component = {atom}
+    frontier = [atom]
+    while frontier:
+        current = frontier.pop()
+        for other in range(len(coords)):
+            if other in component:
+                continue
+            if _bonded(current, other):
+                component.add(other)
+                frontier.append(other)
+    return component
+
+
+def _scan_frames(
+    base_xyz: Path,
+    output_dir: Path,
+    pair: tuple[int, int],
+    *,
+    count: int = 13,
+) -> list[Path]:
+    """Write ``count`` frames that close one forming bond across two fragments.
+
+    The fragment that owns the second atom of ``pair`` is translated rigidly, so
+    every intra-fragment bond survives and only the forming contact changes --
+    the topology the selector's drift guard is supposed to see in a real scan.
+    """
+
+    symbols, coords = _read_xyz_rows(base_xyz)
+    left, right = pair
+    moving = _fragment_of(coords, right)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    frames: list[Path] = []
+    anchor = coords[left]
+    for index in range(count):
+        distance = 4.0 - 0.19 * index
+        current = sum((coords[right][axis] - anchor[axis]) ** 2 for axis in (0, 1, 2)) ** 0.5
+        unit = [
+            (coords[right][axis] - anchor[axis]) / (current or 1.0) for axis in (0, 1, 2)
+        ]
+        shift = [
+            anchor[axis] + unit[axis] * distance - coords[right][axis] for axis in (0, 1, 2)
+        ]
+        lines = [f"{len(symbols)}\nframe {index} d={distance:.3f}\n"]
+        for atom, (symbol, row) in enumerate(zip(symbols, coords)):
+            moved = [
+                row[axis] + (shift[axis] if atom in moving else 0.0) for axis in (0, 1, 2)
+            ]
+            lines.append(f"{symbol} {moved[0]:.6f} {moved[1]:.6f} {moved[2]:.6f}\n")
+        path = output_dir / f"scan_{index:02d}.xyz"
+        path.write_text("".join(lines), encoding="utf-8")
+        frames.append(path)
+    return frames
+
+
+def _scan_extras(frames: list[Path], energies_kcal: Sequence[float] | None = None) -> dict[str, Any]:
+    values = list(_SCAN_ENERGIES_KCAL if energies_kcal is None else energies_kcal)
+    hartree = [-100.0 + value / 627.509 for value in values]
+    return {
+        "frames": [str(path) for path in frames],
+        "energies_hartree": hartree,
+        "energy_source": "synthetic_test_scan",
+    }
+
+
+def _peb_pair(executor: executor_module.RealExecutor, obligation: Mapping[str, Any]) -> tuple[int, int]:
+    """XYZ indices of the first forming bond, in the step complex' index space."""
+
+    step_id = str(obligation.get("step_id") or "")
+    _path, table = executor._step_complex_geometry(step_id)
+    first = (obligation.get("reaction_center_bonds") or [])[0]
+    return table[int(first[0])], table[int(first[1])]
+
+
+def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    graph, obligation = _graph_and_obligation("L2", "peb_scan")
+    executor = executor_module.RealExecutor(graph=graph, config={}, run_dir=tmp_path)
+    base_xyz = executor._input_for(obligation)
+    pair = _peb_pair(executor, obligation)
+
+    def fake_scan(spec, input_xyz, output_dir, config, subprocess_callback=None):
+        frames = _scan_frames(Path(input_xyz), Path(output_dir) / "frames", pair)
+        return QCJobResult(
+            status="complete",
+            input_xyz=Path(input_xyz),
+            extra=_scan_extras(frames),
+            orca_version="6.1.1",
+        )
+
+    monkeypatch.setattr(qc_jobs, "run_surface_scan", fake_scan)
+    outcome = executor.execute(obligation)
+
+    assert outcome.status == "done"
+    evidence = outcome.evidence
+    assert evidence["scan_frames"] == 13
+    assert evidence["scan_peak_index"] == 10
+    assert evidence["ts_seed_selection_mode"] == "knee_shifted_ts"
+    assert evidence["ts_seed_frame_index"] == 9
+    assert evidence["ts_seed_frame_index"] != evidence["scan_peak_index"]
+    assert evidence["ts_seed"]["evidence"]["knee_frame_index"] == 8
+    assert evidence["ts_seed_fallback_reason"] is None
+    assert evidence["ts_seed"]["evidence"]["selection_algorithm"] == (
+        "endpoint_knee_shift_midpoint_v1"
+    )
+    assert outcome.result_geometry is not None
+    assert outcome.result_geometry.name == "ts_seed.xyz"
+
+
+def test_peb_scan_records_the_peak_fallback_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    graph, obligation = _graph_and_obligation("L2", "peb_scan")
+    executor = executor_module.RealExecutor(graph=graph, config={}, run_dir=tmp_path)
+    base_xyz = executor._input_for(obligation)
+    pair = _peb_pair(executor, obligation)
+
+    def fake_scan(spec, input_xyz, output_dir, config, subprocess_callback=None):
+        frames = _scan_frames(Path(input_xyz), Path(output_dir) / "frames", pair, count=2)
+        return QCJobResult(
+            status="complete",
+            input_xyz=Path(input_xyz),
+            extra=_scan_extras(frames, energies_kcal=(0.0, 1.0)),
+            orca_version="6.1.1",
+        )
+
+    monkeypatch.setattr(qc_jobs, "run_surface_scan", fake_scan)
+    outcome = executor.execute(obligation)
+
+    assert outcome.status == "done"
+    evidence = outcome.evidence
+    assert evidence["ts_seed_selection_mode"] == "energy_peak_fallback"
+    assert evidence["ts_seed_fallback_reason"] == "insufficient_frames"
+    assert evidence["ts_seed_frame_index"] == 1
+    assert outcome.result_geometry is not None
+    assert outcome.result_geometry.name == "ts_peak.xyz"

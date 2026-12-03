@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **V5 batches run in gas phase.** `v5.planning.default_solvent` and every V5 job
+  spec now declare `solvent: ""`; ORCA routes carry no `CPCM(...)` and CREST/xTB
+  get no `--alpb`. `solvent_model` only matters once a solvent is named. An
+  explicit empty solvent is preserved into the obligation (so the audit trail
+  says "gas", not "unset"), and the QC layer now distinguishes "deliberately no
+  solvent" (`""`) from "caller said nothing" (`None`, which still inherits the V4
+  low-level solvent for V4 callers). Asset `energy.reference` is derived from the
+  route (`gas` / `cpcm(acetone)` / `implicit(<solvent>))` instead of being
+  hardcoded to `cpcm(acetone)`.
+
+- **The OptTS seed comes from V4's S2 selector, not from the scan maximum.** A
+  relaxed scan overshoots along the forming-bond coordinate, so its
+  highest-energy frame sits too far toward the product. `peb_scan` now runs
+  V4's `endpoint_knee_shift_midpoint_v1` selector
+  (`rph_core/v5/planning/ts_seed.py` reuses
+  `rph_core.steps.step2_retro.path_selector`) over the topology-valid frames of
+  the scan and takes the knee-anchored, span-proportional right-shifted frame.
+  The policy comes from `v5.planning.select` (absent keys fall back to
+  `SelectionPolicy` defaults), the choice and its diagnostics are recorded on the
+  asset as `evidence.ts_seed`, and an unresolvable scan falls back to the energy
+  peak **with a reason**. The scan itself now runs on the step's *complex*
+  geometry, so a bimolecular step scans both partners instead of silently
+  dropping one.
+
 ### Added
 
 - **V5 real execution.** `rph-c run --real` dispatches every obligation through
