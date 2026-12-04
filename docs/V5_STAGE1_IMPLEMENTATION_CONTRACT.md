@@ -7,6 +7,18 @@
 
 版本基线：`main @ 3abbaec` + `docs(v5)` 计划提交；V5 包版本 `5.0.0-stage1`。
 
+> **2026-12-04 状态更新（不同于本文最初的非目标）**
+>
+> 1. 真实执行已实现并跑通：`rph-c run --real` 经
+>    `rph_core/v5/planning/executor.py` 路由到 `rph_core.utils.qc_jobs`；
+>    row_039 与 row_051 的 L4/L3/L2 全部 `complete`（各 14/6/4 个义务，0 failed）。
+>    §0「非目标」中「真实 QC 作业执行」一条不再成立，保留作为历史。
+> 2. **四档协议已由项目负责人确认为标准口径**（取代计划表里的 r²SCAN-3c 全表设想）：
+>    L4 = CREST/GFN2 + HF-3c SP；L3 = XTB2 PEB + OptTS/NumFreq + r²SCAN-3c SP；
+>    L2 = B97-3c Opt/OptTS/Freq/IRC + r²SCAN-3c 主单点 + wB97M-V/def2-TZVPP 桥接单点；
+>    L1 = ωB97X-D4/def2-SVP + revDSD-PBEP86-D4/2021（仅锚点）。全部气相。
+>    正文 §3.2 的方法说明以下表为准。
+
 ---
 
 ## 0. 范围与非目标
@@ -210,11 +222,19 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
 - 资产证据校验：minimum 0 个虚频、TS 恰好 1 个目标虚频、IRC 两端身份匹配、
   energy 单位 hartree、`files` 路径相对；S4 失败不得覆盖可用 S3 资产（用
   superseded 状态表达）。
-- V5 profile 的方法/基组必须来自 `config/defaults.yaml` 的新增 `v5:` 段（见计划
-  表：L4 CREST/GFN2 + r²SCAN-3c SP；L3 XTB2 OptTS NumFreq + r²SCAN-3c EnGrad/SP；
-  L2 r²SCAN-3c Opt/Freq + ωB97X-3c SP + 双向 IRC；L1 wB97X-D4/def2-SVP +
-  revDSD-PBEP86-D4/2021 + def2-TZVPP/C SP）。V5 的 `profile_id` 独立于 V4
-  `FidelityProfile`，但要复用 `FidelityProfile` 的字段组织方式（不要改 V4 行为）。
+- V5 profile 的方法/基组必须来自 `config/defaults.yaml` 的新增 `v5:` 段。
+  标准口径（2026-12-04 确认，`b78a5bf` 起）：
+
+  | 等级 | 几何/频率 | 单点 | 备注 |
+  |---|---|---|---|
+  | L4 | CREST/GFN2-xTB 构象搜索 | **HF-3c** 排序 | 产物也做构象系综 |
+  | L3 | XTB2 PEB 扫描 + OptTS/NumFreq | **r²SCAN-3c** | 快速通路，不当结论用 |
+  | L2 | **B97-3c** Opt/OptTS/Freq + 双向 IRC | **r²SCAN-3c** 主 + **wB97M-V/def2-TZVPP** 桥 | wB97M-V 只作相对值 |
+  | L1 | ωB97X-D4/def2-SVP Opt/OptTS/Freq | revDSD-PBEP86-D4/2021 + def2-TZVPP/C | 仅预登记锚点 |
+
+  V5 的 `profile_id` 独立于 V4 `FidelityProfile`，但要复用 `FidelityProfile`
+  的字段组织方式（不要改 V4 行为）。交付时写「L2（B97-3c 几何 / r²SCAN-3c SP /
+  wB97M-V 桥）」，不要裸写「L2」，因为等级标签不再唯一决定方法。
 - **气相是 V5 的默认口径**：`v5.planning.default_solvent` 与各 job 的 `solvent: ""`
   表示不加隐式溶剂；ORCA 路由不出现 `CPCM(...)`，CREST/xTB 不出现 `--alpb`。
   一旦写回溶剂名，`solvent_model` 才生效。`None`（未声明）在 QC 层仍表示「继承

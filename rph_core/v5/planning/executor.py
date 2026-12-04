@@ -203,6 +203,7 @@ def _solvent_options(
 def _qc_spec(
     obligation: Mapping[str, Any],
     *,
+    resources: Mapping[str, Any] | None = None,
     task: str | None = None,
     bond_constraints: Sequence[tuple[int, int, float | None]] = (),
     max_cycles: int | None = None,
@@ -210,6 +211,25 @@ def _qc_spec(
     allow_unconverged: bool = False,
 ) -> QCJobSpec:
     options = _job_options(obligation)
+    # Resources are a V5 concern: without this the ORCA ``%pal``/``%maxcore``
+    # came from the V4 ``resources`` block while CREST used ``v5.resources``,
+    # so ``--resources`` changed the batch width but not the jobs themselves.
+    resource_cfg = dict(resources or {})
+    try:
+        nproc = int(resource_cfg.get("cores_per_worker") or 0)
+    except (TypeError, ValueError):
+        nproc = 0
+    try:
+        memory_gb = int(resource_cfg.get("memory_gb_per_worker") or 0)
+    except (TypeError, ValueError):
+        memory_gb = 0
+    try:
+        safety = float(resource_cfg.get("orca_maxcore_safety", 0.65))
+    except (TypeError, ValueError):
+        safety = 0.65
+    maxcore = (
+        max(1, int(memory_gb * 1024 * safety // nproc)) if nproc and memory_gb else None
+    )
     method = _normalize_method(options.get("method") or obligation.get("method") or "")
     solvent, solvent_model = _solvent_options(obligation)
     if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
@@ -242,6 +262,9 @@ def _qc_spec(
         charge=int(obligation.get("charge") or 0),
         multiplicity=int(obligation.get("multiplicity") or 1),
         timeout=timeout if timeout is not None else options.get("timeout"),
+        nproc=nproc or None,
+        memory=f"{memory_gb}GB" if memory_gb else None,
+        maxcore=maxcore,
         allow_unconverged_geometry=bool(allow_unconverged),
         bond_constraints=tuple((int(a), int(b), (None if c is None else float(c))) for a, b, c in bond_constraints),
     )
@@ -311,6 +334,7 @@ class RealExecutor:
         run_dir: Path,
         prior_dirs: Sequence[Path] = (),
         seed: int = geometry_module.DEFAULT_SEED,
+        resources: Mapping[str, Any] | None = None,
     ) -> None:
         self.graph = graph
         self.config = config
@@ -339,6 +363,12 @@ class RealExecutor:
         for prior in prior_dirs:
             self._load_prior(Path(prior))
         self.resources = dict((config.get("v5", {}) or {}).get("resources", {}) or {})
+        if resources:
+            # An explicit run-time resource plan wins over the config defaults:
+            # otherwise ``--resources`` only changed the batch width.
+            self.resources.update(
+                {key: value for key, value in dict(resources).items() if value is not None}
+            )
         self.default_timeout = int(self.resources.get("timeout_seconds") or 864000)
 
     # -- prior-level geometry cache --------------------------------------
@@ -588,6 +618,7 @@ class RealExecutor:
         directory = self.work_dir / "geometry" / "ts_guess" / step_id
         spec = _qc_spec(
             obligation,
+            resources=self.resources,
             task="opt",
             bond_constraints=constraints,
             max_cycles=200,
@@ -674,7 +705,7 @@ class RealExecutor:
     def _run_geometry_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
-        spec = _qc_spec(obligation, task="opt", timeout=self.default_timeout)
+        spec = _qc_spec(obligation, resources=self.resources, task="opt", timeout=self.default_timeout)
         result = qc_jobs.run_optimization(spec, base, directory, self.config)
         energy = last_scf_energy(result.output_file)
         outcome = JobOutcome(
@@ -788,7 +819,7 @@ class RealExecutor:
         # mode; with the default model Hessian a 26-atom floppy substrate just
         # slides downhill (observed on row_039 at XTB2).
         options_max_cycles = _job_options(obligation).get("max_cycles") or 200
-        spec = _qc_spec(obligation, task="ts_freq", timeout=self.default_timeout)
+        spec = _qc_spec(obligation, resources=self.resources, task="ts_freq", timeout=self.default_timeout)
         spec = replace(
             spec,
             initial_hessian="calculate",
@@ -932,7 +963,7 @@ class RealExecutor:
             if outcome.status == "done":
                 self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
             return outcome
-        spec = _qc_spec(obligation, task=frequency_task, timeout=self.default_timeout)
+        spec = _qc_spec(obligation, resources=self.resources, task=frequency_task, timeout=self.default_timeout)
         result = qc_jobs.run_frequency(spec, base, directory, self.config)
         frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
         imaginary = [value for value in frequencies if value < 0.0]
@@ -1023,12 +1054,12 @@ class RealExecutor:
         ]
         displaced = _write_xyz(symbols, moved, directory / "recovery_start.xyz", f"displaced mode {mode_index}")
         opt_dir = directory / "recovery_opt"
-        spec = _qc_spec(obligation, task="opt", max_cycles=200, timeout=self.default_timeout, allow_unconverged=True)
+        spec = _qc_spec(obligation, resources=self.resources, task="opt", max_cycles=200, timeout=self.default_timeout, allow_unconverged=True)
         opt_result = qc_jobs.run_optimization(spec, displaced, opt_dir, self.config)
         if opt_result.output_xyz is None:
             return None
         freq_dir = directory / "recovery_freq"
-        freq_spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
+        freq_spec = _qc_spec(obligation, resources=self.resources, task="freq", timeout=self.default_timeout)
         freq_result = qc_jobs.run_frequency(freq_spec, Path(opt_result.output_xyz), freq_dir, self.config)
         frequencies = tuple(float(value) for value in (freq_result.frequencies_cm1 or ()))
         imaginary = [value for value in frequencies if value < 0.0]
@@ -1070,7 +1101,7 @@ class RealExecutor:
     def _run_single_point(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
-        spec = _qc_spec(obligation, task="sp", timeout=self.default_timeout)
+        spec = _qc_spec(obligation, resources=self.resources, task="sp", timeout=self.default_timeout)
         result = qc_jobs.run_single_point(spec, base, directory, self.config)
         ok = result.status == "complete" and result.energy_hartree is not None
         outcome = JobOutcome(
@@ -1089,8 +1120,36 @@ class RealExecutor:
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
         if outcome.status == "done":
+            self._attach_population_evidence(outcome, obligation)
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
+
+    def _attach_population_evidence(
+        self, outcome: JobOutcome, obligation: Mapping[str, Any]
+    ) -> None:
+        """Copy orbital energies / charges / bond orders onto the asset.
+
+        The contract asks a single-point asset to carry the electronic-structure
+        evidence, and parsing the raw output later forces every consumer to
+        duplicate ORCA knowledge.  A route that suppresses populations simply
+        leaves the keys absent; nothing here fabricates a value.
+        """
+
+        if outcome.output_file is None or not Path(outcome.output_file).is_file():
+            return
+        try:
+            from rph_core.utils import orca_population  # local import: keeps executor import-light
+
+            payload = orca_population.read_population(Path(outcome.output_file))
+        except Exception as exc:  # noqa: BLE001 - evidence enrichment must not fail a job
+            logger.debug("population parsing failed for %s: %s", outcome.obligation_id, exc)
+            return
+        for key in ("homo_hartree", "lumo_hartree", "charges", "charge_model", "bond_orders", "bond_order_model", "bond_order_index_space"):
+            if key in payload:
+                outcome.evidence[key] = payload[key]
+        atoms = [int(item) for item in obligation.get("reaction_center_atoms") or []]
+        if atoms:
+            outcome.evidence["reaction_center_atoms"] = atoms
 
     def _run_peb_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
         """Relaxed scan along the forming bonds; the selector seeds OptTS.
@@ -1286,7 +1345,11 @@ class RealExecutor:
         runner = CRESTInterface(
             gfn_level=2,
             solvent=crest_solvent,
-            nproc=int(self.resources.get("total_cores") or 1),
+            nproc=int(
+                self.resources.get("cores_per_worker")
+                or self.resources.get("total_cores")
+                or 1
+            ),
             config=dict(self.config),
             energy_window_kcal=options.get("energy_window_kcal"),
         )
@@ -1725,6 +1788,15 @@ def build_real_asset(
         ),
         "evidence": evidence,
         "synthetic": False,
+        # Same field set as a dry-run asset: the two builders disagreeing was
+        # how a real IRC asset ended up with no ``created_utc`` at all.
+        "error": None if outcome.status == "done" else (outcome.error or "execution failure"),
+        "created_utc": contracts.utc_now_iso(),
+        "optional": bool(obligation.get("optional", False)),
+        "method_label": obligation.get("label"),
+        "conformer_scope": obligation.get("conformer_scope"),
+        "charge": int(obligation.get("charge") or 0),
+        "multiplicity": int(obligation.get("multiplicity") or 1),
     }
     if outcome.status != "done" and outcome.error:
         evidence["error"] = outcome.error

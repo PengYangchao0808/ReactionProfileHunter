@@ -85,6 +85,12 @@ GRAPH_HASH_EXCLUDE_KEYS = (
     "notes",
 )
 
+#: Keys that are review/bookkeeping metadata at *any* depth.  The graph keeps
+#: ``review_status`` and ``notes`` on each species/step/pathway, so a top-level
+#: exclusion alone let "pending -> approved" change the chemical content hash
+#: (and, before V5 job keys stopped hashing the graph, every job key with it).
+CONTENT_METADATA_KEYS = frozenset({"review_status", "notes", "source_rows"})
+
 
 # ---------------------------------------------------------------------------
 # Errors
@@ -411,23 +417,41 @@ def hash_json(payload: Any, *, length: int | None = None, drop_none: bool = Fals
     return digest[:length] if length else digest
 
 
+def _strip_content_metadata(value: Any) -> Any:
+    """Recursively drop review/bookkeeping keys from a content payload."""
+
+    if isinstance(value, Mapping):
+        return {
+            key: _strip_content_metadata(item)
+            for key, item in value.items()
+            if key not in CONTENT_METADATA_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [_strip_content_metadata(item) for item in value]
+    return value
+
+
 def content_hash(
     payload: Any,
     *,
     exclude_keys: Iterable[str] = GRAPH_HASH_EXCLUDE_KEYS,
     length: int | None = None,
 ) -> str:
-    """Hash ``payload`` after dropping top-level ``exclude_keys``.
+    """Hash ``payload`` after dropping metadata at every depth.
 
     This is the rule used by the reaction graph content hash: provenance,
-    labels and condition bookkeeping never change the chemical content hash.
+    labels, review bookkeeping and condition notes never change the chemical
+    content hash.  Top-level ``exclude_keys`` are dropped first; the
+    :data:`CONTENT_METADATA_KEYS` (``review_status``/``notes``/``source_rows``)
+    are dropped wherever they appear, because the graph carries them inside
+    each species/step/pathway.
     """
 
     if not isinstance(payload, Mapping):
         raise ContractError("content_hash expects a mapping payload")
     excluded = set(exclude_keys)
     stripped = {key: value for key, value in payload.items() if key not in excluded}
-    return hash_json(stripped, length=length)
+    return hash_json(_strip_content_metadata(stripped), length=length)
 
 
 def file_digest_id(prefix: str, path: Path, *, length: int = 12) -> str:

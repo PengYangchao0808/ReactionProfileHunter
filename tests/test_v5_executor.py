@@ -403,3 +403,105 @@ def test_peb_scan_defaults_to_the_energy_peak(
     assert evidence["ts_seed"].get("knee_shift_diagnostic") is not None
     assert outcome.result_geometry is not None
     assert outcome.result_geometry.name == "ts_seed.xyz"
+
+
+def test_qc_spec_carries_the_v5_resource_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """ORCA ``%pal``/``%maxcore`` must follow ``v5.resources``, not the V4 block."""
+
+    graph, obligation = _graph_and_obligation("L2", "single_point")
+    captured: dict[str, Any] = {}
+
+    def fake_single_point(spec, input_xyz, output_dir, config, subprocess_callback=None):
+        captured["spec"] = spec
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        out = output_dir / "sp.out"
+        out.write_text("FINAL SINGLE POINT ENERGY -321.0\n", encoding="utf-8")
+        return QCJobResult(
+            status="complete",
+            input_xyz=Path(input_xyz),
+            output_file=out,
+            energy_hartree=-321.0,
+            orca_version="6.1.1",
+        )
+
+    monkeypatch.setattr(qc_jobs, "run_single_point", fake_single_point)
+
+    executor = executor_module.RealExecutor(
+        graph=graph,
+        config={},
+        run_dir=tmp_path / "run",
+        resources={"cores_per_worker": 7, "memory_gb_per_worker": 14},
+    )
+    executor.execute(obligation)
+    spec = captured["spec"]
+    assert spec.nproc == 7
+    assert spec.memory == "14GB"
+    assert spec.maxcore == int(14 * 1024 * 0.65 // 7)
+
+    # Without an explicit plan the V5 config section still wins over V4.
+    executor = executor_module.RealExecutor(
+        graph=graph,
+        config={"v5": {"resources": {"cores_per_worker": 5, "memory_gb_per_worker": 10}}},
+        run_dir=tmp_path / "run2",
+    )
+    executor.execute(obligation)
+    spec = captured["spec"]
+    assert spec.nproc == 5
+    assert spec.memory == "10GB"
+    assert spec.maxcore == int(10 * 1024 * 0.65 // 5)
+
+
+_POPULATION_OUT = """\
+ORBITAL ENERGIES
+
+  NO   OCC          E(Eh)            E(eV)
+   0   2.0000     -19.283746      -524.7
+   1   2.0000      -0.610000       -16.6
+   2   2.0000      -0.220000        -6.0
+   3   0.0000      -0.040000        -1.1
+
+MULLIKEN ATOMIC CHARGES
+
+   0 O :   -0.610371
+   1 H :    0.305186
+   2 H :    0.305185
+
+Mayer bond orders larger than 0.100000
+
+B(  0-O ,  1-H ) :   0.9113
+"""
+
+
+def test_single_point_asset_carries_population_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    graph, obligation = _graph_and_obligation("L2", "single_point")
+
+    def fake_single_point(spec, input_xyz, output_dir, config, subprocess_callback=None):
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        out = output_dir / "sp.out"
+        out.write_text(_POPULATION_OUT + "FINAL SINGLE POINT ENERGY -321.0\n", encoding="utf-8")
+        return QCJobResult(
+            status="complete",
+            input_xyz=Path(input_xyz),
+            output_file=out,
+            energy_hartree=-321.0,
+            orca_version="6.1.1",
+        )
+
+    monkeypatch.setattr(qc_jobs, "run_single_point", fake_single_point)
+    executor = executor_module.RealExecutor(graph=graph, config={}, run_dir=tmp_path)
+    outcome = executor.execute(obligation)
+
+    assert outcome.status == "done"
+    evidence = outcome.evidence
+    assert evidence["homo_hartree"] == pytest.approx(-0.22)
+    assert evidence["lumo_hartree"] == pytest.approx(-0.04)
+    assert evidence["charge_model"] == "Mulliken"
+    assert evidence["charges"] == pytest.approx([-0.610371, 0.305186, 0.305185])
+    assert evidence["bond_order_model"] == "Mayer"
+    assert evidence["bond_orders"][0][:2] == [0, 1]
+    assert evidence["bond_orders"][0][2] == pytest.approx(0.9113)
+    assert evidence["reaction_center_atoms"] == list(obligation["reaction_center_atoms"])

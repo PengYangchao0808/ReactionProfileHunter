@@ -335,6 +335,36 @@ def test_plan_jobs_is_deterministic_and_job_key_is_hash_json() -> None:
     assert [item["job_key"] for item in third] == [item["job_key"] for item in first]
 
 
+def test_plan_jobs_ignores_nested_review_bookkeeping() -> None:
+    """Approving a pathway must not invalidate every other job's cache key.
+
+    The cache key used to embed the graph content hash, which included the
+    nested ``review_status``; flipping one pathway to approved therefore
+    re-keyed (and recomputed) the whole batch.
+    """
+
+    first = api.plan_jobs(_graph(), _profile("L2"))
+    approved = _graph()
+    for species in approved["species"]:
+        species["review_status"] = "approved"
+        species["notes"] = "reviewed"
+    for step in approved["steps"]:
+        step["review_status"] = "approved"
+    for pathway in approved["pathways"]:
+        pathway["review_status"] = "approved"
+        pathway["source_rows"] = ["row_synthetic_changed"]
+    second = api.plan_jobs(approved, _profile("L2"))
+    first_keys = {item["job_key"] for item in first}
+    second_keys = {item["job_key"] for item in second}
+    # Nothing was re-keyed: every job planned before the approval is still the
+    # same job afterwards.  Approval may only *add* obligations.
+    assert first_keys <= second_keys
+    assert len(second_keys) > len(first_keys)
+    # Provenance still records which graph revision produced the obligation.
+    assert second[0]["graph_id"] == first[0]["graph_id"]
+    assert second[0]["graph_content_hash"]
+
+
 def test_plan_jobs_requires_a_valid_graph() -> None:
     broken = _graph()
     broken["steps"][0]["reactants"] = ["sp_missing"]
@@ -478,6 +508,88 @@ def test_dry_run_assets_are_byte_stable_for_same_job_key(tmp_path: Path) -> None
     # Every derived value is a pure function of the cache key.
     for job_key, payload in view_first.items():
         assert payload == view_second[job_key]
+
+
+def test_run_reports_incomplete_when_no_pathway_is_approved(tmp_path: Path) -> None:
+    """Four reference jobs must not masquerade as a finished mechanism."""
+
+    graph = _graph()
+    for pathway in graph["pathways"]:
+        pathway["review_status"] = "pending"
+    obligations = _plan("L2", graph)
+    assert not any(item["job_type"] == "ts_opt" for item in obligations)
+
+    out_dir = tmp_path / "run"
+    summary = _run(out_dir, graph=graph, obligations=obligations)
+
+    assert summary["status"] == "incomplete"
+    assert str(summary["incomplete_reason"]).startswith("no_approved_pathway")
+    manifest = json.loads((out_dir / contracts.FILE_RUN_MANIFEST).read_text(encoding="utf-8"))
+    assert manifest["status"] == "incomplete"
+    assert manifest["mechanism"]["pathways_total"] == len(graph["pathways"])
+    assert manifest["mechanism"]["pathways_approved"] == 0
+    assert "ts_opt" in manifest["mechanism"]["required_job_types"]
+    assert "ts_opt" not in manifest["mechanism"]["planned_job_types"]
+    # The assets themselves are still honest: only the reference jobs ran.
+    assert summary["counts"]["done"] == len(obligations)
+
+
+def test_refinement_manifest_mirrors_real_evidence() -> None:
+    """A real asset must not be labelled dry_run nor claim an unmeasured saddle."""
+
+    from rph_core.v5.planning import assets as asset_module
+
+    base = {
+        "asset_id": "qc_ts",
+        "role": "ts",
+        "step_id": "st_demo",
+        "status": "done",
+        "species_id": None,
+        "geometry_sha256": "a" * 64,
+        "profile_id": "v5_L2_b973c_wb97mv_v1",
+        "level": "L2",
+        "run_id": "v5-20261204T000000Z-abcdef",
+        "synthetic": False,
+        "energy": {"method": "r2SCAN-3c"},
+        "evidence": {
+            "irc_endpoints": {"forward": "sp_product", "reverse": "sp_reactant"},
+            "endpoint_ok": True,
+            "identity_ok": True,
+            "n_imag": 1,
+            "ts_mode_valid": True,
+            "frequencies_cm1": [-432.8, 12.0],
+            "imaginary_frequencies_cm1": [-432.8],
+        },
+    }
+    payload = asset_module.refinement_manifest_payload(base, run_id="v5-run-1")
+    assert payload["fidelity"] == "v5_stage1_real"
+    assert payload["run_id"] == "v5-run-1"
+    structure = payload["structures"][0]
+    assert structure["ts_classification"]["stationary_point_class"] == "valid_target_ts"
+    assert structure["irc_status"] == "complete"
+    assert structure["endpoint_ok"] is True
+    assert structure["frequencies_cm1"] == [-432.8, 12.0]
+
+    # Two imaginary modes is not a target TS, whatever the old template said.
+    two_modes = json.loads(json.dumps(base))
+    two_modes["evidence"]["n_imag"] = 2
+    two_modes["evidence"]["imaginary_frequencies_cm1"] = [-432.8, -12.0]
+    structure = asset_module.refinement_manifest_payload(two_modes)["structures"][0]
+    assert structure["ts_classification"]["stationary_point_class"] == "not_valid_target_ts"
+
+    # A mismatched endpoint is recorded as such instead of "complete".
+    mismatched = json.loads(json.dumps(base))
+    mismatched["evidence"]["endpoint_ok"] = False
+    structure = asset_module.refinement_manifest_payload(mismatched)["structures"][0]
+    assert structure["irc_status"] == "endpoint_mismatch"
+
+    # The dry-run manifest stays deterministic: no run id, dry-run fidelity.
+    dry = json.loads(json.dumps(base))
+    dry["synthetic"] = True
+    dry["run_id"] = None
+    payload = asset_module.refinement_manifest_payload(dry)
+    assert payload["fidelity"] == "v5_stage1_dry_run"
+    assert payload["run_id"] is None
 
 
 def test_run_pending_sqlite_idempotency_and_resume_reuse(tmp_path: Path) -> None:

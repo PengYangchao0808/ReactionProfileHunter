@@ -147,6 +147,29 @@ def test_content_hash_ignores_provenance_and_labels() -> None:
     assert c.content_hash(mutated) == baseline
 
 
+def test_content_hash_ignores_nested_review_status_and_notes() -> None:
+    """Approving a pathway is review bookkeeping, not chemistry."""
+
+    graph = _graph_payload()
+    baseline = c.content_hash(graph)
+    mutated = _graph_payload()
+    for species in mutated["species"]:
+        species["review_status"] = "approved"
+        species["notes"] = "chemist reviewed"
+    for step in mutated["steps"]:
+        step["review_status"] = "approved"
+    for pathway in mutated["pathways"]:
+        pathway["review_status"] = "approved"
+        pathway["source_rows"] = ["row_999"]
+        pathway["notes"] = "approval note"
+    assert c.content_hash(mutated) == baseline
+
+    # Chemistry still moves the hash: the bond edit is content.
+    chemistry = _graph_payload()
+    chemistry["steps"][0]["bond_edits"][0]["order"] = 2.0
+    assert c.content_hash(chemistry) != baseline
+
+
 def test_graph_hash_changes_when_chemistry_changes() -> None:
     graph = _graph_payload()
     baseline = c.content_hash(graph)

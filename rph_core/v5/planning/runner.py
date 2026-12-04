@@ -336,6 +336,7 @@ def run_pending(
             config=config,
             run_dir=out_dir,
             prior_dirs=prior_dirs,
+            resources=resource_plan,
         )
 
     def _run_one(obligation: Mapping[str, Any]) -> dict[str, Any]:
@@ -579,7 +580,9 @@ def run_pending(
                     )
                     # TS assets also get a deterministic minimal
                     # refinement_manifest_v1 sidecar for F3 validation.
-                    asset_module.attach_refinement_manifest(asset, out_dir=out_dir)
+                    asset_module.attach_refinement_manifest(
+                        asset, out_dir=out_dir, run_id=run_id
+                    )
                     store.mark_done(job_key, asset_id=asset["asset_id"], owner=owner)
                     store.record_attempt(
                         job_key, status="done", asset_id=asset["asset_id"]
@@ -634,11 +637,38 @@ def run_pending(
         # -- final asset ordering (flushed incrementally for resume) --------
         final_assets = _flush_assets()
 
+        # A level that requires a TS (L3/L2) can only be complete if a TS job was
+        # actually planned.  When every pathway is still unapproved the planner
+        # legitimately has no TS to plan, but reporting "complete" for four
+        # reference jobs is a silent no-op: the run looks finished while no
+        # mechanism exists.  Say so instead.
+        pathways = [
+            pathway
+            for pathway in graph.get("pathways") or []
+            if isinstance(pathway, Mapping)
+        ]
+        approved_pathways = [
+            pathway
+            for pathway in pathways
+            if str(pathway.get("review_status")) == "approved"
+        ]
+        planned_types = {str(obligation.get("job_type")) for obligation in obligation_list}
+        required_types = set(contracts.LEVEL_REQUIRED_JOB_TYPES.get(level, ()))
+        incomplete_reason: str | None = None
+        if "ts_opt" in required_types and "ts_opt" not in planned_types and pathways:
+            incomplete_reason = (
+                "no_approved_pathway_with_a_step: "
+                f"{len(pathways) - len(approved_pathways)} of {len(pathways)} pathways "
+                "are not approved, so no TS job could be planned"
+            )
+
         status = "complete"
         if counts["failed"]:
             status = "partial_failure" if counts["done"] else "failed"
         elif busy_leases:
             status = "partial_failure"
+        elif incomplete_reason is not None:
+            status = "incomplete"
         run_manifest = {
             "schema_version": RUN_MANIFEST_SCHEMA,
             "run_id": run_id,
@@ -649,6 +679,14 @@ def run_pending(
             "resources": dict(resource_plan),
             "counts": dict(counts),
             "status": status,
+            "mechanism": {
+                "pathways_total": len(pathways),
+                "pathways_approved": len(approved_pathways),
+                "pathways_unapproved": len(pathways) - len(approved_pathways),
+                "required_job_types": sorted(required_types),
+                "planned_job_types": sorted(planned_types),
+                "incomplete_reason": incomplete_reason,
+            },
             "obligations": results,
             "failures": failures,
             "assets": [
@@ -684,6 +722,8 @@ def run_pending(
             "resources": dict(resource_plan),
             "counts": dict(counts),
             "status": status,
+            "incomplete_reason": incomplete_reason,
+            "mechanism": dict(run_manifest["mechanism"]),
             "failures": failures,
             "obligations": results,
         }

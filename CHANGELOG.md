@@ -64,8 +64,55 @@
   (0-based indices) in addition to the generic ``i j order`` form. F1's charge
   priority tries Mulliken, then Loewdin (reported as `Loewdin`), then fchk.
 
+### Changed
+
+- **V5 job keys are chemistry-only (`v5_job_key.v2`).** The cache key embedded
+  the graph identity, so approving one pathway (which changes the graph content
+  hash) re-keyed and recomputed the whole batch, and the plan's "an isolated new
+  side edge still hits the cache" rule did not hold. `_cache_key` now carries the
+  reaction type, level, profile, job spec, species identity and step edits only;
+  `graph_id`/`graph_content_hash` moved to the obligation as provenance.
+  Existing run directories hold v1 keys and are treated as historical.
+- **`content_hash` drops metadata at every depth.** The graph stores
+  `review_status`/`notes`/`source_rows` on each species, step and pathway; the
+  old top-level-only exclusion meant "pending -> approved" changed the chemical
+  content hash (and every old job key with it). Stored graphs must be recompiled
+  once (`rph-p compile`) after this change.
+- **V5 resources come from `v5.resources` alone.** `%pal`/`%maxcore` were derived
+  from the V4 `resources` block while CREST used `v5.resources`, so `--resources`
+  changed the batch width but not the jobs. `_qc_spec` now writes
+  `nproc`/`memory`/`maxcore` from the resolved V5 plan, and `--resources` reaches
+  the executor.
+- **A level with no approved pathway is `incomplete`, not `complete`.** L3/L2
+  plan no TS when every pathway is still unapproved; the run used to report
+  success for four reference jobs. The manifest now carries
+  `mechanism.incomplete_reason` and the CLI exits 3.
+
+### Added
+
+- **Electronic-structure evidence on single-point assets.**
+  `rph_core/utils/orca_population.py` reads ORCA's default-level `ORBITAL
+  ENERGIES`, `MULLIKEN/LOEWDIN ATOMIC CHARGES` and Mayer bond-order table; the
+  executor copies HOMO/LUMO, charges, bond orders and the reaction-centre atoms
+  onto the asset evidence instead of forcing every consumer to re-parse the
+  output.
+
 ### Fixed
 
+- **F3 read the optimization seed, not its result.** `asset_geometry` returned
+  the first declared geometry file and the V5 executor writes `input_xyz` before
+  `opt_xyz`, so the TS forming distances (and their asynchronicity) were measured
+  on the scan frame: row_039 reported 2.275/2.275 A with an asynchronicity of
+  4e-7 instead of the optimized 2.329/2.005 A and 0.324 A. Optimized geometries
+  now win, and a declared-but-missing `opt_xyz` still reports missing rather than
+  falling back to the seed.
+- **`refinement_manifest` described dry-run assets as real ones.** The sidecar
+  wrote `fidelity: v5_stage1_dry_run` and `run_id: null` for every asset, and an
+  empty frequency list next to `stationary_point_class: valid_target_ts`. It now
+  mirrors the asset: real fidelity, the run id, the IRC status/endpoint-ok from
+  evidence, and a saddle class derived from the imaginary-mode count.
+- **Real assets lacked `created_utc`/`error`.** The real builder now writes the
+  same field set as the dry-run builder.
 - **Bimolecular scan geometry.** A disconnected dot-embed left the two partners
   wherever ETKDG landed (row_036: a 0.47 A heavy-atom clash), so a relaxed scan
   had no start to relax. `geometry.embed_multi_species` now embeds each reactant

@@ -105,6 +105,11 @@ def _digest(job_key: str, *parts: str) -> int:
 
 
 def _graph_hash(obligation: Mapping[str, Any]) -> str:
+    """Graph content hash as obligation provenance (never part of ``job_key``)."""
+
+    explicit = _text(obligation.get("graph_content_hash"))
+    if explicit:
+        return explicit
     cache_key = _mapping(obligation.get("cache_key"))
     return _text(_mapping(cache_key.get("graph")).get("content_hash"))
 
@@ -658,14 +663,39 @@ def build_asset(
     return asset
 
 
-def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | None:
+def _ts_classification(evidence: Mapping[str, Any]) -> dict[str, Any]:
+    """Classify the saddle from the asset's own evidence, never by assumption."""
+
+    imaginary = _sequence(evidence.get("imaginary_frequencies_cm1"))
+    raw_count = evidence.get("n_imag")
+    try:
+        count = int(raw_count) if raw_count is not None else len(imaginary)
+    except (TypeError, ValueError):
+        count = len(imaginary)
+    mode_valid = evidence.get("ts_mode_valid")
+    if count == 1 and mode_valid is not False:
+        label = "valid_target_ts"
+    elif count == 0:
+        label = "minimum"
+    else:
+        label = "not_valid_target_ts"
+    return {"stationary_point_class": label, "imaginary_mode_count": count}
+
+
+def refinement_manifest_payload(
+    asset: Mapping[str, Any], *, run_id: str | None = None
+) -> dict[str, Any] | None:
     """Build the minimal ``refinement_manifest_v1`` sidecar for a TS asset.
 
     The manifest is written next to the asset so downstream feature extraction
     can validate the geometry hash, theory profile and two-endpoint identity
-    exactly as it would for a real S3/S4 refinement manifest.  It is
-    deterministic (no run id/timestamp) so re-running the dry-run executor
-    produces byte-identical content.
+    exactly as it would for a real S3/S4 refinement manifest.
+
+    A synthetic (dry-run) asset keeps the deterministic fabricated evidence and
+    no run id, so re-running the dry-run executor stays byte-identical.  A real
+    asset mirrors what the executor actually measured: the fidelity label says
+    so, the run id is recorded, and the stationary-point class is derived from
+    the frequency evidence instead of being asserted unconditionally.
     """
 
     if _text(asset.get("status")) != "done":
@@ -686,6 +716,21 @@ def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | No
     level = _text(asset.get("level"))
     frequencies = evidence.get("frequencies_cm1")
     imaginary = evidence.get("imaginary_frequencies_cm1")
+    synthetic = bool(asset.get("synthetic"))
+    if synthetic:
+        endpoint_ok, identity_ok = True, True
+        irc_status = "complete"
+        classification = {
+            "stationary_point_class": "valid_target_ts",
+            "imaginary_mode_count": len(_sequence(imaginary)),
+        }
+    else:
+        endpoint_ok = evidence.get("endpoint_ok")
+        identity_ok = evidence.get("identity_ok")
+        irc_status = "complete" if (forward and reverse) else "unverified"
+        if endpoint_ok is False:
+            irc_status = "endpoint_mismatch"
+        classification = _ts_classification(evidence)
     structure = {
         "id": _text(asset.get("species_id")) or f"{step_id}_ts",
         "role": "ts",
@@ -693,25 +738,30 @@ def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | No
         "profile_id": profile_id,
         "geometry_hash": geometry_sha256,
         "canonical_geometry_hash": geometry_sha256,
-        "irc_status": "complete",
+        "irc_status": irc_status,
         "irc_endpoints": {
             "forward": forward,
             "reverse": reverse,
-            "endpoint_ok": True,
-            "identity_ok": True,
+            "endpoint_ok": endpoint_ok,
+            "identity_ok": identity_ok,
         },
-        "endpoint_ok": True,
-        "identity_status": "ok",
-        "ts_classification": {
-            "stationary_point_class": "valid_target_ts",
-            "imaginary_mode_count": len(_sequence(imaginary)),
-        },
-        "frequencies_cm1": list(_sequence(frequencies)),
-        "canonical_frequencies_cm1": list(_sequence(frequencies)),
-        "imaginary_frequencies_cm1": list(_sequence(imaginary)),
+        "endpoint_ok": endpoint_ok,
+        "identity_status": (
+            "ok" if identity_ok else ("unknown" if identity_ok is None else "mismatch")
+        ),
+        "ts_classification": classification,
         "level": level,
         "method": _text(_mapping(asset.get("energy")).get("method")),
     }
+    # An empty frequency list is a statement of "not measured"; omit both keys
+    # rather than writing ``[]`` next to a class label.
+    measured_frequencies = list(_sequence(frequencies))
+    if measured_frequencies:
+        structure["frequencies_cm1"] = measured_frequencies
+        structure["canonical_frequencies_cm1"] = measured_frequencies
+    measured_imaginary = list(_sequence(imaginary))
+    if measured_imaginary:
+        structure["imaginary_frequencies_cm1"] = measured_imaginary
     # A manifest's ``forming_bonds`` is a geometry-index key too: only write it
     # when the evidence genuinely resolved XYZ pairs, never atom-map numbers.
     forming_bonds = [
@@ -726,17 +776,19 @@ def refinement_manifest_payload(asset: Mapping[str, Any]) -> dict[str, Any] | No
     return {
         "schema_version": "refinement_manifest_v1",
         "stage": level,
-        "fidelity": "v5_stage1_dry_run",
+        "fidelity": "v5_stage1_dry_run" if synthetic else "v5_stage1_real",
         "profile_id": profile_id,
-        "run_id": None,
+        "run_id": None if synthetic else (run_id or asset.get("run_id")),
         "structures": [structure],
     }
 
 
-def attach_refinement_manifest(asset: dict[str, Any], *, out_dir: Path) -> str | None:
+def attach_refinement_manifest(
+    asset: dict[str, Any], *, out_dir: Path, run_id: str | None = None
+) -> str | None:
     """Write the asset's minimal refinement manifest and record its relative path."""
 
-    payload = refinement_manifest_payload(asset)
+    payload = refinement_manifest_payload(asset, run_id=run_id)
     if payload is None:
         return None
     asset_id = _text(asset.get("asset_id"))

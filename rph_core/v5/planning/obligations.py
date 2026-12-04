@@ -38,7 +38,9 @@ from typing import Any
 from rph_core.v5 import contracts
 from rph_core.v5.planning.profiles import EXPECTED_ARTIFACTS, MINIMUM_ROLES
 
-JOB_KEY_SCHEMA = "v5_job_key.v1"
+#: v2: the graph identity left the key (chemistry only).  v1 keys embedded the
+#: graph content hash, so approving one pathway re-keyed the whole batch.
+JOB_KEY_SCHEMA = "v5_job_key.v2"
 OBLIGATIONS_SCHEMA = "obligations.v1"
 
 _SINGLE_POINT_SPECS = {"single_point", "single_point_bridge"}
@@ -272,13 +274,15 @@ class _Planner:
         step: Mapping[str, Any] | None = None,
         conformer_scope: str | None = None,
     ) -> dict[str, Any]:
+        # The graph identity is provenance, not physics: a cache key must not
+        # depend on it.  Including it meant that approving one pathway (which
+        # changes the graph content hash) invalidated every other job, and it
+        # defeated the plan's "an isolated new side edge still hits the cache"
+        # rule.  The chemistry below -- level, profile, spec, species identity,
+        # step edits -- is what actually decides whether a job is the same job.
         payload: dict[str, Any] = {
             "schema_version": JOB_KEY_SCHEMA,
-            "graph": {
-                "graph_id": _text(self.graph.get("graph_id")),
-                "content_hash": self.graph_hash,
-                "reaction_type": _text(self.graph.get("reaction_type")),
-            },
+            "reaction_type": _text(self.graph.get("reaction_type")),
             "level": self.level,
             "profile_id": self.profile_id,
             "job_type": job_type,
@@ -479,6 +483,10 @@ class _Planner:
             "priority": int(priority),
             "optional": bool(optional),
             "cache_key": cache_key,
+            # Provenance only (never hashed into ``job_key``): which revision of
+            # which graph produced this obligation.
+            "graph_id": _text(self.graph.get("graph_id")) or None,
+            "graph_content_hash": self.graph_hash,
         }
         if step is not None:
             obligation["reactants"] = [str(item) for item in _sequence(step.get("reactants"))]
