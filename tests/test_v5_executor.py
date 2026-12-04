@@ -333,8 +333,14 @@ def _peb_pair(executor: executor_module.RealExecutor, obligation: Mapping[str, A
 def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    # ``knee_shift`` is an opt-in A/B policy; the batch default is ``energy_peak``
+    # (see ``test_peb_scan_defaults_to_the_energy_peak``).
     graph, obligation = _graph_and_obligation("L2", "peb_scan")
-    executor = executor_module.RealExecutor(graph=graph, config={}, run_dir=tmp_path)
+    executor = executor_module.RealExecutor(
+        graph=graph,
+        config={"v5": {"planning": {"select": {"ts_seed_policy": "knee_shift"}}}},
+        run_dir=tmp_path,
+    )
     base_xyz = executor._input_for(obligation)
     pair = _peb_pair(executor, obligation)
 
@@ -366,7 +372,7 @@ def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
     assert outcome.result_geometry.name == "ts_seed.xyz"
 
 
-def test_peb_scan_records_the_peak_fallback_with_a_reason(
+def test_peb_scan_defaults_to_the_energy_peak(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     graph, obligation = _graph_and_obligation("L2", "peb_scan")
@@ -388,8 +394,12 @@ def test_peb_scan_records_the_peak_fallback_with_a_reason(
 
     assert outcome.status == "done"
     evidence = outcome.evidence
-    assert evidence["ts_seed_selection_mode"] == "energy_peak_fallback"
-    assert evidence["ts_seed_fallback_reason"] == "insufficient_frames"
-    assert evidence["ts_seed_frame_index"] == 1
+    # The batch default is the PES peak: it is the primary choice, not a fallback.
+    assert evidence["ts_seed_policy"] == "energy_peak"
+    assert evidence["ts_seed_selection_mode"] == "energy_peak"
+    assert evidence["ts_seed_fallback_reason"] is None
+    assert evidence["ts_seed_frame_index"] == evidence["scan_peak_index"] == 1
+    # The knee-shift decision stays available as a diagnostic for A/B work.
+    assert evidence["ts_seed"].get("knee_shift_diagnostic") is not None
     assert outcome.result_geometry is not None
-    assert outcome.result_geometry.name == "ts_peak.xyz"
+    assert outcome.result_geometry.name == "ts_seed.xyz"
