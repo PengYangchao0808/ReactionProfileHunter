@@ -66,6 +66,32 @@
 
 ### Fixed
 
+- **Bimolecular scan geometry.** A disconnected dot-embed left the two partners
+  wherever ETKDG landed (row_036: a 0.47 A heavy-atom clash), so a relaxed scan
+  had no start to relax. `geometry.embed_multi_species` now embeds each reactant
+  separately and places the partner as a ladder: the forming-bond pairs are made
+  parallel at the scan start distance, with a deterministic 10-degree azimuth
+  search that maximises inter-fragment clearance. Anything that is not a
+  two-fragment step with two resolvable cross-fragment bonds keeps the
+  historical dot-embed.
+- **Embedding a fused polycyclic product.** `_embed_molecule` retries with
+  `ignoreSmoothingFailures` and then with tetrahedral nitrogen chirality relaxed
+  (carbon stereocentres stay enforced: pyramidal N flips freely). row_006's
+  product previously failed to embed, taking its conformer search and single
+  point with it.
+- **Failed scan-seeded OptTS.** When the peak frame does not converge to the
+  formation saddle (row_013 opened the forming bonds to ~6 A over 200 cycles),
+  the executor sweeps the next `v5.planning.select.ts_seed_fallback_frames`
+  post-peak frames (default 2, `0` disables) and keeps the first converged
+  one-imaginary-mode saddle. The primary attempt and every sweep trial stay on
+  the asset as `evidence.ts_seed_fallback`; a successful first attempt never
+  pays for the sweep, and a resumed level recovers the frame list from its
+  reused `peb_scan` asset.
+- **Two stale `peb_scan` tests.** They still asserted the pre-`b78a5bf`
+  knee-shift-first behaviour, so `tests/test_v5_executor.py` was red for anyone
+  who ran it (the V4-only CI target never did). The knee-shift test now asks for
+  the policy explicitly and the default test asserts the energy peak.
+
 - **Population-printing route.** `nopop` and `miniprint` are gone from the ORCA
   route: `nopop` suppressed every population table and `miniprint` suppresses
   them as well (an explicit `%output Print[P_Mulliken] 1` does not override it),
