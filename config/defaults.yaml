@@ -874,6 +874,13 @@ v5:
       # The peak is therefore the batch default; knee_shift stays available for
       # A/B work but is not used by default.
       ts_seed_policy: energy_peak
+      # When the scan-seeded OptTS fails (non-converged, or the imaginary mode
+      # is not the formation mode and the fragments slide apart), retry from
+      # the next scan frames after the peak -- toward the product where the
+      # forming bonds are shorter.  row_013 needed this: the 2.66 A peak was a
+      # flat shoulder and 200 OptTS cycles opened the bonds to ~6 A.  0
+      # disables the sweep; the successful path never pays for it.
+      ts_seed_fallback_frames: 2
       # Frames closer than this to the reactant/product end of the scan are not
       # seed candidates.
       endpoint_exclusion_frames: 2

@@ -147,6 +147,27 @@ def _normalize_method(method: str) -> str:
     return _METHOD_ALIASES.get(text.lower(), text)
 
 
+#: Scan frame files written by ``qc_jobs.run_surface_scan`` (``prefix.001.xyz``).
+_SCAN_FRAME_RE = re.compile(r"\.\d{3}\.xyz$")
+
+#: Default number of post-peak frames tried when the scan-seeded OptTS fails.
+_TS_SEED_FALLBACK_FRAMES_DEFAULT = 2
+
+
+def _ts_seed_fallback_frames(config: Mapping[str, Any]) -> int:
+    """How many post-peak scan frames the OptTS fallback may try (0 disables)."""
+
+    v5_cfg = config.get("v5") if isinstance(config, Mapping) else None
+    planning = v5_cfg.get("planning") if isinstance(v5_cfg, Mapping) else None
+    select_cfg = planning.get("select") if isinstance(planning, Mapping) else None
+    raw = select_cfg.get("ts_seed_fallback_frames") if isinstance(select_cfg, Mapping) else None
+    try:
+        value = int(raw) if raw is not None else _TS_SEED_FALLBACK_FRAMES_DEFAULT
+    except (TypeError, ValueError):
+        value = _TS_SEED_FALLBACK_FRAMES_DEFAULT
+    return max(0, value)
+
+
 def _job_options(obligation: Mapping[str, Any]) -> dict[str, Any]:
     options = obligation.get("job_options")
     return dict(options) if isinstance(options, Mapping) else {}
@@ -310,6 +331,8 @@ class RealExecutor:
         self.ts_output_files: dict[str, Path] = {}
         self.frequencies_by_key: dict[tuple[str, str], tuple[float, ...]] = {}
         self.ts_geometries: dict[str, Path] = {}
+        self.scan_frames: dict[str, list[Path]] = {}
+        self.scan_evidence: dict[str, dict[str, Any]] = {}
         self.prior: dict[tuple[str, str], Path] = {}
         if (self.run_dir / "geometry_index.json").is_file():
             self._load_prior(self.run_dir)
@@ -410,6 +433,12 @@ class RealExecutor:
         job_type = str(obligation.get("job_type") or asset.get("job_type") or "")
         species_id = str(obligation.get("species_id") or asset.get("species_id") or "")
         step_id = str(obligation.get("step_id") or asset.get("step_id") or "")
+        if job_type == "peb_scan" and step_id:
+            # A resumed level reuses the scan asset; its frame list and peak
+            # index are what the multi-frame OptTS fallback needs.
+            evidence = dict(asset.get("evidence") or {})
+            if evidence:
+                self.scan_evidence[step_id] = evidence
         if job_type in _GEOMETRY_PRODUCING_JOB_TYPES:
             if species_id and job_type != "peb_scan":
                 self.outputs_by_key[("species", species_id)] = path
@@ -500,7 +529,25 @@ class RealExecutor:
             if cached is not None and Path(cached).is_file():
                 return Path(cached), dict(self.complex_map_tables[step_id])
         smiles = [str(self.species[item].get("mapped_smiles") or "") for item in reactant_ids]
-        combined = geometry_module.embed_species(".".join(smiles), seed=self.seed)
+        # Place the partners with the forming bonds as a ladder.  A plain
+        # dot-embed leaves the disconnected fragments wherever ETKDG lands --
+        # on row_036 that was a 0.47 A heavy-atom clash, which no relaxed scan
+        # can start from.
+        forming_pairs: list[tuple[int, int]] = []
+        step = self.steps.get(step_id) or {}
+        for edit in step.get("bond_edits") or []:
+            if not isinstance(edit, Mapping) or str(edit.get("op")) != "form":
+                continue
+            try:
+                forming_pairs.append((int(edit.get("a")), int(edit.get("b"))))
+            except (TypeError, ValueError):
+                continue
+        if forming_pairs:
+            combined = geometry_module.embed_multi_species(
+                smiles, forming_pairs, seed=self.seed
+            )
+        else:
+            combined = geometry_module.embed_species(".".join(smiles), seed=self.seed)
         directory = self.work_dir / "geometry" / "complex" / step_id
         path = geometry_module.write_xyz(combined.xyz_text, directory / "start.xyz")
         # Components are ordered exactly as declared, so the combined map table
@@ -673,6 +720,69 @@ class RealExecutor:
         else:
             seed_source = "generated_seed"
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        outcome = self._execute_ts_opt(obligation, base, directory, seed_source=seed_source)
+        if outcome.status == "done" or not has_dependency_seed:
+            return self._publish_ts_outcome(obligation, outcome)
+
+        # The scan maximum is not the saddle: it can sit in a flat region where
+        # the formation mode is not the lowest one, so OptTS follows a
+        # dissociation/rotation mode instead (row_013: 200 cycles, forming bonds
+        # opened to ~6 A).  Sweep the frames just after the peak -- toward the
+        # product, where the bonds are shorter -- and keep the first converged
+        # one-imaginary-mode saddle.  Only a failed scan-seeded attempt pays for
+        # this; the successful path is unchanged.
+        fallback_frames = self._ts_fallback_frames(obligation)
+        primary_summary = {
+            "status": outcome.status,
+            "converged": outcome.converged,
+            "n_imag": (outcome.evidence or {}).get("n_imag"),
+            "energy_hartree": outcome.energy_hartree,
+            "error": outcome.error,
+        }
+        attempts: list[dict[str, Any]] = []
+        for index, frame in enumerate(fallback_frames, start=1):
+            trial = self._execute_ts_opt(
+                obligation,
+                frame,
+                directory / "seed_sweep" / f"frame_{index:02d}",
+                seed_source=f"scan_frame_sweep:{frame.name}",
+            )
+            attempts.append(
+                {
+                    "frame": frame.name,
+                    "status": trial.status,
+                    "converged": trial.converged,
+                    "n_imag": (trial.evidence or {}).get("n_imag"),
+                    "energy_hartree": trial.energy_hartree,
+                    "error": trial.error,
+                }
+            )
+            if trial.status == "done":
+                trial.evidence["ts_seed_fallback"] = {
+                    "policy": "scan_frame_sweep",
+                    "primary": primary_summary,
+                    "attempts": attempts,
+                    "selected": frame.name,
+                }
+                return self._publish_ts_outcome(obligation, trial)
+        outcome.evidence["ts_seed_fallback"] = {
+            "policy": "scan_frame_sweep",
+            "primary": primary_summary,
+            "attempts": attempts,
+            "selected": None,
+        }
+        return self._publish_ts_outcome(obligation, outcome)
+
+    def _execute_ts_opt(
+        self,
+        obligation: Mapping[str, Any],
+        base: Path,
+        directory: Path,
+        *,
+        seed_source: str,
+    ) -> JobOutcome:
+        """Run one OptTS+Freq attempt from ``base`` and classify the saddle."""
+
         # OptTS + Freq: the frequency evidence is part of the TS asset contract.
         # A calculated initial Hessian is what makes OptTS follow the *right*
         # mode; with the default model Hessian a 26-atom floppy substrate just
@@ -714,22 +824,62 @@ class RealExecutor:
                 "ts_start_file": str(base),
             }
         )
+        return outcome
+
+    def _publish_ts_outcome(
+        self, obligation: Mapping[str, Any], outcome: JobOutcome
+    ) -> JobOutcome:
+        """Register the chosen saddle for the downstream TS consumers."""
+
+        step_id = str(obligation.get("step_id") or "")
         # Keep the refined saddle even when the mode count is wrong: it is a
         # far better starting point for the next level / IRC than the scan peak.
-        step_id = str(obligation.get("step_id") or "")
         if step_id and outcome.result_geometry is not None:
             self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
             if outcome.output_file is not None:
                 self.ts_output_files[step_id] = outcome.output_file
-            if outcome.result_geometry is not None:
-                self.ts_geometries[step_id] = outcome.result_geometry
-            if outcome.status == "done" and frequencies:
+            self.ts_geometries[step_id] = outcome.result_geometry
+            if outcome.status == "done" and outcome.frequencies_cm1:
                 # OptTS already ran ``Freq`` at this geometry; the standalone
                 # frequency obligation must reuse it instead of recomputing.
-                self.frequencies_by_key[("ts", step_id)] = frequencies
+                self.frequencies_by_key[("ts", step_id)] = outcome.frequencies_cm1
         if outcome.status == "done":
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
+
+    def _ts_fallback_frames(self, obligation: Mapping[str, Any]) -> list[Path]:
+        """Scan frames just after the selected peak, for the OptTS retry."""
+
+        step_id = str(obligation.get("step_id") or "")
+        if not step_id:
+            return []
+        limit = _ts_seed_fallback_frames(self.config)
+        if limit <= 0:
+            return []
+        evidence = self.scan_evidence.get(step_id) or {}
+        peak = evidence.get("ts_seed_frame_index")
+        frames = list(self.scan_frames.get(step_id) or [])
+        if not frames:
+            frames = self._discover_scan_frames(obligation)
+        if not frames or not isinstance(peak, int):
+            return []
+        start = peak + 1
+        end = min(len(frames), start + limit)
+        return frames[start:end]
+
+    def _discover_scan_frames(self, obligation: Mapping[str, Any]) -> list[Path]:
+        """Recover a reused scan's frame files from its job directory."""
+
+        for dependency in obligation.get("depends_on") or []:
+            directory = self.work_dir / "jobs" / str(dependency)
+            if not directory.is_dir():
+                continue
+            frames = sorted(
+                path for path in directory.glob("*.xyz") if _SCAN_FRAME_RE.search(path.name)
+            )
+            if len(frames) >= 3:
+                return frames
+        return []
 
     def _run_frequency(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
@@ -1012,6 +1162,8 @@ class RealExecutor:
         extra = result.extra or {}
         frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
         energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
+        if step_id:
+            self.scan_frames[step_id] = list(frames)
         peak_path: Path | None
         peak_index: int | None = None
         if frames and len(energies) == len(frames):
@@ -1117,6 +1269,8 @@ class RealExecutor:
                 "ts_seed_fallback_reason": fallback_reason,
             }
         )
+        if step_id:
+            self.scan_evidence[step_id] = dict(outcome.evidence)
         if outcome.status == "done" and step_id:
             self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
