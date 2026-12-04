@@ -2262,6 +2262,72 @@ def test_merged_asset_files_resolve_against_their_own_run_dir(tmp_path: Path) ->
     assert declared == run_b / "assets" / "qc_b" / "missing.xyz"
 
 
+def test_asset_geometry_prefers_the_optimized_geometry_over_the_input(tmp_path: Path) -> None:
+    """The seed an optimization started from must never win over its result.
+
+    The V5 real executor declares ``input_xyz`` before ``opt_xyz``, and a
+    first-match rule used to return the seed, so F3's TS forming distances
+    measured the scan frame (asynchronicity ~0) instead of the optimized
+    saddle.
+    """
+
+    from rph_features import sources as sources_module
+
+    run_dir = tmp_path / "run"
+    asset_dir = run_dir / "assets" / "qc_ts"
+    asset_dir.mkdir(parents=True)
+    (asset_dir / "input.xyz").write_text(
+        "2\nseed\nC 0.0 0.0 0.0\nH 2.275 0.0 0.0\n", encoding="utf-8"
+    )
+    (asset_dir / "opt.xyz").write_text(
+        "2\noptimized\nC 0.0 0.0 0.0\nH 2.329 0.0 0.0\n", encoding="utf-8"
+    )
+    payload = {
+        "schema_version": "qc_asset.v1",
+        "assets": [
+            {
+                "asset_id": "qc_ts",
+                "status": "done",
+                "files": [
+                    {"kind": "input_xyz", "path": "assets/qc_ts/input.xyz"},
+                    {"kind": "opt_xyz", "path": "assets/qc_ts/opt.xyz"},
+                ],
+            }
+        ],
+        "asset_work_dirs": {"qc_ts": str(run_dir)},
+    }
+    ctx = sources_module.normalize_asset_index(payload, work_dir=tmp_path / "cwd")
+    geometry, path = sources_module.asset_geometry(ctx, ctx.assets[0])
+
+    assert Path(path) == asset_dir / "opt.xyz"
+    assert geometry is not None
+    assert geometry.atoms[1][1] == pytest.approx(2.329, abs=1e-9)
+
+    # A geometry-only asset (no optimized result declared) still resolves its
+    # input.  A *declared but missing* opt_xyz keeps returning missing instead
+    # of silently falling back to the seed: that fallback is what hid the bug.
+    geometry_only = {
+        "asset_id": "qc_seed",
+        "status": "done",
+        "files": [{"kind": "input_xyz", "path": "assets/qc_ts/input.xyz"}],
+    }
+    payload["assets"].append(geometry_only)
+    payload["asset_work_dirs"]["qc_seed"] = str(run_dir)
+    ctx = sources_module.normalize_asset_index(payload, work_dir=tmp_path / "cwd")
+    by_id = {asset["asset_id"]: asset for asset in ctx.assets}
+    geometry, path = sources_module.asset_geometry(ctx, by_id["qc_seed"])
+    assert Path(path) == asset_dir / "input.xyz"
+    assert geometry is not None
+    assert geometry.atoms[1][1] == pytest.approx(2.275, abs=1e-9)
+
+    (asset_dir / "opt.xyz").unlink()
+    ctx = sources_module.normalize_asset_index(payload, work_dir=tmp_path / "cwd")
+    by_id = {asset["asset_id"]: asset for asset in ctx.assets}
+    missing_geometry, missing_path = sources_module.asset_geometry(ctx, by_id["qc_ts"])
+    assert missing_geometry is None
+    assert Path(missing_path) == asset_dir / "opt.xyz"
+
+
 def test_resolve_asset_path_prefers_existing_candidate_over_cwd(tmp_path: Path) -> None:
     from rph_features import sources as sources_module
 

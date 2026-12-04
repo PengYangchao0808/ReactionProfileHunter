@@ -532,6 +532,22 @@ _GEOMETRY_FILE_KINDS = frozenset(
     }
 )
 
+#: Which declared geometry wins when an asset carries several.  The optimized
+#: geometry is the physical object; ``input_xyz`` is only the seed an
+#: optimization or scan started from.  Declaration order must not decide this:
+#: the V5 real executor always writes ``input_xyz`` before ``opt_xyz``, so a
+#: first-match rule silently measured the seed (row_039 reported 2.275/2.275 A
+#: with asynchronicity ~0 instead of the optimized 2.329/2.005 A).
+_GEOMETRY_FILE_PRIORITY = (
+    "opt_xyz",
+    "canonical_xyz",
+    "ts_xyz",
+    "conformer_xyz",
+    "geometry",
+    "xyz",
+    "input_xyz",
+)
+
 
 def asset_geometry(ctx: AssetContext, asset: Mapping[str, Any]) -> tuple[XyzGeometry | None, str | None]:
     """Return ``(geometry, declared_path)`` for an asset.
@@ -539,15 +555,21 @@ def asset_geometry(ctx: AssetContext, asset: Mapping[str, Any]) -> tuple[XyzGeom
     Only declared files are consulted (never directories are scanned).  A
     missing or malformed file simply yields ``(None, path)`` so callers can emit
     ``missing`` with an explicit reason instead of failing the extraction.
+
+    An optimized geometry always wins over the input it was computed from; see
+    :data:`_GEOMETRY_FILE_PRIORITY`.
     """
 
-    candidates = [
-        find_asset_file(ctx, asset, kinds=_GEOMETRY_FILE_KINDS, must_exist=False),
-        find_asset_file(ctx, asset, suffixes=(".xyz",), must_exist=False),
-    ]
-    for path in candidates:
-        if path is None:
-            continue
+    paths: list[Path] = []
+    for kind in _GEOMETRY_FILE_PRIORITY:
+        path = find_asset_file(ctx, asset, kinds=(kind,), must_exist=False)
+        if path is not None and path not in paths:
+            paths.append(path)
+    fallback = find_asset_file(ctx, asset, suffixes=(".xyz",), must_exist=False)
+    if fallback is not None and fallback not in paths:
+        paths.append(fallback)
+
+    for path in paths:
         if not path.is_file():
             return None, str(path)
         try:
