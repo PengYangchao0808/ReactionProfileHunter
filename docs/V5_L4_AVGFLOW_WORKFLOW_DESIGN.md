@@ -8,15 +8,31 @@
 
 ---
 
+## 0.4　2026-12-07 变更：拆成两个 job（GPU 生成 / CPU 计算）
+
+集群的 GPU 节点与 CPU 节点通常分开计费；一个任务里同时申请 GPU 和 CPU 会浪费卡时。因此 L4 拆成两个可独立调度、独立重算的 job：
+
+| Job | job_type | resource_class | 内容 | 输出 |
+|---|---|---|---|---|
+| A | `conformer_generate` | `gpu` | 只跑 AvgFlow 4096 raw | `raw.xyz` + `generation_manifest.json` |
+| B | `conformer_search` | `cpu` | stereo → GFN2 → dedup → 6 kcal → thermo → G-only 系综 | `candidates.xyz`、`conformers.xyz`、`thermo.json`、`best_conformer.xyz` |
+
+- B 依赖 A；F2 仍只读 B 的 `conformer_search` 资产，契约不变。
+- 提交方式：GPU 节点 `rph-c run --class gpu --level L4`；CPU 节点 `rph-c run --class cpu --level L4`；共享 `--out` 与 ledger。
+- 重算：`--recompute generate|search|thermo|all`；`--recompute generate` 递增 `recompute_epoch`，CPU job_key 失效；执行时再校验 raw hash。
+- 本节优先于 §3.1/§3.3/§6 里“单 obligation”的旧描述；详细任务见 [`V5_L4_AVGFLOW_DEVELOPMENT_PLAN.md`](V5_L4_AVGFLOW_DEVELOPMENT_PLAN.md)。
+
+---
+
 ## 0.5　定稿：纯替换 + 4096 原始种子（本次采用）
 
 > 前提：**L4 不再调用 CREST**，每个 species 固定生成 **4096 个原始 AvgFlow 帧（seed）**；立体化学过滤后实际可用帧数由产率决定。若“4096”你指的是“过滤后可用 4096 帧”，生成量需要除以产率（039_1 约 5.3×），与“固定 4096 种子”冲突——下面的定稿按 **4096 raw** 设计。
 
-### 0.5.1 固定流水线（无自适应、无回退）
+### 0.5.1 固定流水线（开发机合并视图；生产按 §0.4 拆两个 job）
 
 ```text
 [0] preflight（硬门禁）
-     GPU / checkpoint sha256 / 单片段 / natoms≤200 / 元素白名单 / 立体化学显式
+     GPU / checkpoint sha256 / 单片段 / natoms<100 / 元素白名单 / 立体化学显式
      → 任一失败：该 species 直接 failed，不生成、不回退
 [1] generate：固定 4096 raw，2×2048 轮（可 4×1024）
      Euler 100 步，uniform，batch 64→32→16
@@ -46,7 +62,7 @@
 | 情况 | 处置 |
 |---|---|
 | GPU/CUDA 缺失、OOM 降级后仍失败、checkpoint 缺失/哈希不符 | species `failed`，`error` 写具体原因；不生成任何“看起来 done”的资产 |
-| natoms > 200、多片段、元素不在 35 元素白名单、立体化学未指定 | preflight `failed`，不进入 GPU |
+| natoms ≥ 100、多片段、元素不在 35 元素白名单、立体化学未指定 | preflight `failed`，不进入 GPU |
 | `accepted < min_accepted`（默认 128） | `failed`，reason=`low_stereo_yield`；不拿 100 来个构象硬做 F2 |
 | `128 ≤ accepted < 512` | `done`，`quality_tier="low_yield"`，evidence 写 yield/原因；F2 照常计算，ML 侧可据此降权/剔除 |
 | `accepted ≥ 512` | `done`，`quality_tier="normal"` |
@@ -203,6 +219,7 @@ v5:
 - 训练分布：GEOM-Drugs；本批含 Si/TBS 保护基，属分布外。
 - 硬件：1070 Ti 8 GB（Pascal）实测可跑；3.4–4.0 构象/s（68 原子、100 步）。
 - 输出原子序 = `Chem.AddHs(Chem.MolFromSmiles(input_smiles))` 的原子序；与 CREST 的 XYZ 序不同（基准里用 `rdDetermineBonds + GetSubstructMatch` 做的映射）。
+- **适用范围：natoms < 100**。AvgFlow 的 `data_utils.py:163,178` 在 `num_nodes >= 100` 时切到 ARPACK（随机起始向量、可能不可复现），所以本工作流严格拒绝 ≥100 原子的体系；99 原子的成本按 68 原子的 1.5–2× 估，pilot 实测。
 
 ### 2.2 基准报告的关键数字
 
@@ -313,7 +330,7 @@ obligation: conformer_search (level=L4, role=active_species|product, engine=avgf
 │
 ├─ [0] preflight（硬门禁）
 │    ├─ GPU lease + jax.default_backend()=="gpu"
-│    ├─ 单片段、natoms≤200、元素白名单、charge/multiplicity
+│    ├─ 单片段、natoms<100、元素白名单、charge/multiplicity
 │    ├─ 立体化学目标（mapped_smiles，排除 N）+ E/Z；未指定 → 失败/枚举
 │    ├─ checkpoint / venv / sha256
 │    └─ 固定预算：4096 raw，2×2048 轮
@@ -367,14 +384,13 @@ obligation: conformer_search (level=L4, role=active_species|product, engine=avgf
 | 5 best | `thermo.json` 或第 1 帧 | `best_conformer.xyz` | 无 | 秒级 |
 | 6 evidence | 全部 | `qc_asset` 证据 | — | 秒级 |
 
-### 3.3 为什么放在一个 obligation 内部，而不是拆成多个 job
+### 3.3 为什么拆成两个 job（2026-12-07 定稿）
 
-- **契约零改动**：`qc_asset.v1` 的 `job_type` 仍是 `conformer_search`，F2 的 `conformer_job_types` 不用改。
-- **中间产物没有独立消费者**：raw 系综和逐构象 opt 只服务本次 job；拆成 job 会引入三套 job_key、依赖链和资产，收益低。
-- **resume 仍能做**：`job_key` 不变，内部用 `round_r/manifest.json` 与 `opt/<conf_id>/` 做阶段级 checkpoint；重试只补缺失部分。
-- **将来可拆**：若 L3/L2 也需要构象系综，再把 `generate`/`relax` 提成独立 job 类型，届时改 `contracts` 与 F2 的 `conformer_job_types`。
-
-**不要顺手扩 per-conformer SP**：`ranked_retained_conformers` 现在是死元数据；真展开会让 L4 义务数从 2 变 2+N，且 F3 的 `sources.py` 取能量是“按 asset_id 字典序取第一”而不是“取最低”（`SURFACE_MEMO` §3），会静默选错构象。首期保持“每个物种一条 best SP”。
+- **集群资源**：GPU 任务只做 AvgFlow，不跑 xTB/ORCA；CPU 任务不申请 GPU。GPU 卡时不被 GFN2/热化学占用。
+- **重算边界**：GPU 重算只重生成 raw；CPU 重算复用 raw；thermo 重算复用 6 kcal 候选。等价于把“重算”做成 stage 级能力。
+- **F2 契约**：CPU job 仍叫 `conformer_search`，F2 的 `conformer_job_types` 不动；`conformer_generate` 只作为上游 provenance。
+- **缓存失效**：CPU job_key 在计划层含 GPU job_key + `recompute_epoch`；GPU 重算 → epoch 变 → CPU key 变；执行时再校验 raw manifest hash。
+- **依赖**：CPU job 缺 raw 时 `waiting_dependency`，不失败、不占 lease；GPU 完成后 resume 即可。
 
 ### 3.4 与 CREST 的逐项对齐
 
@@ -698,7 +714,7 @@ mRRHO 是主成本；`HF-3c` 与 `mRRHO` 都按 1 core/job 并行，20 路是这
 - species 的 SMILES 若存在未指定的手性中心或 E/Z（`FindPotentialStereo` 返回 `NoSpecified`），先 `EnumerateStereoisomers` 枚举，或直接失败；不能把 E/Z 不同的分子混进同一系综。
 - 单片段检查：AvgFlow 的 `SMILES_to_safeSMILES` 断言不含 `.`；L4 的 role 都是单 species，preflight 直接拒绝多片段。
 - 元素白名单：`data_utils.py:45-48` 只认 35 种元素；不在表里的元素直接失败（`KeyError: 'Sn'`），不要等 JAX 抛。
-- `natoms ≤ max_n`（默认 200）；超过时 diffrax 会抛 `Terms are not compatible with solver!`，看不出是原子数问题，必须预检。
+- **只处理 natoms < 100 的体系**（本批最大 68，留有余量）。`data_utils.py:163,178` 在 `num_nodes >= 100` 时切到 ARPACK（随机起始向量、可能不可复现），所以用 **严格小于 100** 的上限，避免这条分支；同时 `max_n` 取 `natoms`，不 padding 到 200。超过时 diffrax 会抛 `Terms are not compatible with solver!`，看不出是原子数问题，必须预检。
 
 ---
 
@@ -720,7 +736,7 @@ v5:
     n_steps: 100
     solver: euler
     t_schedule: uniform
-    max_atoms: 200
+    max_atoms_exclusive: 100   # natoms 必须 < 100（避开 ARPACK 分支）
     timeout_seconds: 5400                  # 单 species 单轮生成
     gpu_lease_seconds: 3600
     fallback_engine: null                  # 纯替换：绝不回退 CREST
@@ -828,8 +844,9 @@ v5:
 - `v5.resources.gpu_devices: 1`；生成阶段用文件锁（`<out_dir>/.avgflow_gpu.lock`，`fcntl.flock`）拿租约，写完 `round_r/manifest.json` 后释放，精修阶段不占 GPU。
 - 拿不到租约：job 记 `lease_busy`，由 `run_pending` 的既有 lease/retry 语义处理（不要忙等）。
 - 一个 GPU 进程只允许一个；8 GB 下 batch 64 是实测值，OOM 依次降 32/16，仍 OOM 则失败。batch 阶梯不改变样本（同一 key 下前几帧差 ~2e-6 Å），只是吞吐旋钮，但 `batch_size` 要写进 manifest。
-- **`model.max_n` 必须等于 loader 的 `max_n`**（`ConditionBlock` 用 `self.max_n` repeat 条件，`feature_factory.py:106,109`）；取 `natoms` 最省算力，取 200 会按 `(200/nat)²` 付注意力开销。每个新 `nat` 编译 18–20 s；**同 `nat` 的物种不要 `clear_caches()`**，复用编译结果。
-- 当前 `max_workers=1`（`config/defaults.yaml:877-884`），单 worker 内 GPU/CPU 串行；若将来提高并发，GPU 锁 + 精修 worker 池可以重叠（一行在生成时，另一行在精修），但**不要**同时跑两个 GPU 进程。
+- **`model.max_n` 必须等于 loader 的 `max_n`**（`ConditionBlock` 用 `self.max_n` repeat 条件，`feature_factory.py:106,109`）；取 `natoms`（<100）最省算力，不要 padding 到 200。每个新 `nat` 编译 18–20 s；**同 `nat` 的物种不要 `clear_caches()`**，复用编译结果。
+- 生产按 §0.4 拆成 `conformer_generate`（GPU）与 `conformer_search`（CPU）两个 job，分别提交到对应节点；开发机才用 `--class all` 在单节点顺序跑。
+- 若同一节点同时跑，**不要**同时启动两个 GPU 进程；文件锁租约仍然保留。
 
 ### 6.2 恢复
 
@@ -844,7 +861,7 @@ v5:
 |---|---|---|
 | 无 GPU / CUDA 不可用 | preflight 里 `jax.default_backend() != "gpu"` | **exit 10**；纯替换下直接 failed，不回退 CREST |
 | 生成 OOM | JAX `RESOURCE_EXHAUSTED` | batch 64→32→16 重试；仍失败 → **exit 11** |
-| `nat > max_n` | preflight | **exit 12**；不要等 diffrax 抛 `Terms are not compatible with solver!` |
+| `natoms >= 100` | preflight | **exit 12**；不要等 diffrax 抛 `Terms are not compatible with solver!` |
 | 权重路径/哈希不符 | preflight 存在性 + 字节数 + sha256 | **exit 13**；官方 config 写 `avgflow_64m_ckpt.pkl`，盘上是 `avgflow_64m.pkl`，必须显式配 |
 | 元素不在白名单 | preflight `Symbol` | 失败（`KeyError: 'Sn'` 不可达）；35 元素白名单见 `data_utils.py:45-48` |
 | 坐标非有限/原子数不符 | 读 XYZ 时校验 | 丢弃该帧并计数；异常帧 >1% → 整轮失败 |
@@ -884,7 +901,7 @@ v5:
 - 一条边 ≈ 1 个 active species（accepted ~6144）+ 1 个 product（accepted ~2048）≈ **2.5 h 空载 / 3.7–5.0 h 预算（20 核）**。
 - 11 条边、按 2 物种/边：**27 h 空载 / 40–55 h 预算（20 核）**。若机器有 40 个物理核（本机是 20 核 + SMT），可再降约 40%。
 - 对照：现状 CREST 13 物种 55.1 h，全批 58–98 h；最坏单物种 12.6 h。AvgFlow 方案的优势是**方差小**（每个物种都有上界），不是每个物种都更快。
-- GPU 占用：每物种 20–40 min；若 24 物种，GPU 总占用 8–16 h，其余时间空闲。若想压总墙钟，可让一个 worker 生成、另一个 worker 精修（可选，非首期）。
+- 双 job 后 GPU 占用：每物种约 21 min（4096 raw）；24 物种 GPU 队列约 8–9 h。CPU 队列约 1.5–1.8 h/物种（top100），24 物种约 36–43 h；两条队列可并行，GPU 不等待 CPU。
 - **定稿 4096 raw 口径**：每 species 约 0.9 h 空载 / 1.2–1.5 h 预算（68 原子、产率 1.0）；24 species 约 17–24 h（20 物理核），详见 §0.5.4。
 
 ### 7.3 存储
@@ -974,18 +991,18 @@ CI 目前只跑 4 个 V4 文件（`.github/workflows/ci.yml:45-50`），V5 新�
 |---|---|
 | `scripts/v5/avgflow_generate.py` | 新增（在 avgflow venv 里跑；写 `raw.xyz` + `manifest.json`，不落官方 pickle） |
 | `rph_core/utils/avgflow_interface.py` | 新增（subprocess/哈希/超时/GPU preflight；**不得 import jax/flax**，主环境没有这些依赖） |
-| `rph_core/utils/qc_jobs.py` | 新增 `run_conformer_search`（engine 分派 crest/avgflow）与 `run_xtb_ensemble`（mode=opt/sp）；`run_single_point` 保持 ORCA-only |
+| `rph_core/utils/qc_jobs.py` | 新增 `run_xtb_ensemble`（opt/sp）与 `run_hf3c_ensemble`；`run_single_point` 保持 ORCA-only |
 | `rph_core/utils/xtb_runner.py` | 补 `--sp` 原语；支持每帧独立 work_dir（`xtbopt.xyz` 名固定，不能共用） |
 | `rph_core/utils/conformer_ensemble.py` | 新增纯函数：能量窗、对称性 RMSD 去重、排序、多帧 XYZ 写出（无 subprocess） |
 | `rph_core/utils/thermo_ensemble.py` | 新增：HF-3c SP + xTB mRRHO 的批量编排、G/布居计算、`thermo.json`（纯聚合，不直接 subprocess） |
-| `rph_core/v5/planning/conformer/__init__.py`、`avgflow.py` | 新增（五阶段编排：generate/stereo/relax/dedup/select/evidence） |
-| `rph_core/v5/planning/executor.py` | `_run_conformer_search` 改调 `qc_jobs.run_conformer_search`；engine/version 取自 obligation；补 `n_retained/retention_rule/...` 证据 |
-| `rph_core/v5/planning/profiles.py` | `parameters` 进入 `_JOB_SPEC_FIELDS`；L4 profile id/描述；`conformer_roles` 覆盖加 `normalized == "L4"` 守卫 |
-| `rph_core/v5/planning/obligations.py` | `parameters` 进入 `_JOB_SPEC_CACHE_FIELDS` |
-| `rph_core/v5/contracts.py` | `LEVEL_DESCRIPTIONS["L4"]` 改为 AvgFlow + HF-3c + active_species/product |
-| `config/defaults.yaml` | `v5.avgflow`、`engine_versions.avgflow`、L4 job、`xtb_ensemble_workers` |
+| `rph_core/v5/planning/conformer/__init__.py`、`generate.py`、`refine.py` | 新增：GPU job（AvgFlow + raw）与 CPU job（stereo/GFN2/6 kcal/thermo/G-only 系综） |
+| `rph_core/v5/planning/executor.py` | 两个 job 分派：`conformer_generate` → GPU 编排；`conformer_search` → CPU 编排；engine/version 取自 obligation |
+| `rph_core/v5/planning/profiles.py` | L4 计划两条 job；`parameters` 进 `_JOB_SPEC_FIELDS`；profile id/描述；`conformer_roles` 的 L4 守卫 |
+| `rph_core/v5/planning/obligations.py` | `parameters` 进 `_JOB_SPEC_CACHE_FIELDS`；obligation 加 `resource_class` |
+| `rph_core/v5/contracts.py` | `JOB_TYPES` 加 `conformer_generate`；L4 描述改为 AvgFlow + HF-3c |
+| `config/defaults.yaml` | `v5.avgflow`、两个 job、GPU/CPU 资源、`engine_versions.avgflow` |
 | `.github/workflows/ci.yml` | 新增 V5 contract 测试 step |
-| `tests/test_v5_conformer_engines.py`、`test_v5_avgflow_adapter.py`、`test_v5_l4_real_mocked.py` | 新增 |
+| `tests/test_v5_avgflow_adapter.py`、`test_v5_stereo_filter.py`、`test_v5_conformer_ensemble.py`、`test_v5_thermo_ensemble.py`、`test_v5_conformer_engines.py`、`test_v5_l4_two_jobs.py`、`test_v5_l4_real_mocked.py` | 新增 |
 | `docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`、`C_gap.md` | 更新 L4 口径 |
 
 **不要做的事**：
@@ -1009,7 +1026,8 @@ CI 目前只跑 4 个 V4 文件（`.github/workflows/ci.yml:45-50`），V5 新�
 - **只考虑有自由能的帧**：`conformers.xyz` = 成功算出 G 的 thermo pool 帧（`top100` 或 `all`），按 G 升序、注释写 G_total；没进 pool 或 thermo 失败的帧全部丢弃，不回退电子系综。`best_conformer.xyz` = G-min；成功 G 帧 <20 → failed。配置 `selection.require_free_energy: true`、`ensemble_energy_basis: free_energy`。
 - **原子序**：喂 `mapped_smiles`，自研 launcher 直接写 XYZ，零回映。
 - **质量分级**：accepted <128 failed；128–511 `low_yield`；≥512 normal（阈值可配）。
-- **热化学失败**：默认 `defer`，保留电子系综 + `thermo_incomplete`。
+- **热化学失败**：默认 `defer`；只保留成功 G 帧并标 `thermo_incomplete`。
+- **双 job 拆分**：`conformer_generate`（GPU）→ `conformer_search`（CPU）；`resource_class` 调度；`--recompute generate|search|thermo|all`。
 
 **仍需确认（不阻塞 P0/P1）**：
 
@@ -1057,7 +1075,7 @@ CI 目前只跑 4 个 V4 文件（`.github/workflows/ci.yml:45-50`），V5 新�
 
 | 方案 | 做法 | 优点 | 缺点 | 结论 |
 |---|---|---|---|---|
-| A（推荐） | 单 obligation 内五阶段（含立体过滤），GFN2 opt 全部 | 契约不变、方差小、质量可控 | 精修成本高，生成量按产率放大 | 采用 |
+| A（推荐） | 两个 job（GPU 生成 + CPU 精修/热化学），GFN2 opt 全部 | GPU 卡时不被 CPU 占用、可分别重算 | 多一套依赖/调度 | 采用 |
 | B | AvgFlow 生成 + GFN2 **SP** 排序 | 快 10× | 秩相关 0.57，系统性错杀 | 否决 |
 | C | AvgFlow + FF/loose 预筛，再 GFN2 opt 少量 | 省 opt | 换盆地/能量偏差大 | 否决 |
 | D | 拆成 generate/relax 两个 job | 更细 resume | 契约/计划/F2 改动大 | 二期可选 |
