@@ -179,7 +179,26 @@ rph-c run --level L4 --class all  --recompute all     --real
 - 重算前 `store.mark_superseded`；新 attempt 的 asset_id 用新 job_key。
 - `--resume` 默认复用 done；`--recompute` 显式强制。
 
-### 4.3 共享文件系统与 ledger
+### 4.3　断点与续算矩阵
+
+| 中断位置 | 已落盘检查点 | 重启行为（`--resume`） | 强制重算 |
+|---|---|---|---|
+| GPU 第 r 轮生成 | `raw_round_<r>.xyz` + `round_<r>.json` | 已完成轮复用，只补缺失轮；`generation_manifest.json` 最后写，作为完成提交点 | `--recompute generate` |
+| GPU 全部完成 | `raw.xyz` + `generation_manifest.json` | 校验 manifest/raw hash 后跳过整个 GPU job | `--recompute generate` |
+| stereo filter | `accepted.xyz` + `stereo.jsonl` + 摘要 | 跳过；只对缺失帧重跑 | `--recompute search` |
+| GFN2 opt | `opt/<conf_id>/xtbopt.xyz` + `energies.jsonl` | 逐构象跳过已完成项；失败项重试 1 次 | `--recompute search` |
+| 6 kcal + dedup | `candidates.xyz` + `candidates.json` | 跳过；直接进 thermo | `--recompute search` |
+| HF-3c SP | `thermo/<conf_id>/hf3c.out` | 逐构象跳过 | `--recompute thermo` |
+| xTB mRRHO | `thermo/<conf_id>/xtb_enso.json` | 逐构象跳过；失败/虚频项重试或排除 | `--recompute thermo` |
+| 最终 `thermo.json` | 原子写，最后提交 | 已完成则跳过；缺失则从逐构象结果重建 | `--recompute thermo` |
+| 最终资产 | `qc_asset` done | `run_pending` 的 idempotency 直接复用 | `--recompute all/search` |
+
+**硬规则**：
+- 所有中间文件先写 `.tmp` 再 `os.replace`；`manifest.json`/`thermo.json` 最后写，作为阶段完成提交点。
+- 断点续算只复用“文件 + hash/方法栈都匹配”的结果；不匹配就当缺失，不猜。
+- `run_pending` 的 `resume` 只解决 obligation 级复用；AvgFlow 内部的逐轮/逐构象续算必须在 P1/P2 显式实现，不能只靠外层重试。
+
+### 4.4　共享文件系统与 ledger
 
 - 两个任务必须指向同一个 `--out`（NFS/共享盘）；SQLite ledger 用文件锁/lease，避免 GPU/CPU 同时写同一 job。
 - 如果集群节点不共享文件系统，则必须先把 GPU 的 `raw.xyz` + manifest 同步到 CPU 节点；本计划按共享盘设计，非共享盘作为风险 R6。

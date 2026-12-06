@@ -848,12 +848,20 @@ v5:
 - 生产按 §0.4 拆成 `conformer_generate`（GPU）与 `conformer_search`（CPU）两个 job，分别提交到对应节点；开发机才用 `--class all` 在单节点顺序跑。
 - 若同一节点同时跑，**不要**同时启动两个 GPU 进程；文件锁租约仍然保留。
 
-### 6.2 恢复
+### 6.2 恢复与续算
 
-- 阶段级：`round_r/manifest.json` 存在且坐标 hash 匹配 → 跳过生成；`opt/<conf_id>/xtbopt.xyz` + 能量解析成功 → 跳过该构象。
-- 原子写：先写 `.tmp` 再 `os.replace`；manifest 最后写，作为“本轮完成”的提交点。
-- 重试：`run_pending` 的 `max_attempts=2` 保留；内部阶段自身只做轻量重试（单个构象 1 次），避免指数级重复。
+**已有框架（V5）**：`run_pending(resume=True)` / `rph-c run --resume` / `rph-c resume` 会按 `job_key` 复用已 done 的资产；SQLite `JobStore` 有 lease、attempt、failed/pending 状态，失败重试不覆盖 done 资产。V4 另有 `resume_policy: strict|recompute|use-existing-upstream` 和 `pipeline.state`。
+
+**AvgFlow 工作流内部（P1/P2 实现）**：
+
+- **GPU job（A）**：第 r 轮写 `raw_round_<r>.xyz` + `round_<r>.json`；`generation_manifest.json` 最后写，作为完成提交点。`--resume` 复用已完成轮，只补缺失轮；`--recompute generate` 忽略检查点。
+- **CPU job（B）**：stereo 写 `accepted.xyz` + `stereo.jsonl`；GFN2 逐构象写 `opt/<conf_id>/xtbopt.xyz` + 能量；6 kcal/dedup 写 `candidates.xyz`；thermo 逐构象写 `thermo/<conf_id>/hf3c.out` + `xtb_enso.json`，最后写 `thermo.json`。`--resume` 逐项跳过；`--recompute search|thermo` 强制对应层。
+- **缓存失效**：CPU job_key 在计划层含 GPU job_key + `recompute_epoch`；执行时校验 `generation_manifest.json` 的 raw hash，不一致标 stale/superseded。
+- 原子写：先写 `.tmp` 再 `os.replace`；manifest/thermo.json 最后写，作为“阶段完成”的提交点。
+- 重试：`run_pending` 的 `max_attempts=2` 保留；内部阶段自身只做轻量重试（单构象 1 次），避免指数级重复。
 - 清理：成功构象只留 `xtbopt.xyz` + 失败日志；`charges/wbo/xtbrestart` 等删除。4096 构象的磁盘占用控制在 ~0.3 GB 内。
+
+完整的“中断位置 → 检查点 → 重启行为 → 强制重算”矩阵见开发计划 §4.3。
 
 ### 6.3 失败矩阵（通用口径；纯替换下“回退 CREST”按 §0.5.2 改为硬失败/质量分级）
 
