@@ -914,8 +914,13 @@ def _validate_irc(
         return
     reactants = {str(item) for item in _sequence(step.get("reactants"))}
     products = {str(item) for item in _sequence(step.get("products"))}
-    forward_side = "products" if forward in products else ("reactants" if forward in reactants else None)
-    reverse_side = "products" if reverse in products else ("reactants" if reverse in reactants else None)
+
+    forward_side = _endpoint_side(forward, products, label="products") or _endpoint_side(
+        forward, reactants, label="reactants"
+    )
+    reverse_side = _endpoint_side(reverse, products, label="products") or _endpoint_side(
+        reverse, reactants, label="reactants"
+    )
     if forward_side is None or reverse_side is None or forward_side == reverse_side:
         _error(
             errors,
@@ -924,6 +929,18 @@ def _validate_irc(
             f"IRC endpoints {forward!r}/{reverse!r} do not connect the step's reactants "
             f"{sorted(reactants)} and products {sorted(products)}",
         )
+
+
+def _endpoint_side(value: str, side: set[str], *, label: str) -> str | None:
+    """Side label for an IRC endpoint id.
+
+    A single species id counts when it belongs to the side (the historical
+    behaviour); a multi-reactant step may additionally record the whole side as
+    a combined ``a+b`` id, which also has to be a subset of that side.
+    """
+
+    parts = {part for part in str(value).split("+") if part}
+    return label if parts and parts <= side else None
 
 
 def _validate_frequencies(

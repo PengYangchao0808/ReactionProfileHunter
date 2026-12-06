@@ -1534,22 +1534,85 @@ def _flat_smiles(smiles: str) -> str | None:
     return None if molecule is None else Chem.MolToSmiles(molecule, isomericSmiles=False)
 
 
+def _skeleton_signature(smiles: str | None) -> str | None:
+    """Element-labelled heavy-atom connectivity, ignoring bond orders/charges.
+
+    IRC endpoint perception can pick a different resonance form for the same
+    species (row_003's nitrone came back as ``C-[O+]``/``N-[O-]`` instead of
+    ``C=[N+]([O-])``), which defeats both the isomeric and the non-isomeric
+    SMILES comparison even though the IRC connected the right minima.  This
+    weaker Weisfeiler-Lehman signature lets the endpoint be assigned to the
+    species with the same heavy-atom skeleton; it is always recorded explicitly
+    as ``match_kind="skeleton"``.
+    """
+
+    molecule = Chem.MolFromSmiles(str(smiles or ""))
+    if molecule is None or molecule.GetNumAtoms() == 0:
+        return None
+    molecule = Chem.RemoveHs(molecule)
+    labels = [atom.GetSymbol() for atom in molecule.GetAtoms()]
+    for _ in range(3):
+        labels = [
+            f"{labels[atom.GetIdx()]}("
+            + ",".join(sorted(labels[n.GetIdx()] for n in atom.GetNeighbors()))
+            + ")"
+            for atom in molecule.GetAtoms()
+        ]
+    return "|".join(sorted(labels))
+
+
+def _combined_side_smiles(
+    species_ids: Sequence[str],
+    species: Mapping[str, Mapping[str, Any]],
+    *,
+    isomeric: bool,
+) -> str | None:
+    """Canonical SMILES of a multi-species side (e.g. both [3+2] reactants).
+
+    The IRC reverse endpoint of a bimolecular step is the non-covalent complex
+    of the reactants, so it can never match a single species.  Comparing the
+    perceived multi-fragment structure with the dot-joined side recovers the
+    identity without weakening the single-species match.
+    """
+
+    fragments: list[str] = []
+    for species_id in species_ids:
+        canonical = _species_smiles(species.get(species_id) or {})
+        if not canonical:
+            continue
+        fragments.append(canonical)
+    if len(fragments) < 2:
+        return None
+    molecule = Chem.MolFromSmiles(".".join(fragments))
+    if molecule is None:
+        return None
+    return Chem.MolToSmiles(molecule, isomericSmiles=isomeric)
+
+
 def _match_endpoint_identity(
     perceived: str,
     perceived_flat: str | None,
     species_ids: Sequence[str],
     species: Mapping[str, Mapping[str, Any]],
+    *,
+    perceived_skeleton: str | None = None,
+    allow_skeleton: bool = True,
 ) -> tuple[str | None, str | None]:
     """Match one perceived endpoint against a side's species.
 
-    Returns ``(species_id, match_kind)`` with ``match_kind`` ``"isomeric"`` for
-    an exact canonical-SMILES match and ``"heavy_atom"`` for a non-isomeric
-    heavy-atom graph match.  Ambiguous matches (several species fit) return
-    ``(None, None)`` rather than guessing.
+    Returns ``(species_id, match_kind)`` with ``match_kind``:
+
+    * ``"isomeric"`` -- exact canonical-SMILES match;
+    * ``"heavy_atom"`` -- non-isomeric heavy-atom graph match;
+    * ``"skeleton"`` -- same element-labelled connectivity with bond orders and
+      formal charges ignored (resonance/charge representation differences).
+
+    Ambiguous matches (several species fit) return ``(None, None)``.
     """
 
     isomeric_hits: list[str] = []
     heavy_hits: list[str] = []
+    skeleton_hits: list[str] = []
     for species_id in species_ids:
         canonical = _species_smiles(species.get(species_id) or {})
         if not canonical:
@@ -1560,10 +1623,17 @@ def _match_endpoint_identity(
         flat = _flat_smiles(canonical)
         if perceived_flat is not None and flat is not None and perceived_flat == flat:
             heavy_hits.append(species_id)
+            continue
+        if allow_skeleton and perceived_skeleton is not None:
+            skeleton = _skeleton_signature(canonical)
+            if skeleton is not None and skeleton == perceived_skeleton:
+                skeleton_hits.append(species_id)
     if len(isomeric_hits) == 1:
         return isomeric_hits[0], "isomeric"
     if not isomeric_hits and len(heavy_hits) == 1:
         return heavy_hits[0], "heavy_atom"
+    if not isomeric_hits and not heavy_hits and len(skeleton_hits) == 1:
+        return skeleton_hits[0], "skeleton"
     return None, None
 
 
@@ -1603,6 +1673,19 @@ def identify_irc_endpoints(
     reactants = [str(item) for item in step.get("reactants") or []]
     names = {str(key): str(value) for key, value in (source_names or {}).items()}
 
+    combined_sides: dict[str, dict[str, Any]] = {}
+    for side_name, species_ids in (("forward", products), ("reverse", reactants)):
+        if len(species_ids) < 2:
+            continue
+        canonical = _combined_side_smiles(species_ids, species, isomeric=True)
+        flat = _combined_side_smiles(species_ids, species, isomeric=False)
+        if canonical:
+            combined_sides[side_name] = {
+                "id": "+".join(species_ids),
+                "canonical": canonical,
+                "flat": flat,
+            }
+
     identified: dict[str, Any] = {
         "forward": None,
         "reverse": None,
@@ -1627,21 +1710,62 @@ def identify_irc_endpoints(
             heavy = Chem.RemoveHs(molecule)
             perceived = Chem.MolToSmiles(heavy)
             perceived_flat = Chem.MolToSmiles(heavy, isomericSmiles=False)
+            perceived_skeleton = _skeleton_signature(perceived)
         except Exception as exc:  # noqa: BLE001 - an unreadable endpoint is not a crash
             logger.warning("could not perceive IRC endpoint %s: %s", path, exc)
             identified["ambiguous"].append(
                 {"label": label, "file": names.get(label), "error": str(exc)}
             )
             continue
-        matched_id, match_kind = _match_endpoint_identity(
-            perceived, perceived_flat, products, species
-        )
+        # Strong matches first: a skeleton-only match must never steal an
+        # endpoint from the side that identifies it exactly (ethanol's skeleton
+        # is also acetaldehyde's, so the weak pass would otherwise misassign the
+        # reverse endpoint to the product).
+        matched_id = None
+        match_kind = None
         side = "forward"
-        if matched_id is None:
+        for allow_skeleton in (False, True):
             matched_id, match_kind = _match_endpoint_identity(
-                perceived, perceived_flat, reactants, species
+                perceived,
+                perceived_flat,
+                products,
+                species,
+                perceived_skeleton=perceived_skeleton,
+                allow_skeleton=allow_skeleton,
             )
-            side = "reverse"
+            side = "forward"
+            if matched_id is None:
+                matched_id, match_kind = _match_endpoint_identity(
+                    perceived,
+                    perceived_flat,
+                    reactants,
+                    species,
+                    perceived_skeleton=perceived_skeleton,
+                    allow_skeleton=allow_skeleton,
+                )
+                side = "reverse"
+            if matched_id is None and not allow_skeleton:
+                # A multi-reactant step's IRC endpoint is the reactant
+                # complex: match the perceived multi-fragment structure
+                # against the dot-joined side before giving up.
+                for side_name in ("forward", "reverse"):
+                    combined = combined_sides.get(side_name)
+                    if not combined:
+                        continue
+                    if perceived == combined["canonical"]:
+                        matched_id, match_kind = combined["id"], "complex"
+                        side = side_name
+                        break
+                    if (
+                        perceived_flat is not None
+                        and combined.get("flat") is not None
+                        and perceived_flat == combined["flat"]
+                    ):
+                        matched_id, match_kind = combined["id"], "complex_heavy"
+                        side = side_name
+                        break
+            if matched_id is not None:
+                break
         if matched_id is None:
             continue
         if identified[side] is not None:
@@ -1665,9 +1789,14 @@ def identify_irc_endpoints(
     identified["identity_ok"] = identity_ok
     if identity_ok:
         kinds = (identified["forward_match"], identified["reverse_match"])
-        identified["match_kind"] = (
-            "isomeric" if all(kind == "isomeric" for kind in kinds) else "heavy_atom"
-        )
+        if any(str(kind or "").startswith("complex") for kind in kinds):
+            identified["match_kind"] = "complex"
+        elif all(kind == "isomeric" for kind in kinds):
+            identified["match_kind"] = "isomeric"
+        elif all(kind in {"isomeric", "heavy_atom"} for kind in kinds):
+            identified["match_kind"] = "heavy_atom"
+        else:
+            identified["match_kind"] = "skeleton"
     return identified
 
 

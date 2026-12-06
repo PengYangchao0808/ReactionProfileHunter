@@ -24,6 +24,22 @@ from rph_ml.api import coverage_report, evaluate, fit_models, import_workbook, l
 logger = logging.getLogger(__name__)
 
 
+def _usage_marker(observations_path: Path) -> dict[str, Any] | None:
+    """Return the closest ``usage.json`` marker for an observation ledger."""
+
+    for directory in (observations_path.parent, observations_path.parent.parent):
+        marker = directory / "usage.json"
+        if not marker.is_file():
+            continue
+        try:
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return {"trainable": False, "forbid_training": True, "reason": f"unreadable {marker}: {exc}"}
+        if isinstance(payload, dict):
+            return payload
+    return None
+
+
 def _configure_logging() -> None:
     root = logging.getLogger()
     if not root.handlers:
@@ -167,6 +183,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.command == "fit":
             models = _parse_models(args.models)
+            observations_path = Path(args.observations)
+            marker = _usage_marker(observations_path)
+            if marker is not None and (
+                marker.get("trainable") is False or marker.get("forbid_training") is True
+            ):
+                split = marker.get("split") or marker.get("usage") or "held-out"
+                print(
+                    f"rph-t fit: {observations_path} is marked split={split!r}, "
+                    "trainable=false; refusing to train on a held-out split",
+                    file=sys.stderr,
+                )
+                return 2
             result = fit_models(
                 Path(args.observations),
                 Path(args.features),

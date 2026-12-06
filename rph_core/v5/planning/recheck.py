@@ -550,13 +550,43 @@ def _write_back(
     }
     applied: list[dict[str, Any]] = []
     touched_asset_ids: set[str] = set()
-    for finding in findings:
-        if not finding.get("recoverable"):
-            continue
+
+    def _old_attempt(finding: Mapping[str, Any]) -> int:
+        old = assets_by_id.get(_text(finding.get("old_asset_id"))) or {}
+        try:
+            return int(old.get("attempt") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _job_key(finding: Mapping[str, Any]) -> str:
+        old = assets_by_id.get(_text(finding.get("old_asset_id"))) or {}
+        return _text(old.get("job_key"))
+
+    # One done asset per obligation: when several attempts of the same IRC
+    # job failed, re-judge only the latest one (the others are superseded).
+    ordered_findings = sorted(
+        (item for item in findings if item.get("recoverable")),
+        key=lambda item: (_job_key(item), -_old_attempt(item)),
+    )
+    seen_job_keys: set[str] = set()
+    for finding in ordered_findings:
         old_asset = assets_by_id.get(_text(finding.get("old_asset_id")))
         if old_asset is None:
             raise contracts.ContractError(
                 f"old IRC asset {finding.get('old_asset_id')!r} disappeared while rechecking"
+            )
+        job_key_for_skip = _text(old_asset.get("job_key"))
+        if job_key_for_skip and job_key_for_skip in seen_job_keys:
+            continue
+        # Several failed attempts of the same obligation are all re-judged from
+        # their own preserved artefacts; each appended asset must get a fresh
+        # attempt number or the payload would carry a duplicate asset_id.
+        job_key = _text(old_asset.get("job_key"))
+        if job_key:
+            finding = dict(finding)
+            finding["attempt"] = _attempt_number(payload, job_key)
+            finding["new_asset_id"] = asset_module.asset_id_for(
+                job_key, attempt=finding["attempt"]
             )
         new_asset = _build_new_asset(
             run_dir=run_dir,
@@ -565,6 +595,8 @@ def _write_back(
             old_asset=old_asset,
             finding=finding,
         )
+        if job_key_for_skip:
+            seen_job_keys.add(job_key_for_skip)
         payload["assets"].append(new_asset)
 
         old_asset_id = _text(old_asset.get("asset_id"))

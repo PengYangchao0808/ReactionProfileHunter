@@ -17,7 +17,7 @@ required by the V5 exchange contract; the internal
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -173,6 +173,12 @@ _JOB_SPEC_FIELDS: tuple[str, ...] = (
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
+
+
+def _sequence(value: Any) -> list[Any]:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        return []
+    return list(value)
 
 
 def _text(value: Any, default: str = "") -> str:
@@ -355,6 +361,20 @@ class V5TheoryProfile:
             )
 
         plan = job_plan(normalized)
+        # L4 only: which roles get a CREST conformer ensemble.  The default set
+        # is the minimal single-reactant choice; a bimolecular step must list
+        # every reactant role here, otherwise the partner's reference energy
+        # comes from a single RDKit embedding instead of its conformer minimum.
+        configured_roles = level_cfg.get("conformer_roles")
+        if configured_roles is not None:
+            roles = tuple(
+                str(item).strip() for item in _sequence(configured_roles) if str(item).strip()
+            )
+            if not roles:
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.conformer_roles must not be empty"
+                )
+            plan["minimum_roles"] = roles
         planning_cfg = _mapping(v5_cfg.get("planning"))
         resources = _resolve_profile_resources(v5_cfg)
         units_cfg = _mapping(v5_cfg.get("units"))
