@@ -47,3 +47,29 @@ jobs:
           tests/test_v4_checkpoint.py
           tests/test_v4_stage_calculator.py
           tests/test_v4_ui.py
+
+      - name: Compile V5 launchers
+        run: python -m py_compile scripts/v5/avgflow_generate.py
+
+      - name: Run V5 contract and planning tests
+        run: >-
+          pytest -q
+          tests/test_v5_contracts.py
+          tests/test_v5_mechanism.py
+          tests/test_v5_mapping.py
+          tests/test_v5_planning.py
+          tests/test_v5_l4_two_jobs.py
+          tests/test_v5_l4_conformer_roles.py
+          tests/test_v5_avgflow_adapter.py
+          tests/test_v5_stereo_filter.py
+          tests/test_v5_stereo_postopt.py
+          tests/test_v5_conformer_ensemble.py
+          tests/test_v5_thermo_ensemble.py
+          tests/test_v5_l4_real_mocked.py
+          tests/test_v5_executor.py
+          tests/test_v5_conformers.py
+          tests/test_v5_recompute_robustness.py
+          tests/test_v5_recompute_epoch.py
+          tests/test_v5_features.py
+          tests/test_v5_m0_integration.py
+          tests/test_v5_ml.py

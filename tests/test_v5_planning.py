@@ -55,6 +55,7 @@ def _run(
     executor: dict[str, Any] | None = None,
     resume: bool = False,
     resources: dict[str, Any] | None = None,
+    resource_class: str | None = None,
 ) -> dict[str, Any]:
     resolved_graph = graph or _graph()
     resolved_obligations = obligations if obligations is not None else _plan(level, resolved_graph)
@@ -65,6 +66,7 @@ def _run(
         graph=resolved_graph,
         executor=executor,
         resume=resume,
+        resource_class=resource_class,
     )
 
 
@@ -122,7 +124,10 @@ def test_profiles_match_config_and_plan_section_five() -> None:
         assert profile["units"]["energy"] == "hartree"
         for name, spec in profile["jobs"].items():
             config_spec = v5_config["levels"][level]["jobs"][name]
-            assert spec["method"] == config_spec["method"]
+            if "method" in config_spec:
+                assert spec["method"] == config_spec["method"]
+            else:
+                assert spec.get("method") is None
             assert spec["task"] == config_spec["task"]
             assert spec.get("engine") == config_spec["engine"]
         # Flattened FidelityProfile-style fields are derived from the job specs.
@@ -130,6 +135,12 @@ def test_profiles_match_config_and_plan_section_five() -> None:
         assert profile["cores_per_worker"] == v5_config["resources"]["cores_per_worker"]
 
     l4 = _profile("L4", config=config)
+    assert l4["jobs"]["conformer_generate"]["resource_class"] == "gpu"
+    assert l4["jobs"]["conformer_generate"]["engine"] == "avgflow"
+    assert l4["jobs"]["conformer_generate"]["parameters"]["target_accepted"] == 256
+    assert l4["jobs"]["conformer_generate"]["parameters"]["max_raw_conformers"] == 16384
+    assert l4["jobs"]["conformer_search"]["resource_class"] == "cpu"
+    assert l4["jobs"]["conformer_search"]["retention_rule"] == "free_energy_only"
     assert l4["jobs"]["conformer_search"]["method"] == "GFN2-xTB"
     assert l4["jobs"]["single_point"]["method"] == "HF-3c"
     assert l4["optional_jobs"]["single_point_b97_3c"]["method"] == "B97-3c"
@@ -192,7 +203,7 @@ def test_load_profile_rejects_unknown_level_and_missing_section() -> None:
 @pytest.mark.parametrize(
     "level, expected_counts",
     [
-        ("L4", {"conformer_search": 2, "single_point": 2}),
+        ("L4", {"conformer_generate": 2, "conformer_search": 2, "single_point": 2}),
         ("L3", {"frequency": 3, "peb_scan": 3, "single_point": 9, "ts_opt": 3}),
         (
             "L2",
@@ -257,8 +268,10 @@ def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
     graph = _graph()
     obligations = _plan("L4", graph)
     assert [item["job_type"] for item in obligations] == [
+        "conformer_generate",
         "conformer_search",
         "single_point",
+        "conformer_generate",
         "conformer_search",
         "single_point",
     ]
@@ -267,18 +280,29 @@ def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
     assert [item["role"] for item in obligations] == [
         "active_species",
         "active_species",
+        "active_species",
+        "product",
         "product",
         "product",
     ]
     assert [item["species_id"] for item in obligations] == [
         "sp_active",
         "sp_active",
+        "sp_active",
+        "sp_product",
         "sp_product",
         "sp_product",
     ]
-    for index in (0, 2):
-        assert obligations[index]["conformer_id"] == "conf_0001"
-        assert obligations[index + 1]["depends_on"] == [obligations[index]["obligation_id"]]
+    for index in (0, 3):
+        generate = obligations[index]
+        search = obligations[index + 1]
+        ranked = obligations[index + 2]
+        assert generate["conformer_id"] is None
+        assert search["conformer_id"] == "conf_0001"
+        assert search["depends_on"] == [generate["obligation_id"]]
+        assert ranked["depends_on"] == [search["obligation_id"]]
+        assert generate["resource_class"] == "gpu"
+        assert search["resource_class"] == "cpu"
 
 
 def test_plan_jobs_dependencies_resolve_forward_and_are_ordered() -> None:
@@ -783,7 +807,11 @@ def test_failed_real_attempt_supersedes_synthetic_evidence(
     payload = _payload(out_dir)
     for asset in payload["assets"]:
         if asset.get("synthetic") is not False:
-            assert asset["status"] == "superseded"
+            # A failed real attempt leaves no ``done`` target a superseded
+            # entry could point at, so the fabricated evidence is demoted to
+            # failed (never readable as a result).
+            assert asset["status"] == "failed"
+            assert asset["evidence"].get("superseded_reason")
         else:
             assert asset["status"] == "failed"
 
@@ -809,8 +837,12 @@ def test_run_pending_rejects_a_mapping_instead_of_a_sequence(tmp_path: Path) -> 
 def test_run_pending_rejects_appending_a_different_graph(tmp_path: Path) -> None:
     out_dir = tmp_path / "run"
     graph = _graph()
-    first = _run(out_dir, level="L4", graph=graph, obligations=_plan("L4", graph))
-    assert first["counts"]["done"] == len(_plan("L4", graph))
+    expected = _plan("L4", graph)
+    first = _run(out_dir, level="L4", graph=graph, obligations=expected)
+    # The two GPU generation jobs are skipped in a dry run; everything else is
+    # a rehearsal and counts as done.
+    assert first["counts"]["skipped"] == 2
+    assert first["counts"]["done"] == len(expected) - 2
     asset_file = out_dir / contracts.FILE_QC_ASSET
     payload = json.loads(asset_file.read_text(encoding="utf-8"))
     payload["graph_id"] = "rg_some_other_graph"
@@ -1761,15 +1793,26 @@ def test_step_level_ts_dry_run_matches_explicit_ts_contract_and_L4_scope(
 
     l4_profile = _profile("L4")
     l4_obligations = api.plan_jobs(graph, l4_profile)
-    conformer = l4_obligations[0]
-    ranked_sp = l4_obligations[1]
+    generate = l4_obligations[0]
+    conformer = l4_obligations[1]
+    ranked_sp = l4_obligations[2]
+    assert generate["job_type"] == "conformer_generate"
     assert conformer["job_type"] == "conformer_search"
     assert ranked_sp["job_type"] == "single_point"
+    assert conformer["depends_on"] == [generate["obligation_id"]]
     assert ranked_sp["conformer_scope"] == "ranked_retained_conformers"
     assert ranked_sp["depends_on"] == [conformer["obligation_id"]]
     l4_run = tmp_path / "l4"
     _run(l4_run, graph=graph, obligations=l4_obligations)
     l4_assets = _payload(l4_run)["assets"]
+    generate_asset = next(
+        asset for asset in l4_assets if asset["job_type"] == "conformer_generate"
+    )
+    # A dry run must never fake a finished GPU generation: no frames, no energy.
+    assert generate_asset["status"] == "skipped"
+    assert generate_asset["energy"] is None
+    assert generate_asset["files"] == []
+    assert generate_asset["evidence"]["not_executed"] is True
     ranked_asset = next(
         asset for asset in l4_assets if asset["job_type"] == "single_point"
     )
@@ -1779,7 +1822,7 @@ def test_step_level_ts_dry_run_matches_explicit_ts_contract_and_L4_scope(
     conformer_asset = next(
         asset for asset in l4_assets if asset["job_type"] == "conformer_search"
     )
-    assert conformer_asset["evidence"]["retention_rule"] == "electronic_energy_only"
+    assert conformer_asset["evidence"]["retention_rule"] == "free_energy_only"
     assert conformer_asset["evidence"]["n_retained"] <= conformer_asset["evidence"][
         "n_conformers"
     ]
@@ -1947,3 +1990,98 @@ def test_cli_run_real_selects_qc_executor(
     assert summary["status"] == "complete"
     # Nothing was executed: the fake executor returns without touching jobs.
     assert not (run_dir / "work" / "jobs").exists()
+
+
+def test_run_pending_class_filter_and_waiting_dependency(tmp_path: Path) -> None:
+    """GPU and CPU nodes run their own share; a missing upstream is not a failure."""
+
+    graph = _graph()
+    obligations = _plan("L4", graph)
+
+    gpu_run = tmp_path / "gpu_only"
+    gpu = _run(
+        gpu_run,
+        level="L4",
+        graph=graph,
+        obligations=obligations,
+        resource_class="gpu",
+    )
+    # Only the two generation jobs belong to this class; both are dry-run
+    # skipped (never faked as done) and every CPU job is filtered out.
+    assert gpu["counts"]["skipped"] == 6
+    assert gpu["counts"]["done"] == 0
+    # A class-filtered run reports its own share: the other class is not a
+    # failure, so the node exits successfully.
+    assert gpu["status"] == "complete"
+    assert gpu["run_manifest"]
+
+    cpu_run = tmp_path / "cpu_only"
+    cpu = _run(
+        cpu_run,
+        level="L4",
+        graph=graph,
+        obligations=obligations,
+        resource_class="cpu",
+    )
+    # No done generation asset exists in this fresh run dir, so both search
+    # jobs (and their dependent SP jobs) wait instead of running on the wrong
+    # input or being reported as failed.
+    assert cpu["counts"]["waiting_dependency"] == 4
+    assert cpu["counts"]["failed"] == 0
+    assert cpu["status"] == "incomplete"
+
+
+def test_dry_run_after_real_keeps_real_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rehearsal must never retire real done evidence (acceptance finding)."""
+
+    graph = _graph()
+    obligations = _plan("L2", graph)[:2]
+    out_dir = tmp_path / "run"
+
+    class _FakeRealExecutor:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        def adopt_reused_asset(
+            self,
+            obligation: dict[str, Any],
+            asset: dict[str, Any],
+            *,
+            run_dir: Path | None = None,
+        ) -> bool:
+            del obligation, asset, run_dir
+            return False
+
+        def execute(self, obligation: dict[str, Any]) -> JobOutcome:
+            return JobOutcome(
+                status="done",
+                job_type=str(obligation["job_type"]),
+                level=str(obligation["level"]),
+                obligation_id=str(obligation["obligation_id"]),
+            )
+
+        def write_geometry_index(self) -> None:
+            return None
+
+    monkeypatch.setattr("rph_core.v5.planning.executor.RealExecutor", _FakeRealExecutor)
+    _run(out_dir, graph=graph, obligations=obligations, executor={"kind": "qc"})
+    real_done = [
+        asset
+        for asset in _payload(out_dir)["assets"]
+        if asset["status"] == "done" and asset["synthetic"] is False
+    ]
+    assert real_done
+
+    _run(out_dir, graph=graph, obligations=obligations, executor={"kind": "dry_run"})
+    assets = _payload(out_dir)["assets"]
+    still_real = [
+        asset
+        for asset in assets
+        if asset["status"] == "done" and asset["synthetic"] is False
+    ]
+    assert len(still_real) == len(real_done)
+    for asset in assets:
+        if asset["synthetic"] is True:
+            assert asset["status"] in {"superseded", "failed"}

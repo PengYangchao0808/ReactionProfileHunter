@@ -109,7 +109,9 @@ def find_reaction_graph(run_dir: Path, explicit: str | Path | None = None) -> Pa
         return path
 
     run_dir = Path(run_dir).resolve()
-    bases = [run_dir, *run_dir.parents[:_MAX_GRAPH_SEARCH_DEPTH]]
+    # ``Path.parents`` slicing only works on Python 3.10+; the repository still
+    # runs 3.9, so materialise the parents before truncating.
+    bases = [run_dir, *list(run_dir.parents)[:_MAX_GRAPH_SEARCH_DEPTH]]
     for base in bases:
         for candidate in (base / "reaction_graph.v1.json", base / "graph" / "reaction_graph.v1.json"):
             if candidate.is_file():

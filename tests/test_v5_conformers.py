@@ -338,10 +338,14 @@ def _product_ensemble_workspace(tmp_path: Path) -> dict:
         conformer_id="conf_0001",
         evidence={
             "natoms": 4,
+            "energy_basis": "hf3c_plus_mrrho",
+            "yield_tier": "normal",
             "conformer_ensemble": {
                 "geometry_file": "ens/product.xyz",
                 "energy_file": "ens/product.energies",
                 "energy_method": "GFN2-xTB",
+                "energy_basis": "hf3c_plus_mrrho",
+                "thermo_scope_actual": "top100",
                 "n_conformers": 3,
             },
         },
@@ -391,6 +395,9 @@ def test_declared_product_ensemble_is_measured_in_product_index_space(
     assert provenance["center_pairs"] == [[1, 2], [0, 3]]
     assert provenance["center_pairs_source"] == "mapped_smiles"
     source = provenance["ensemble_sources"][0]
+    assert source["energy_basis"] == "hf3c_plus_mrrho"
+    assert source["thermo_scope_actual"] == "top100"
+    assert source["yield_tier"] == "normal"
     assert source["origin"] == "evidence"
     assert source["energy_method"] == "GFN2-xTB"
     assert source["n_frames"] == 3

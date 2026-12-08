@@ -9,12 +9,16 @@ from __future__ import annotations
 from dataclasses import replace
 import re
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
+
+import numpy as np
 
 from rph_core.utils.file_io import read_xyz, write_xyz
 from rph_core.utils.keyword_translator import KeywordTranslator
-from rph_core.utils.qc_interface import GaussianInterface
+from rph_core.utils.qc_interface import GaussianInterface, XTBInterface
 from rph_core.utils.orca_interface import ORCAInterface, extract_orca_version_from_output
 from rph_core.utils.qc_models import (
     IRCJobSpec,
@@ -390,6 +394,222 @@ def run_single_point(
         )
     except (OSError, RuntimeError, ValueError) as exc:
         return QCJobResult("failed", input_xyz, error=str(exc))
+
+
+def run_conformer_generate(
+    *,
+    species: Mapping[str, Any],
+    obligation: Mapping[str, Any],
+    options: Mapping[str, Any],
+    directory: Path,
+    config: Dict[str, Any],
+) -> QCJobResult:
+    """V5 L4 GPU job: AvgFlow raw generation only.
+
+    The GPU is reached through :mod:`rph_core.utils.avgflow_interface`; this
+    wrapper exists so the V5 executor routes the external job through the same
+    ``qc_jobs`` entry point as every other external computation.
+    """
+
+    from rph_core.utils.avgflow_interface import AvgFlowError, generate_raw_ensemble
+
+    directory = Path(directory)
+    try:
+        payload = generate_raw_ensemble(
+            species=species,
+            obligation=obligation,
+            options=options,
+            directory=directory,
+            config=config,
+        )
+    except AvgFlowError as exc:
+        return QCJobResult(
+            "failed",
+            directory / "raw.xyz",
+            error=str(exc),
+            failure_type=(
+                "low_stereo_yield"
+                if int(exc.code) == 14
+                else f"avgflow_{exc.code}"
+            ),
+            extra={"avgflow_code": exc.code, "avgflow_reason": exc.reason},
+        )
+    return QCJobResult(
+        "complete",
+        Path(payload["raw_xyz"]),
+        output_xyz=Path(payload["raw_xyz"]),
+        output_file=Path(payload["generation_manifest"]),
+        extra=dict(payload),
+    )
+
+
+def run_xtb_ensemble(
+    conformers: Sequence[Mapping[str, Any]],
+    *,
+    directory: Path,
+    config: Dict[str, Any],
+    charge: int = 0,
+    multiplicity: int = 1,
+    solvent: Optional[str] = None,
+    workers: int = 1,
+    opt_level: str = "normal",
+    retry_cycles: int = 500,
+    timeout: Optional[float] = None,
+    max_failure_fraction: float = 0.05,
+    gfn_level: int = 2,
+) -> Dict[str, Any]:
+    """Relax a batch of conformers with GFN2-xTB, one work dir per frame.
+
+    ``xtbopt.xyz`` has a fixed name, so every frame *must* own its directory.
+    A failed frame is retried once with the configured ``--cycles`` cap; a
+    failure fraction above ``max_failure_fraction`` makes the whole batch fail.
+    """
+
+    base = Path(directory)
+    base.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+
+    def _run_one(item: Mapping[str, Any]) -> Dict[str, Any]:
+        conf_id = str(item.get("conf_id") or "")
+        symbols = tuple(str(symbol) for symbol in item.get("symbols") or ())
+        coords = np.asarray(item.get("coords"), dtype=float)
+        frame_dir = base / conf_id
+        frame_dir.mkdir(parents=True, exist_ok=True)
+        input_xyz = frame_dir / "in.xyz"
+        write_xyz(input_xyz, coords, list(symbols), title=conf_id)
+        interface = XTBInterface(
+            gfn_level=int(gfn_level),
+            solvent=solvent,
+            nproc=1,
+            config=config,
+        )
+        attempts = 0
+        result = interface.optimize(
+            input_xyz,
+            frame_dir,
+            charge=int(charge),
+            spin=int(multiplicity),
+            timeout=timeout,
+            opt_level=opt_level,
+        )
+        attempts += 1
+        if (not result.success) and retry_cycles:
+            result = interface.optimize(
+                input_xyz,
+                frame_dir,
+                charge=int(charge),
+                spin=int(multiplicity),
+                timeout=timeout,
+                cycles=int(retry_cycles),
+                opt_level=opt_level,
+            )
+            attempts += 1
+        optimized = None
+        if result.success:
+            coordinates = result.coordinates
+            if isinstance(coordinates, np.ndarray):
+                optimized = np.asarray(coordinates, dtype=float)
+            elif result.output_file is not None and Path(result.output_file).is_file():
+                try:
+                    optimized, _symbols = read_xyz(Path(result.output_file))
+                    optimized = np.asarray(optimized, dtype=float)
+                except Exception:  # noqa: BLE001 - a bad output is a failed frame
+                    optimized = None
+        return {
+            "conf_id": conf_id,
+            "status": "ok" if (result.success and optimized is not None) else "failed",
+            "energy_hartree": (
+                float(result.energy) if result.energy is not None else None
+            ),
+            "coords": optimized,
+            "symbols": symbols,
+            "converged": bool(result.success),
+            "attempts": attempts,
+            "error": result.error_message,
+            "output_file": (
+                str(result.output_file) if result.output_file is not None else None
+            ),
+        }
+
+    worker_count = max(1, int(workers))
+    if worker_count == 1:
+        results = [_run_one(item) for item in conformers]
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            results = list(executor.map(_run_one, conformers))
+    n_ok = sum(1 for item in results if item["status"] == "ok")
+    n_failed = len(results) - n_ok
+    failure_fraction = (n_failed / len(results)) if results else 0.0
+    ok = bool(results) and n_ok > 0 and failure_fraction <= float(max_failure_fraction)
+    return {
+        "results": results,
+        "n_total": len(results),
+        "n_ok": n_ok,
+        "n_failed": n_failed,
+        "failure_fraction": failure_fraction,
+        "ok": ok,
+        "wall_s": round(time.monotonic() - started, 1),
+    }
+
+
+def run_conformer_search(
+    *,
+    species: Mapping[str, Any],
+    raw_ensemble: Path,
+    obligation: Mapping[str, Any],
+    options: Mapping[str, Any],
+    directory: Path,
+    config: Dict[str, Any],
+    resources: Mapping[str, Any],
+    prefiltered: bool = False,
+) -> QCJobResult:
+    """V5 L4 CPU job: stereo -> GFN2 -> dedup -> 6 kcal -> HF-3c/mRRHO.
+
+    The stage pipeline lives in
+    :mod:`rph_core.v5.planning.conformer.refine`; this wrapper keeps the V5
+    executor routed through the same ``qc_jobs`` boundary as every other QC
+    job.  There is deliberately **no CREST fallback**: an AvgFlow profile that
+    loses its CPU implementation must fail loudly instead of silently producing
+    an ensemble with different provenance.
+    """
+
+    from rph_core.v5.planning.conformer.refine import (
+        RefinementError,
+        run_conformer_refinement,
+    )
+
+    directory = Path(directory)
+    try:
+        payload = run_conformer_refinement(
+            species=species,
+            raw_ensemble=Path(raw_ensemble),
+            obligation=obligation,
+            options=options,
+            directory=directory,
+            config=config,
+            resources=resources,
+            prefiltered=prefiltered,
+        )
+    except RefinementError as exc:
+        return QCJobResult(
+            "failed",
+            Path(raw_ensemble),
+            error=str(exc),
+            failure_type=exc.code,
+            extra=dict(exc.extra or {}),
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        return QCJobResult("failed", Path(raw_ensemble), error=str(exc))
+    best = payload.get("best_conformer")
+    if not best:
+        return QCJobResult("failed", Path(raw_ensemble), error="conformer search produced no best geometry")
+    return QCJobResult(
+        "complete",
+        Path(best),
+        output_xyz=Path(best),
+        output_file=Path(str(payload.get("log"))) if payload.get("log") else None,
+        extra=dict(payload),
+    )
 
 
 def run_frequency(

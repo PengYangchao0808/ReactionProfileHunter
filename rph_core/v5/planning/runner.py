@@ -122,6 +122,14 @@ def _execute_skeleton(
             ),
         }
     if executor["kind"] == "dry_run":
+        if _text(obligation.get("job_type")) == "conformer_generate":
+            # A dry run cannot fabricate GPU generation.  Writing a ``done``
+            # asset with no frames would let downstream code mistake a
+            # rehearsal for a finished ensemble; keep the ledger honest.
+            return {
+                "status": "skipped",
+                "error": "dry_run_not_executed",
+            }
         return {"status": "done"}
     engine = _text(obligation.get("engine"))
     executable = _text(executor["executables"].get(engine))
@@ -202,14 +210,109 @@ def _supersede_synthetic_assets(assets: Sequence[dict[str, Any]]) -> list[dict[s
         ]
         if not real_attempts or not synthetic_done:
             continue
+        real_done = [
+            asset for asset in real_attempts if str(asset.get("status")) == "done"
+        ]
+        target = real_done[-1] if real_done else None
         for asset in synthetic_done:
-            asset["status"] = "superseded"
             evidence = dict(_mapping(asset.get("evidence")))
-            evidence["superseded_reason"] = (
-                "synthetic dry-run evidence replaced by a real execution attempt"
-            )
+            if target is not None:
+                asset["status"] = "superseded"
+                evidence["superseded_by"] = target.get("asset_id")
+                evidence["superseded_reason"] = (
+                    "synthetic dry-run evidence replaced by a real execution attempt"
+                )
+            else:
+                # The real attempt failed, so there is no done target a
+                # superseded entry could point at; demote to failed instead of
+                # leaving fabricated evidence readable as a result.
+                asset["status"] = "failed"
+                evidence["error"] = (
+                    "synthetic dry-run evidence replaced by a failed real attempt"
+                )
+                evidence["superseded_reason"] = (
+                    "synthetic dry-run evidence replaced by a failed real attempt"
+                )
             asset["evidence"] = evidence
     return list(assets)
+
+
+def _supersede_older_done_assets(
+    assets: Sequence[dict[str, Any]],
+    *,
+    keep_asset_ids: Sequence[str] = (),
+) -> list[tuple[str, str]]:
+    """Retire older ``done`` assets once a newer attempt exists for the slot.
+
+    F2 expands *every* ``done`` ``conformer_search`` asset of a species; without
+    this, rerunning in the same directory would feed two ensembles (and two
+    energy bases) into one feature row.  The newest asset per
+    ``(species_id, job_type)`` wins; older ones become ``superseded`` with an
+    explicit ``superseded_by`` pointer.
+    """
+
+    # ``job_spec`` distinguishes obligations that share a job_type (L2's
+    # ``single_point`` vs ``single_point_bridge``); collapsing them would retire
+    # a perfectly usable bridge asset.
+    slots: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for asset in assets:
+        if str(asset.get("status")) != "done":
+            continue
+        species_id = str(asset.get("species_id") or "")
+        job_type = str(asset.get("job_type") or "")
+        job_spec = str(asset.get("job_spec") or job_type)
+        if not species_id or not job_type:
+            continue
+        slots.setdefault((species_id, job_type, job_spec), []).append(asset)
+    keep = {str(item) for item in keep_asset_ids if item}
+    retired: list[tuple[str, str]] = []
+    for slot_assets in slots.values():
+        if len(slot_assets) < 2:
+            continue
+        # Prefer the asset produced by this run: created_utc has second
+        # resolution, so "newest timestamp" is not reliable for two attempts
+        # in the same second.
+        real_done = [
+            asset for asset in slot_assets if asset.get("synthetic") is False
+        ]
+        if real_done:
+            # A dry run must never retire real evidence: keep the newest real
+            # done asset and demote everything else (including a fresh
+            # synthetic rehearsal).
+            kept = [asset for asset in real_done if str(asset.get("asset_id")) in keep]
+            newest = max(
+                kept or real_done,
+                key=lambda item: (
+                    str(item.get("created_utc") or ""),
+                    str(item.get("job_key") or ""),
+                ),
+            )
+        else:
+            kept = [asset for asset in slot_assets if str(asset.get("asset_id")) in keep]
+            newest = kept[0] if kept else max(
+                slot_assets,
+                key=lambda item: (
+                    str(item.get("created_utc") or ""),
+                    str(item.get("job_key") or ""),
+                ),
+            )
+        for asset in slot_assets:
+            if asset is newest:
+                continue
+            asset["status"] = "superseded"
+            evidence = dict(asset.get("evidence") or {})
+            evidence["superseded_by"] = newest.get("asset_id")
+            evidence["superseded_reason"] = (
+                "newer attempt for the same species/job_type/job_spec replaced this asset"
+            )
+            asset["evidence"] = evidence
+            retired.append(
+                (
+                    str(asset.get("job_key") or ""),
+                    str(newest.get("asset_id") or ""),
+                )
+            )
+    return retired
 
 
 def run_pending(
@@ -222,6 +325,7 @@ def run_pending(
     resume: bool = False,
     config: Mapping[str, Any] | None = None,
     prior_dirs: Sequence[Path] = (),
+    resource_class: str | None = None,
 ) -> dict[str, Any]:
     """Execute ``obligations`` (dry-run by default) and return a run summary.
 
@@ -383,7 +487,14 @@ def run_pending(
     max_attempts = int(resource_plan["max_attempts"])
     lease_seconds = int(resource_plan["lease_seconds"])
 
-    store = JobStore(store_path)
+    journal_mode = str(
+        (resources or {}).get("journal_mode")
+        or ((config or {}).get("v5") or {})
+        .get("resources", {})
+        .get("journal_mode")
+        or "WAL"
+    )
+    store = JobStore(store_path, journal_mode=journal_mode)
     store.connect()
     new_assets_by_job_key: dict[str, dict[str, Any]] = {}
     extra_assets: list[dict[str, Any]] = []
@@ -396,8 +507,25 @@ def run_pending(
         "skipped": 0,
         "reused": 0,
         "executed": 0,
+        "waiting_dependency": 0,
     }
     busy_leases = 0
+    requested_class = _text(resource_class).lower()
+    executable_ids = {
+        str(item["obligation_id"])
+        for item in obligation_list
+        if not requested_class
+        or requested_class in {"all"}
+        or (_text(item.get("resource_class")).lower() or "cpu") == requested_class
+    }
+    done_by_obligation_id = {
+        str(asset.get("obligation_id")): asset
+        for asset in existing_assets
+        if str(asset.get("status")) == "done" and asset.get("obligation_id")
+    }
+    # Topological order means a waiting obligation is always seen before its
+    # dependents, so one set is enough to propagate "upstream not executed".
+    waiting_ids: set[str] = set()
 
     def _flush_assets() -> list[dict[str, Any]]:
         """Write the current asset file (also used mid-run so a restart can reuse)."""
@@ -424,6 +552,21 @@ def run_pending(
             _append_asset(asset)
 
         final_assets = _supersede_synthetic_assets(final_assets)
+        keep_asset_ids = [
+            str(asset.get("asset_id"))
+            for asset in new_assets_by_job_key.values()
+            if str(asset.get("status")) == "done"
+            and asset.get("synthetic") is False
+            and asset.get("asset_id")
+        ]
+        for retired_job_key, superseded_by in _supersede_older_done_assets(
+            final_assets, keep_asset_ids=keep_asset_ids
+        ):
+            if retired_job_key:
+                store.mark_superseded(
+                    retired_job_key,
+                    superseded_by=superseded_by or None,
+                )
         asset_file = asset_module.build_asset_file(
             run_id=run_id,
             profile_id=profile_id,
@@ -479,6 +622,66 @@ def run_pending(
                     "error": None,
                     "attempts": int(row.get("attempts") or 0),
                 }
+
+                # A job without an explicit class is a CPU QC job; only the
+                # GPU generation step opts into ``gpu``.
+                obligation_class = _text(obligation.get("resource_class")).lower() or "cpu"
+                if (
+                    requested_class
+                    and requested_class != "all"
+                    and obligation_class != requested_class
+                ):
+                    entry.update(status="skipped", error="resource_class_filtered")
+                    counts["skipped"] += 1
+                    results.append(entry)
+                    continue
+                dependency_ids = [str(item) for item in obligation.get("depends_on") or []]
+                unmet: list[str] = []
+                for dep in dependency_ids:
+                    if dep in waiting_ids:
+                        unmet.append(dep)
+                        continue
+                    dep_asset = done_by_obligation_id.get(dep)
+                    if dep_asset is None:
+                        if dep not in executable_ids:
+                            unmet.append(dep)
+                        continue
+                    # A done *real* upstream whose required file vanished is
+                    # still not usable: wait instead of running on a missing
+                    # seed bank.  Dry-run assets intentionally have no files.
+                    if dep_asset.get("synthetic") is not False:
+                        continue
+                    missing_file = False
+                    for file_entry in dep_asset.get("files") or []:
+                        if not isinstance(file_entry, Mapping):
+                            continue
+                        if str(file_entry.get("kind")) not in {
+                            "raw_xyz",
+                            "opt_xyz",
+                            "accepted_xyz",
+                            "generation_manifest",
+                        }:
+                            continue
+                        path = Path(str(file_entry.get("path") or ""))
+                        if not path.is_absolute():
+                            path = out_dir / path
+                        if not path.is_file():
+                            missing_file = True
+                            break
+                    if missing_file:
+                        unmet.append(dep)
+                if unmet:
+                    # The upstream job belongs to another resource class and has
+                    # not produced its done asset yet: wait instead of running
+                    # this job on a silently different input.
+                    entry.update(
+                        status="waiting_dependency",
+                        error="missing_dependency:" + ",".join(unmet),
+                    )
+                    counts["waiting_dependency"] += 1
+                    waiting_ids.add(str(entry.get("obligation_id") or ""))
+                    results.append(entry)
+                    continue
 
                 # Idempotency: a usable done asset is reused even without
                 # --resume (the ledger's unique key owns the job identity).
@@ -632,6 +835,15 @@ def run_pending(
                     entry.update(status="failed", asset_id=asset["asset_id"], error=error, attempts=attempt)
                     counts["failed"] += 1
                     counts["executed"] += 1
+                    # L4's two-job chain must not let a dependent fall back to
+                    # an unrelated geometry (e.g. an RDKit embedding) when its
+                    # upstream failed.  Other levels keep their historical
+                    # per-job failure isolation.
+                    if str(obligation.get("job_type")) in {
+                        "conformer_generate",
+                        "conformer_search",
+                    }:
+                        waiting_ids.add(str(obligation.get("obligation_id") or ""))
                 results.append(entry)
 
         # -- final asset ordering (flushed incrementally for resume) --------
@@ -667,6 +879,13 @@ def run_pending(
             status = "partial_failure" if counts["done"] else "failed"
         elif busy_leases:
             status = "partial_failure"
+        elif counts["waiting_dependency"]:
+            status = "incomplete"
+            if incomplete_reason is None:
+                incomplete_reason = (
+                    "waiting_dependency: "
+                    f"{counts['waiting_dependency']} obligation(s)"
+                )
         elif incomplete_reason is not None:
             status = "incomplete"
         run_manifest = {
@@ -718,6 +937,7 @@ def run_pending(
             "run_manifest": str(out_dir / contracts.FILE_RUN_MANIFEST),
             "executor": executor_spec["kind"],
             "dry_run": executor_spec["kind"] == "dry_run",
+            "resource_class": requested_class or None,
             "resume": bool(resume),
             "resources": dict(resource_plan),
             "counts": dict(counts),

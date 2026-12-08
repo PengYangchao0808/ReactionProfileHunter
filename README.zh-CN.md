@@ -708,6 +708,7 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md`](docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md) | V5 之后的科学研究大纲：WP0–WP10 工作包、H1–H6 假设、M0–M6 阶段门与 Phorbol 前瞻验证 |
 | [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | 五模块 Agent 架构开发总纲：E/P/C/F/M 边界、六条铁律、三级物理方程 IR、Orchestrator 与 Blackboard |
 | [`docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md`](docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md) | RPH-P V5.2 开发方案：极简反应分类、核心竞争图、有效终态数学模型、残差驱动递归计算与 `rph-p/5.2` 契约 |
+| [`docs/RPH_C_V5.1_DEVELOPMENT_PLAN.md`](docs/RPH_C_V5.1_DEVELOPMENT_PLAN.md) | RPH-C V5.1 开发方案：CREST/GFN-FF 构象搜索、逆向 SE-GSM 路径搜索、多保真量化与跨级复用、F1–F4 描述符、Benchmark 验收门与 P0/P1/P2 边界 |
 
 ---
 

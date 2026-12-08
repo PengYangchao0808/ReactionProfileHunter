@@ -1123,7 +1123,11 @@ class XTBInterface:
         charge: int = 0,
         spin: int = 1,
         constraint_force_constant: float = 1.0,
-        keepaway_constraints: Optional[Dict[str, float]] = None
+        keepaway_constraints: Optional[Dict[str, float]] = None,
+        *,
+        timeout: Optional[float] = None,
+        cycles: Optional[int] = None,
+        opt_level: Optional[str] = None,
     ) -> QCResult:
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -1155,7 +1159,10 @@ class XTBInterface:
             charge=charge,
             uhf=max(spin - 1, 0),
             constraint_force_constant=constraint_force_constant,
-            keepaway_constraints=normalized_keepaway
+            keepaway_constraints=normalized_keepaway,
+            timeout=timeout,
+            cycles=cycles,
+            opt_level=opt_level,
         )
         if isinstance(result.coordinates, Path):
             result.output_file = result.coordinates

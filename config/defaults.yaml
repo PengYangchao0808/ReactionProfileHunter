@@ -798,8 +798,8 @@ orca_failure_classification:
 # a basis set; it reads them from this section.
 #
 # Level semantics (plan section 5):
-#   L4  CREST/GFN2-xTB conformer search + r2SCAN-3c SP (B97-3c kept as an
-#       explicitly labelled optional choice)
+#   L4  AvgFlow 64M GPU adaptive conformer generation (256 stereo-valid
+#       frames) + CPU GFN2-xTB refinement + HF-3c/mRRHO free energies
 #   L3  ORCA XTB2 OptTS + NumFreq, r2SCAN-3c EnGrad/SP references
 #   L2  r2SCAN-3c Opt/OptTS/Freq + double-ended IRC; same-geometry r2SCAN-3c
 #       and wB97X-3c energies (bridge)
@@ -816,10 +816,30 @@ v5:
 
   # Engine-version labels recorded on every qc_asset entry for provenance.
   # They are labels only: no QC process is launched during stage 1.
+  # AvgFlow 64M GPU generation (L4 ``conformer_generate`` job).  Paths are
+  # machine-local and deliberately not committed; ``preflight`` refuses to
+  # start while ``enabled`` is false or any path is missing.
+  avgflow:
+    enabled: false
+    repo: ""
+    python: ""
+    checkpoint: ""
+    generation_config: ""
+    device: gpu
+    batch_size: 64
+    batch_fallbacks: [32, 16]
+    n_steps: 100
+    solver: euler
+    t_schedule: uniform
+    max_atoms_exclusive: 100   # strict: natoms must stay below this
+    timeout_seconds: 10800
+    gpu_lease_seconds: 3600
+
   engine_versions:
     orca: "6.1.1"
     crest: "3.0.2"
     xtb: "6.7.1"
+    avgflow: "64M (ICML 2025)"
 
   # Planning/execution resource envelope.  `run_pending` plans its batch width
   # from total cores/memory and per-worker demand (it never oversubscribes).
@@ -831,7 +851,12 @@ v5:
     max_workers: 1
     timeout_seconds: 864000
     max_attempts: 2
-    lease_seconds: 900
+    # Long enough for the longest L4 CPU job (top100 thermo ≈ 2 h; the 8 h
+    # budget leaves headroom).  A short lease let a second runner steal a
+    # running job mid-flight.
+    lease_seconds: 32400
+    # WAL is fine on local disks; shared/NFS runs must switch to DELETE.
+    journal_mode: WAL
 
   batch:
     # Levels the batch pipeline runs, in order.  L1 is intentionally excluded:
@@ -874,6 +899,24 @@ v5:
       # The peak is therefore the batch default; knee_shift stays available for
       # A/B work but is not used by default.
       ts_seed_policy: energy_peak
+      # PEB scan direction chain:
+      #   product_first (default) -- scan from the product minimum outwards
+      #     (1.70 -> ~4.0 A); the barrier is then an interior maximum.
+      #   substrate_first -- historical 4.0 -> 1.70 A scan (fallback).
+      # A scan whose maximum sits on the first/last frame is rejected, and the
+      # last resort is a double-ended NEB-TS.
+      scan_direction: product_first
+      # Far end of the relaxed scan (A).  ORCA's GSTEP cannot impose two
+      # distance constraints once the fragments separate (~3.4 A), so the
+      # useful window is capped; the barrier sits near 2.3 A.
+      scan_far_distance: 3.2
+      # TS saddle gates (applied at every OptTS level, L3 and L2):
+      #   ts_soft_mode_cm1    -- |imag| below this is a numerical/soft saddle,
+      #                          rejected and retried from the next seed.
+      #   ts_min_barrier_kcal -- a TS below the highest reactant by more than
+      #                          this margin is rejected (row_035/row_052).
+      ts_soft_mode_cm1: 35
+      ts_min_barrier_kcal: 1.0
       # When the scan-seeded OptTS fails (non-converged, or the imaginary mode
       # is not the formation mode and the fragments slide apart), retry from
       # the next scan frames after the peak -- toward the product where the
@@ -895,38 +938,111 @@ v5:
       ts_right_shift_min_A: 0.05
       ts_right_shift_max_A: 0.40
     conformer:
-      # L4 retention rule: relative electronic energy only.  Temperature
-      # populations and Gibbs corrections are intentionally not used.
-      retention_rule: electronic_energy_only
-      energy_window_kcal: 10.0
+      # L4 retention rule: the final ensemble keeps free-energy frames only.
+      # This global default is overridden by the L4 job spec (6.0 kcal window).
+      retention_rule: free_energy_only
+      energy_window_kcal: 6.0
       deduplicate: true
 
   levels:
     L4:
-      profile_id: v5_L4_crest_gfn2_hf3c_v1
-      # Roles that get a CREST conformer ensemble at L4.  The default is the
+      profile_id: v5_L4_avgflow64m_gfn2_hf3c_v1
+      # Roles that get a conformer ensemble at L4.  The default is the
       # minimal single-reactant set (R and P).  A bimolecular step must add its
       # partner role(s) -- e.g. ["active_species", "dipolarophile", "product"] --
       # or the partner's reference energy comes from one RDKit embedding instead
       # of its conformer minimum.
       conformer_roles: ["active_species", "product"]
       description: >-
-        precursor/active-species conformers (CREST/GFN2-xTB search, HF-3c
-        single-point ranking for low cost)
+        two-job L4: AvgFlow 64M GPU generation (conformer_generate) feeds a CPU
+        refinement job (GFN2-xTB relaxation + HF-3c SP + GFN2-mRRHO free-energy
+        ensemble, conformer_search)
       jobs:
+        # -- GPU job: geometry only, never starts xTB/ORCA ---------------------
+        conformer_generate:
+          engine: avgflow
+          task: conformer_generate
+          resource_class: gpu
+          parameters:
+            model: avgflow_64m
+            # Adaptive GPU gate: stop once this many *stereo-valid* frames
+            # exist.  `n_seeds_raw` is gone; `max_raw_conformers` is the hard
+            # cap (8 x 2048) that prevents a pathological species from
+            # generating forever.
+            target_accepted: 256
+            max_raw_conformers: 16384
+            round_raw_size: 2048
+            stereo:
+              require_explicit: true
+              rescue_global_mirror: true
+              exclude_nitrogen_centres: true
+        # -- CPU job: stereo filter -> GFN2 opt -> dedup -> 6 kcal -> thermo --
         conformer_search:
-          engine: crest
+          engine: xtb
           task: conformer_search
+          resource_class: cpu
           method: GFN2-xTB
           basis: ""
           solvent: ""
           solvent_model: ALPB
-          energy_window_kcal: 10.0
-          retention_rule: electronic_energy_only
+          energy_window_kcal: 6.0
+          retention_rule: free_energy_only
           deduplicate: true
+          parameters:
+            stereo:
+              require_explicit: true
+              rescue_global_mirror: true
+              exclude_nitrogen_centres: true
+              post_opt_check: true
+              # The GPU job guarantees >= target_accepted stereo-valid
+              # frames; 256 is the downstream hard floor.  256-511 is
+              # low_yield, >=512 normal.
+              min_accepted: 256
+              low_yield_ceiling: 512
+            relaxation:
+              opt_level: normal
+              retry_cycles: 500
+              per_conformer_timeout_seconds: 600
+              max_failure_fraction: 0.05
+            retention:
+              energy_window_kcal: 6.0
+              rmsd_threshold_A: 0.5
+              max_retained: 1000
+              min_retained: 20
+            thermochemistry:
+              enabled: true
+              scope: top100
+              max_pool: 1000
+              # Escalate this species to scope=all when the top100 pool holds
+              # fewer than this many geometry-rule hits (preorganization would
+              # otherwise go missing on hit-poor species).
+              hit_count_guard:
+                enabled: true
+                min_hit: 5
+                escalate_to: all
+              temperature_k: 298.15
+              electronic:
+                engine: orca
+                method: HF-3c
+                parallel_jobs: 20
+                cores_per_job: 1
+              mrrho:
+                engine: xtb
+                gfn_level: 2
+                bhess_level: normal
+                sthr: 50.0
+                imagthr: -100.0
+                parallel_jobs: 20
+                cores_per_job: 1
+                failure_policy: defer
+              selection:
+                basis: E_HF3c_plus_G_RRHO
+                require_free_energy: true
+                ensemble_energy_basis: free_energy
         single_point:
           engine: orca
           task: sp
+          resource_class: cpu
           method: HF-3c
           basis: ""
           aux_basis: ""
