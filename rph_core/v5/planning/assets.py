@@ -52,11 +52,14 @@ _FILE_EXTENSIONS: dict[str, str] = {
     "freq_out": "out",
     "sp_out": "out",
     "irc_out": "out",
+    "raw_xyz": "xyz",
+    "generation_manifest": "json",
     "log": "log",
 }
 
 _FREQUENCY_JOB_TYPES = {"frequency", "ts_opt"}
 _SPECIES_BOUND_JOB_TYPES = {
+    "conformer_generate",
     "conformer_search",
     "geometry_opt",
     "ts_opt",
@@ -353,6 +356,11 @@ def _species_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
 def _energy_payload(obligation: Mapping[str, Any], *, status: str) -> dict[str, Any] | None:
     if status != "done":
         return None
+    if _text(obligation.get("job_type")) == "conformer_generate":
+        # Generation produces coordinates only.  Writing a synthetic hartree
+        # here used to leak a fabricated energy into the downstream candidate
+        # method set; keep the asset energy-free instead.
+        return None
     options = _mapping(obligation.get("job_options"))
     method = _text(obligation.get("method")) or _text(options.get("method")) or "unspecified"
     basis = obligation.get("basis") or options.get("basis") or None
@@ -461,6 +469,24 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
         base_evidence["irc_endpoints"] = _irc_endpoints(obligation)
         base_evidence["endpoint_ok"] = True
         base_evidence["identity_ok"] = True
+    if job_type == "conformer_generate":
+        # GPU generation is geometry-only: no energy, no convergence claim.
+        # ``not_executed`` keeps a dry-run generation asset from ever looking
+        # like a finished real run (F2 must not read it either way).
+        parameters = _mapping(options.get("parameters"))
+        return {
+            **base_evidence,
+            "generator": {
+                "engine": _text(options.get("engine")) or "avgflow",
+                "model": _text(parameters.get("model")) or None,
+                "target_accepted": parameters.get("target_accepted"),
+                "max_raw_conformers": parameters.get("max_raw_conformers"),
+                "n_accepted": 0,
+                "stereo_filtered": True,
+                "complete": False,
+            },
+            "not_executed": True,
+        }
     if job_type == "frequency":
         frequencies = synthetic_frequencies(job_key, role=role, job_type=job_type)
         n_imag = sum(1 for value in frequencies if value < 0)
@@ -492,7 +518,9 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
         seed = _digest(job_key, "conformers")
         n_conformers = 3 + seed % 6
         n_retained = max(1, n_conformers - seed % 3)
-        window = float(options.get("energy_window_kcal") or 10.0)
+        # L4 keeps a 6 kcal electronic candidate window; 10 kcal was the CREST
+        # era default and must not leak back in through a dry-run asset.
+        window = float(options.get("energy_window_kcal") or 6.0)
         relative = [
             round(window * index / max(1, n_retained), 3) for index in range(n_retained)
         ]
@@ -502,7 +530,7 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
             "n_retained": n_retained,
             "relative_energies_kcal": relative,
             "retention_rule": _text(
-                options.get("retention_rule"), "electronic_energy_only"
+                options.get("retention_rule"), "free_energy_only"
             ),
             "energy_window_kcal": window,
             "deduplicate": bool(options.get("deduplicate", True)),
@@ -572,6 +600,8 @@ def _files_for(obligation: Mapping[str, Any], asset_id: str) -> list[dict[str, A
             "freq_out": "freq.out",
             "sp_out": "sp.out",
             "irc_out": "irc.out",
+            "raw_xyz": "raw.xyz",
+            "generation_manifest": "generation_manifest.json",
             "log": "job.log",
         }.get(kind, f"{kind}.{extension}")
         relative = f"assets/{asset_id}/{name}"
@@ -628,6 +658,11 @@ def build_asset(
         evidence = {"error": error or "dry-run induced failure"}
     elif status == "skipped":
         evidence = {"skipped": True, "reason": error or "executor skeleton did not run"}
+        if _text(obligation.get("job_type")) == "conformer_generate":
+            # A skipped GPU generation has no frames and no energy; say so
+            # explicitly so a reader cannot mistake it for a finished job.
+            evidence["not_executed"] = True
+            evidence["generator"] = {"engine": engine, "complete": False}
     asset: dict[str, Any] = {
         "asset_id": asset_id,
         "job_key": job_key,

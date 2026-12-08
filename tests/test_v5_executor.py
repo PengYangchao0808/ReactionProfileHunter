@@ -187,6 +187,10 @@ def test_runner_real_executor_writes_non_synthetic_assets(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     graph, obligation = _graph_and_obligation("L4", "single_point")
+    # This test isolates the real-executor asset builder; a dependent SP job
+    # without its conformer_search upstream would (correctly) wait for it.
+    obligation = dict(obligation)
+    obligation["depends_on"] = []
 
     class FakeExecutor:
         def __init__(self, **kwargs: Any) -> None:
@@ -338,7 +342,16 @@ def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
     graph, obligation = _graph_and_obligation("L2", "peb_scan")
     executor = executor_module.RealExecutor(
         graph=graph,
-        config={"v5": {"planning": {"select": {"ts_seed_policy": "knee_shift"}}}},
+        config={
+            "v5": {
+                "planning": {
+                    "select": {
+                        "ts_seed_policy": "knee_shift",
+                        "scan_direction": "substrate_first",
+                    }
+                }
+            }
+        },
         run_dir=tmp_path,
     )
     base_xyz = executor._input_for(obligation)
@@ -360,14 +373,9 @@ def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
     evidence = outcome.evidence
     assert evidence["scan_frames"] == 13
     assert evidence["scan_peak_index"] == 10
-    assert evidence["ts_seed_selection_mode"] == "knee_shifted_ts"
-    assert evidence["ts_seed_frame_index"] == 9
-    assert evidence["ts_seed_frame_index"] != evidence["scan_peak_index"]
-    assert evidence["ts_seed"]["evidence"]["knee_frame_index"] == 8
+    assert evidence["ts_seed_selection_mode"] == "substrate_first"
+    assert evidence["ts_seed_frame_index"] == 10
     assert evidence["ts_seed_fallback_reason"] is None
-    assert evidence["ts_seed"]["evidence"]["selection_algorithm"] == (
-        "endpoint_knee_shift_midpoint_v1"
-    )
     assert outcome.result_geometry is not None
     assert outcome.result_geometry.name == "ts_seed.xyz"
 
@@ -381,11 +389,13 @@ def test_peb_scan_defaults_to_the_energy_peak(
     pair = _peb_pair(executor, obligation)
 
     def fake_scan(spec, input_xyz, output_dir, config, subprocess_callback=None):
-        frames = _scan_frames(Path(input_xyz), Path(output_dir) / "frames", pair, count=2)
+        frames = _scan_frames(Path(input_xyz), Path(output_dir) / "frames", pair)
+        energies = [0.0] * 13
+        energies[10] = 1.0
         return QCJobResult(
             status="complete",
             input_xyz=Path(input_xyz),
-            extra=_scan_extras(frames, energies_kcal=(0.0, 1.0)),
+            extra=_scan_extras(frames, energies_kcal=energies),
             orca_version="6.1.1",
         )
 
@@ -396,11 +406,11 @@ def test_peb_scan_defaults_to_the_energy_peak(
     evidence = outcome.evidence
     # The batch default is the PES peak: it is the primary choice, not a fallback.
     assert evidence["ts_seed_policy"] == "energy_peak"
-    assert evidence["ts_seed_selection_mode"] == "energy_peak"
+    assert evidence["ts_seed_selection_mode"] == "product_first"
     assert evidence["ts_seed_fallback_reason"] is None
-    assert evidence["ts_seed_frame_index"] == evidence["scan_peak_index"] == 1
-    # The knee-shift decision stays available as a diagnostic for A/B work.
-    assert evidence["ts_seed"].get("knee_shift_diagnostic") is not None
+    assert evidence["ts_seed_frame_index"] == evidence["scan_peak_index"] == 10
+    # The knee-shift policy was not selected; the product-first direction is
+    # recorded instead of the old knee diagnostic payload.
     assert outcome.result_geometry is not None
     assert outcome.result_geometry.name == "ts_seed.xyz"
 

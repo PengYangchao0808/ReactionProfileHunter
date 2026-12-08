@@ -30,6 +30,7 @@ Design (aligned with the V4 ``[4+3]`` chain):
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -45,6 +46,7 @@ from rph_core.utils import qc_jobs
 from rph_core.utils.qc_models import IRCJobSpec, QCJobSpec, SurfaceScanCoordinate, SurfaceScanSpec
 from rph_core.v5 import contracts
 from rph_core.v5.planning import geometry as geometry_module
+from rph_core.v5.planning import scan_direction as scan_direction_module
 from rph_core.v5.planning import ts_seed as ts_seed_module
 
 logger = logging.getLogger(__name__)
@@ -168,6 +170,10 @@ def _ts_seed_fallback_frames(config: Mapping[str, Any]) -> int:
     return max(0, value)
 
 
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
 def _job_options(obligation: Mapping[str, Any]) -> dict[str, Any]:
     options = obligation.get("job_options")
     return dict(options) if isinstance(options, Mapping) else {}
@@ -178,6 +184,9 @@ _XTB_METHODS = {"XTB1", "XTB2", "XTB", "GFN2-XTB", "GFN1-XTB"}
 #: Job types whose real asset carries the geometry the next job should start
 #: from.  A resumed run reuses these assets without executing them, so their
 #: geometry has to be re-adopted into the executor's dependency cache.
+#: ``conformer_generate`` is deliberately absent: its ``raw.xyz`` is a
+#: multi-frame seed bank, not "the species geometry", and publishing it under
+#: the species key would hand every later job a 4096-frame file as its start.
 _GEOMETRY_PRODUCING_JOB_TYPES = frozenset(
     {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}
 )
@@ -345,12 +354,18 @@ class RealExecutor:
         self.species = {
             str(item.get("species_id")): item for item in graph.get("species") or [] if isinstance(item, Mapping)
         }
+        # Both names existed in the handlers; keep one mapping, two spellings
+        # are a bug waiting to happen.
+        self.species_by_id = self.species
         self.steps = {
             str(item.get("step_id")): item for item in graph.get("steps") or [] if isinstance(item, Mapping)
         }
         self.map_tables: dict[str, dict[int, int]] = {}
         self.complex_map_tables: dict[str, dict[int, int]] = {}
         self.outputs_by_obligation: dict[str, Path] = {}
+        # GPU job -> stereo-accepted seed bank; CPU consumes this instead of
+        # re-running the raw stereo gate.
+        self.accepted_by_obligation: dict[str, Path] = {}
         self.outputs_by_key: dict[tuple[str, str], Path] = {}
         self.ts_output_files: dict[str, Path] = {}
         self.frequencies_by_key: dict[tuple[str, str], tuple[float, ...]] = {}
@@ -431,6 +446,66 @@ class RealExecutor:
         if not isinstance(asset, Mapping):
             return False
         files = [entry for entry in asset.get("files") or [] if isinstance(entry, Mapping)]
+        job_type_hint = str(obligation.get("job_type") or asset.get("job_type") or "")
+        if job_type_hint == "conformer_generate":
+            # A reused GPU asset only publishes its raw seed bank to the
+            # dependency cache -- never to the species geometry key, which must
+            # stay a single structure for every downstream job.
+            raw_entry = next(
+                (
+                    entry
+                    for entry in files
+                    if str(entry.get("kind")) == "raw_xyz" and entry.get("path")
+                ),
+                None,
+            )
+            if raw_entry is None:
+                return False
+            raw_path = Path(str(raw_entry["path"]))
+            if not raw_path.is_absolute():
+                raw_path = (
+                    Path(run_dir if run_dir is not None else self.run_dir) / raw_path
+                )
+            if not raw_path.is_file():
+                logger.warning(
+                    "reused conformer_generate asset %s declares a missing raw file: %s",
+                    asset.get("asset_id"),
+                    raw_path,
+                )
+                return False
+            obligation_id = str(
+                obligation.get("obligation_id") or asset.get("obligation_id") or ""
+            )
+            accepted_path: Path | None = None
+            accepted_entry = next(
+                (
+                    entry
+                    for entry in files
+                    if str(entry.get("kind")) == "accepted_xyz" and entry.get("path")
+                ),
+                None,
+            )
+            if accepted_entry is not None:
+                accepted_path = Path(str(accepted_entry["path"]))
+                if not accepted_path.is_absolute():
+                    accepted_path = (
+                        Path(run_dir if run_dir is not None else self.run_dir)
+                        / accepted_path
+                    )
+                if accepted_path.is_file():
+                    if obligation_id:
+                        self.accepted_by_obligation[obligation_id] = accepted_path
+                else:
+                    logger.warning(
+                        "reused conformer_generate asset %s declares a missing "
+                        "accepted file: %s",
+                        asset.get("asset_id"),
+                        accepted_path,
+                    )
+                    accepted_path = None
+            if obligation_id:
+                self.outputs_by_obligation[obligation_id] = raw_path
+            return True
         chosen: Mapping[str, Any] | None = None
         for kind in ("opt_xyz", "input_xyz"):
             chosen = next(
@@ -638,6 +713,7 @@ class RealExecutor:
         level = str(obligation.get("level") or "")
         obligation_id = str(obligation.get("obligation_id") or "")
         handler = {
+            "conformer_generate": self._run_conformer_generate,
             "geometry_opt": self._run_geometry_opt,
             "ts_opt": self._run_ts_opt,
             "frequency": self._run_frequency,
@@ -1099,6 +1175,26 @@ class RealExecutor:
         return recovered
 
     def _run_single_point(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        dependency_ids = [str(item) for item in obligation.get("depends_on") or []]
+        # Only the L4 ranking SP consumes a conformer-search ensemble; other
+        # levels may legitimately resolve their input through the normal
+        # geometry cache/embedding path.
+        if dependency_ids and (
+            obligation.get("conformer_scope")
+            or str(obligation.get("level")) == "L4"
+        ):
+            available = [
+                dependency
+                for dependency in dependency_ids
+                if self.outputs_by_obligation.get(dependency) is not None
+                and Path(self.outputs_by_obligation[dependency]).is_file()
+            ]
+            if not available:
+                raise ExecutionError(
+                    "single_point dependency geometry is missing; refusing to "
+                    "fall back to an unrelated RDKit embedding "
+                    f"(expected dependency: {dependency_ids})"
+                )
         base = self._input_for(obligation)
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
         spec = _qc_spec(obligation, resources=self.resources, task="sp", timeout=self.default_timeout)
@@ -1152,46 +1248,165 @@ class RealExecutor:
             outcome.evidence["reaction_center_atoms"] = atoms
 
     def _run_peb_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
-        """Relaxed scan along the forming bonds; the selector seeds OptTS.
+        """Relaxed scan along the forming bonds, direction-aware.
 
-        A doubly-constrained pre-optimisation (both new bonds fixed) distorts a
-        flexible substrate and lands ~120 kcal above the minimum -- useless as a
-        TS guess.  Relaxing the rest of the molecule while the forming bonds are
-        scanned is the PEB idea; the *frame* chosen out of that scan is decided
-        by :mod:`rph_core.v5.planning.ts_seed` (V4's knee-shift selector), not by
-        the energy maximum.
+        Direction chain (``v5.planning.select.scan_direction``):
 
-        The scan runs on the step's *complex* geometry, so a bimolecular step
-        scans both partners instead of silently dropping one.
+        * ``product_first`` (default) -- start from the product minimum and
+          stretch the forming bonds (1.70 -> ~4.0 A).  The product is a clean
+          minimum, so the barrier is an interior maximum.
+        * ``substrate_first`` -- the historical 4.0 -> 1.70 scan.
+        * ``neb_ts`` -- double-ended NEB-TS as the last resort.
+
+        A scan whose maximum sits on the first or last frame is rejected: that
+        profile is a forced downhill path, not a reaction coordinate, and
+        seeding OptTS there lands in a shallow minimum (row_035: -16 cm^-1,
+        energy 1.25 kcal below the substrate).
         """
 
-        base = self._input_for(obligation)
         step_id = str(obligation.get("step_id") or "")
         species_id = str(obligation.get("species_id") or "")
-        if step_id:
-            base, map_table = self._step_complex_geometry(step_id)
-        else:
-            map_table = self._map_table(species_id) if species_id else {}
         options = _job_options(obligation)
         bonds = obligation.get("reaction_center_bonds") or []
+
+        if step_id:
+            reactant_base, reactant_map = self._step_complex_geometry(step_id)
+        else:
+            reactant_base, reactant_map = self._species_geometry(species_id)
+
         pairs: list[tuple[int, int]] = []
+        raw_pairs: list[tuple[int, int]] = []
         for item in bonds:
             if not isinstance(item, (list, tuple)) or len(item) < 2:
                 continue
             left, right = int(item[0]), int(item[1])
-            if left in map_table and right in map_table:
-                pairs.append((map_table[left], map_table[right]))
+            raw_pairs.append((left, right))
+            if left in reactant_map and right in reactant_map:
+                pairs.append((reactant_map[left], reactant_map[right]))
         pairs = pairs[:2]
         if not pairs:
             raise ExecutionError("peb_scan has no resolvable forming bonds")
-        symbols, coords = _read_xyz(base)
+
+        # Product endpoint for the product-first scan and the NEB fallback.
+        product_base: Path | None = None
+        product_map: dict[int, int] = {}
+        step = self.steps.get(step_id) or {}
+        product_ids = [str(item) for item in step.get("products") or []]
+        if step_id and len(product_ids) == 1:
+            try:
+                candidate, candidate_map = self._species_geometry(product_ids[0])
+            except ExecutionError:
+                candidate, candidate_map = None, {}
+            if candidate is not None and Path(candidate).is_file():
+                product_base, product_map = Path(candidate), candidate_map
+
+        symbols, coords = _read_xyz(reactant_base)
         left, right = pairs[0]
         distance = (
             (coords[left][0] - coords[right][0]) ** 2
             + (coords[left][1] - coords[right][1]) ** 2
             + (coords[left][2] - coords[right][2]) ** 2
         ) ** 0.5
-        start = max(2.8, min(4.0, round(distance, 2)))
+        far = max(2.8, min(4.0, round(distance, 2)))
+
+        ordering = scan_direction_module.scan_direction_order(self.config)
+        attempts: list[dict[str, Any]] = []
+        chosen: dict[str, Any] | None = None
+        for direction in ordering:
+            if direction == "product_first":
+                if product_base is None or not product_map:
+                    attempts.append(
+                        {"direction": direction, "status": "skipped", "reason": "no_product_geometry"}
+                    )
+                    continue
+                scan_pairs = [
+                    (product_map[a], product_map[b])
+                    for a, b in raw_pairs
+                    if a in product_map and b in product_map
+                ][:2]
+                if not scan_pairs:
+                    attempts.append(
+                        {"direction": direction, "status": "failed", "reason": "unresolved_product_pairs"}
+                    )
+                    continue
+                base = product_base
+                start, end = 1.70, far
+            else:
+                base = reactant_base
+                scan_pairs = pairs
+                start, end = far, 1.70
+            attempt = self._run_peb_scan_attempt(
+                obligation,
+                direction=direction,
+                base=base,
+                pairs=scan_pairs,
+                start=start,
+                end=end,
+                options=options,
+            )
+            valid, reason = scan_direction_module.validate_scan_profile(
+                attempt.get("energies") or [], direction=direction
+            )
+            attempt["validation"] = {"ok": bool(valid), "reason": reason}
+            attempts.append(attempt)
+            logger.info(
+                "peb_scan %s %s: status=%s frames=%s validation=%s",
+                obligation.get("obligation_id"),
+                direction,
+                attempt.get("status"),
+                len(attempt.get("energies") or []),
+                reason,
+            )
+            if valid and attempt.get("seed_path") is not None:
+                chosen = attempt
+                break
+
+        rescue_cfg = _mapping(
+            _mapping(_mapping(self.config.get("refinement")).get("common")).get("rescue")
+        )
+        neb_ts_cfg = _mapping(rescue_cfg.get("neb_ts"))
+        neb_enabled = bool(neb_ts_cfg.get("enabled", False))
+        if chosen is None and product_base is not None and neb_enabled:
+            neb = self._run_neb_ts_seed(
+                obligation,
+                reactant_base=reactant_base,
+                product_base=product_base,
+                options=options,
+            )
+            attempts.append(neb)
+            if neb.get("seed_path") is not None:
+                chosen = neb
+
+        if chosen is None:
+            reasons = ", ".join(
+                f"{item.get('direction')}:"
+                f"{(item.get('validation') or {}).get('reason') or item.get('reason') or item.get('status')}"
+                for item in attempts
+            )
+            raise ExecutionError(f"peb_scan found no usable TS seed ({reasons})")
+
+        return self._publish_peb_scan_outcome(
+            obligation,
+            chosen=chosen,
+            attempts=attempts,
+            ordering=ordering,
+            step_id=step_id,
+            pairs=chosen.get("pairs") or pairs,
+        )
+
+    def _run_peb_scan_attempt(
+        self,
+        obligation: Mapping[str, Any],
+        *,
+        direction: str,
+        base: Path,
+        pairs: Sequence[tuple[int, int]],
+        start: float,
+        end: float,
+        options: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Run one relaxed scan and return its frames, profile and peak seed."""
+
         method = _normalize_method(options.get("method") or "XTB2")
         scan_solvent, solvent_model = _solvent_options(obligation)
         if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
@@ -1200,8 +1415,6 @@ class RealExecutor:
             method=method,
             basis=str(options.get("basis") or ""),
             aux_basis="",
-            # Explicit empty string = gas phase; ``None`` would inherit the V4
-            # low-level solvent in ``resolve_surface_scan_spec``.
             solvent=scan_solvent,
             solvent_model=solvent_model,
             charge=int(obligation.get("charge") or 0),
@@ -1209,123 +1422,191 @@ class RealExecutor:
             max_cycles=int(options.get("max_cycles") or 100),
             timeout=self.default_timeout,
             coordinates=tuple(
-                SurfaceScanCoordinate(kind="B", atoms=(a, b), start=start, end=1.70, steps=13)
+                SurfaceScanCoordinate(kind="B", atoms=(a, b), start=start, end=end, steps=13)
                 for a, b in pairs
             ),
             simultaneous=len(pairs) > 1,
             full_scan=True,
             scan_ts=False,
         )
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = (
+            self.work_dir / "jobs" / str(obligation.get("obligation_id")) / f"scan_{direction}"
+        )
         result = qc_jobs.run_surface_scan(spec, base, directory, self.config)
         extra = result.extra or {}
         frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
         energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
-        if step_id:
-            self.scan_frames[step_id] = list(frames)
-        peak_path: Path | None
+        peak_path: Path | None = None
         peak_index: int | None = None
         if frames and len(energies) == len(frames):
             peak_path, peak_index = ts_seed_module.energy_peak_frame(frames, energies)
-        else:
-            peak_path = Path(result.output_xyz) if result.output_xyz is not None else None
+        elif result.output_xyz is not None:
+            peak_path = Path(result.output_xyz)
+        return {
+            "direction": direction,
+            "status": result.status,
+            "result": result,
+            "base": base,
+            "frames": frames,
+            "energies": energies,
+            "scan_pairs": list(pairs),
+            "pairs": list(pairs),
+            "start": start,
+            "end": end,
+            "peak_path": peak_path,
+            "peak_index": peak_index,
+            "seed_path": peak_path,
+            "seed_index": peak_index,
+            "error": result.error,
+        }
 
-        # Seed policy.  ``energy_peak`` restores the historical PES-maximum
-        # choice; ``knee_shift`` uses V4's endpoint_knee_shift_midpoint_v1
-        # selector over topology-valid frames.  row_039 showed the knee-shift
-        # frame sitting in a flat, multi-imaginary region, so the batch default
-        # is the peak.  The selector is still evaluated for diagnostics, and
-        # its decision is recorded on the asset for an auditable A/B comparison.
+    def _run_neb_ts_seed(
+        self,
+        obligation: Mapping[str, Any],
+        *,
+        reactant_base: Path,
+        product_base: Path,
+        options: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Double-ended NEB-TS between the reactant and the product."""
+
+        method = _normalize_method(options.get("method") or "XTB2")
+        directory = (
+            self.work_dir / "jobs" / str(obligation.get("obligation_id")) / "neb_ts"
+        )
+        directory.mkdir(parents=True, exist_ok=True)
+        spec = QCJobSpec(
+            engine="orca",
+            task="neb_ts",
+            method=method,
+            basis=str(options.get("basis") or ""),
+            aux_basis="",
+            route="LOOSE-NEB-TS",
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
+            timeout=self.default_timeout,
+            neb_end_xyz=Path(product_base),
+        )
+        try:
+            result = qc_jobs.run_neb_ts(spec, Path(reactant_base), directory, self.config)
+        except Exception as exc:  # noqa: BLE001 - NEB is the last resort
+            logger.warning("NEB-TS fallback failed for %s: %s", obligation.get("obligation_id"), exc)
+            return {
+                "direction": "neb_ts",
+                "status": "failed",
+                "reason": f"neb_error:{type(exc).__name__}",
+                "energies": [],
+            }
+        candidate = Path(result.output_xyz) if result.output_xyz else None
+        return {
+            "direction": "neb_ts",
+            "status": result.status,
+            "result": result,
+            "base": reactant_base,
+            "frames": [candidate] if candidate else [],
+            "energies": [],
+            "scan_pairs": [],
+            "pairs": [],
+            "start": None,
+            "end": None,
+            "peak_path": None,
+            "peak_index": None,
+            "seed_path": candidate if candidate is not None and candidate.is_file() else None,
+            "seed_index": None,
+            "candidate_kind": (result.extra or {}).get("candidate_kind"),
+            "error": result.error,
+        }
+
+    def _publish_peb_scan_outcome(
+        self,
+        obligation: Mapping[str, Any],
+        *,
+        chosen: Mapping[str, Any],
+        attempts: Sequence[Mapping[str, Any]],
+        ordering: Sequence[str],
+        step_id: str,
+        pairs: Sequence[tuple[int, int]],
+    ) -> JobOutcome:
+        """Publish the chosen scan seed with the full direction audit trail."""
+
+        result = chosen.get("result")
+        frames = list(chosen.get("frames") or [])
+        energies = list(chosen.get("energies") or [])
+        seed_path = chosen.get("seed_path")
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        if seed_path is not None and Path(seed_path).is_file():
+            seed_copy = directory / "ts_seed.xyz"
+            shutil.copyfile(Path(seed_path), seed_copy)
+            seed_path = seed_copy
+        if step_id:
+            self.scan_frames[step_id] = list(frames)
         select_cfg = dict(
             ((self.config.get("v5") or {}).get("planning") or {}).get("select") or {}
         )
         seed_policy = str(select_cfg.get("ts_seed_policy") or "energy_peak").strip().lower()
         if seed_policy not in {"energy_peak", "knee_shift"}:
             raise ExecutionError(f"unsupported ts_seed_policy {seed_policy!r}")
-        try:
-            seed_decision = ts_seed_module.select_ts_seed(
-                frames=frames,
-                energies_hartree=energies,
-                forming_bonds=pairs,
-                reference_xyz=base,
-                policy=ts_seed_module.selection_policy(self.config),
-                source_provenance={
-                    "obligation_id": obligation.get("obligation_id"),
-                    "step_id": step_id,
-                    "scan_bonds": [list(pair) for pair in pairs],
-                },
-            )
-        except Exception as exc:  # noqa: BLE001 - diagnostics must not block the peak seed
-            logger.warning("knee-shift diagnostic failed for %s: %s", obligation.get("obligation_id"), exc)
-            seed_decision = ts_seed_module.TsSeedDecision(
-                geometry=None,
-                frame_index=None,
-                selection_mode=ts_seed_module.ENERGY_PEAK_FALLBACK,
-                rejection_reason=f"selector_error:{type(exc).__name__}",
-            )
-        if seed_policy == "knee_shift":
-            selected_index = seed_decision.frame_index
-            fallback_reason = seed_decision.rejection_reason
-            selection_path = seed_decision.geometry
-            if selection_path is None:
-                selection_path = peak_path
-                selected_index = peak_index
-            selection_mode = seed_decision.selection_mode
-        else:
-            selection_path = peak_path
-            selected_index = peak_index
-            fallback_reason = None
-            selection_mode = "energy_peak"
-        seed_path: Path | None = selection_path
-        if seed_path is not None and seed_path.is_file():
-            seed_copy = directory / "ts_seed.xyz"
-            shutil.copyfile(seed_path, seed_copy)
-            seed_path = seed_copy
-        ok = result.status == "complete" and seed_path is not None and seed_path.is_file()
+        selection_mode = str(chosen.get("direction") or "energy_peak")
+        ts_seed_evidence: dict[str, Any] = {
+            "policy": seed_policy,
+            "selection_mode": selection_mode,
+            "frame_index": chosen.get("seed_index"),
+            "geometry": None if seed_path is None else str(seed_path),
+        }
+        if chosen.get("candidate_kind"):
+            ts_seed_evidence["neb_candidate_kind"] = chosen.get("candidate_kind")
+        ok = (
+            seed_path is not None
+            and Path(seed_path).is_file()
+            and (result is None or str(getattr(result, "status", "complete")) in {"complete", "partial"})
+        )
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="peb_scan",
             level=str(obligation.get("level")),
             obligation_id=str(obligation.get("obligation_id")),
-            input_geometry=base,
-            result_geometry=seed_path if seed_path is not None else base,
-            output_file=Path(result.output_file) if result.output_file else None,
-            energy_hartree=max(energies) if energies else result.energy_hartree,
+            input_geometry=Path(chosen.get("base") or (frames[0] if frames else chosen.get("seed_path"))),
+            result_geometry=Path(seed_path) if seed_path is not None else frames[0],
+            output_file=(
+                Path(result.output_file)
+                if result is not None and getattr(result, "output_file", None)
+                else None
+            ),
+            energy_hartree=max(energies) if energies else getattr(result, "energy_hartree", None),
             converged=True,
-            orca_version=result.orca_version,
-            error=result.error,
+            orca_version=getattr(result, "orca_version", None) if result is not None else None,
+            error=None if ok else str(chosen.get("error") or "peb_scan produced no usable seed"),
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
-        ts_seed_evidence = seed_decision.to_dict()
-        ts_seed_evidence.update(
-            {
-                "policy": seed_policy,
-                "selection_mode": selection_mode,
-                "frame_index": selected_index,
-                "geometry": None if seed_path is None else str(seed_path),
-            }
-        )
-        if seed_policy == "energy_peak":
-            # Keep the knee-shift decision available as a diagnostic, but the
-            # selected geometry above is the peak frame.
-            ts_seed_evidence["knee_shift_diagnostic"] = seed_decision.to_dict()
-        if fallback_reason is not None:
-            ts_seed_evidence["fallback_reason"] = fallback_reason
         outcome.evidence.update(
             {
                 "scan_kind": "relaxed_bond_scan",
+                "scan_direction": chosen.get("direction"),
+                "scan_direction_order": list(ordering),
+                "scan_attempts": [
+                    {
+                        "direction": item.get("direction"),
+                        "status": item.get("status"),
+                        "frames": len(item.get("energies") or []),
+                        "validation": item.get("validation"),
+                        "reason": item.get("reason"),
+                    }
+                    for item in attempts
+                ],
+                "scan_validation": chosen.get("validation"),
+                "scan_fallback": str(chosen.get("direction")) == "neb_ts",
                 "scan_bonds": [list(pair) for pair in pairs],
                 "scan_simultaneous": len(pairs) > 1,
-                "scan_range": [start, 1.70, 13],
+                "scan_range": [chosen.get("start"), chosen.get("end"), 13],
                 "scan_frames": len(frames),
                 "scan_peak_energy_hartree": max(energies) if energies else None,
-                "scan_peak_index": peak_index,
+                "scan_peak_index": chosen.get("peak_index"),
                 "ts_seed": ts_seed_evidence,
-                "ts_seed_frame_index": selected_index,
+                "ts_seed_frame_index": chosen.get("seed_index"),
                 "ts_seed_selection_mode": selection_mode,
                 "ts_seed_policy": seed_policy,
-                "ts_seed_fallback_reason": fallback_reason,
+                "ts_seed_fallback_reason": None,
             }
         )
         if step_id:
@@ -1335,72 +1616,210 @@ class RealExecutor:
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
 
-    def _run_conformer_search(self, obligation: Mapping[str, Any]) -> JobOutcome:
-        from rph_core.utils.qc_interface import CRESTInterface  # local import: optional dependency
+    def _run_conformer_generate(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        """GPU job: AvgFlow generation only; never starts xTB/ORCA."""
 
-        base = self._input_for(obligation)
+        from rph_core.v5.planning.conformer import generate as generate_module
+
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory.mkdir(parents=True, exist_ok=True)
         options = _job_options(obligation)
-        crest_solvent = str(options.get("solvent") or "").strip() or None
-        runner = CRESTInterface(
-            gfn_level=2,
-            solvent=crest_solvent,
-            nproc=int(
-                self.resources.get("cores_per_worker")
-                or self.resources.get("total_cores")
-                or 1
-            ),
-            config=dict(self.config),
-            energy_window_kcal=options.get("energy_window_kcal"),
+        species_id = str(obligation.get("species_id") or "")
+        species = self.species_by_id.get(species_id) or {}
+        try:
+            payload = generate_module.run_avgflow_generation(
+                species=dict(species),
+                obligation=dict(obligation),
+                options=options,
+                directory=directory,
+                config=self.config,
+            )
+        except generate_module.GenerationError as exc:
+            # Low-yield / OOM failures still leave raw/accepted/manifest
+            # diagnostics in the job directory; preserve them on the failed
+            # asset instead of reducing the failure to a bare message.
+            failed = JobOutcome(
+                status="failed",
+                job_type="conformer_generate",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                error=str(exc),
+            )
+            for name in ("raw.xyz", "accepted.xyz", "stereo.jsonl", "generation_manifest.json"):
+                candidate = directory / name
+                if candidate.is_file():
+                    failed.extra_files[name] = candidate
+            if (directory / "raw.xyz").is_file():
+                failed.result_geometry = directory / "raw.xyz"
+            log_candidate = directory / "avgflow.log"
+            if log_candidate.is_file():
+                failed.output_file = log_candidate
+            failed.evidence["failure_type"] = str(
+                getattr(exc, "failure_type", "") or "conformer_generate_failed"
+            )
+            failed.evidence["avgflow"] = dict(getattr(exc, "extra", {}) or {})
+            return failed
+        raw_xyz = Path(str(payload["raw_xyz"]))
+        accepted_value = payload.get("accepted_xyz")
+        accepted_xyz = Path(str(accepted_value)) if accepted_value else None
+        stereo_value = payload.get("stereo_jsonl")
+        stereo_jsonl = Path(str(stereo_value)) if stereo_value else None
+        manifest = Path(str(payload["generation_manifest"]))
+        log_path = payload.get("log")
+        outcome = JobOutcome(
+            status="done",
+            job_type="conformer_generate",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=None,
+            result_geometry=raw_xyz,
+            output_file=Path(str(log_path)) if log_path else None,
+            converged=True,
+            charge=int(obligation.get("charge") or 0),
+            multiplicity=int(obligation.get("multiplicity") or 1),
         )
-        ensemble = runner.run_conformer_search(base, directory)
-        # CREST writes crest_conformers.xyz sorted by energy (lowest first).
-        lines = Path(ensemble).read_text(encoding="utf-8").splitlines()
-        best: list[str] = []
-        if lines:
-            count = int(lines[0])
-            best = lines[: 2 + count]
-        if not best:
-            raise ExecutionError("CREST produced no conformers")
-        geometry_path = geometry_module.write_xyz("\n".join(best) + "\n", directory / "best_conformer.xyz")
+        outcome.extra_files["generation_manifest.json"] = manifest
+        if accepted_xyz is not None and accepted_xyz.is_file():
+            outcome.extra_files["accepted.xyz"] = accepted_xyz
+        if stereo_jsonl is not None and stereo_jsonl.is_file():
+            outcome.extra_files["stereo.jsonl"] = stereo_jsonl
+        outcome.evidence["engine_actual"] = "avgflow 64M"
+        outcome.evidence["generator"] = dict(payload.get("evidence") or {})
+        outcome.evidence["n_frames"] = int(payload.get("n_frames") or 0)
+        outcome.evidence["n_accepted"] = int(payload.get("n_accepted") or 0)
+        outcome.evidence["target_accepted"] = int(payload.get("target_accepted") or 0)
+        outcome.evidence["reused"] = bool(payload.get("reused"))
+        if payload.get("raw_sha256"):
+            outcome.evidence["raw_sha256"] = payload["raw_sha256"]
+        if payload.get("accepted_sha256"):
+            outcome.evidence["accepted_sha256"] = payload["accepted_sha256"]
+        self.outputs_by_obligation[str(obligation["obligation_id"])] = raw_xyz
+        if accepted_xyz is not None and accepted_xyz.is_file():
+            self.accepted_by_obligation[str(obligation["obligation_id"])] = accepted_xyz
+        return outcome
+
+    def _run_conformer_search(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        """CPU job: consume the GPU raw seed bank and build the F2 ensemble.
+
+        The input is resolved from the declared dependency cache *only*.  A
+        missing upstream raw file fails loudly instead of falling back to the
+        species' single RDKit embedding -- an ensemble built on one starting
+        structure would silently poison F2 with the wrong chemistry.
+        """
+
+        from rph_core.utils import qc_jobs  # local import: optional dependency
+
+        dependency_ids = [str(item) for item in obligation.get("depends_on") or []]
+        raw_ensemble: Path | None = None
+        accepted_ensemble: Path | None = None
+        for dependency in dependency_ids:
+            accepted = self.accepted_by_obligation.get(dependency)
+            if accepted is not None and Path(accepted).is_file():
+                accepted_ensemble = Path(accepted)
+            candidate = self.outputs_by_obligation.get(dependency)
+            if candidate is not None and Path(candidate).is_file():
+                raw_ensemble = Path(candidate)
+            if accepted_ensemble is not None:
+                break
+        if accepted_ensemble is not None:
+            search_input = accepted_ensemble
+            stereo_filtered = True
+        elif raw_ensemble is not None:
+            manifest_candidate = raw_ensemble.parent / "generation_manifest.json"
+            try:
+                manifest_data = (
+                    json.loads(manifest_candidate.read_text(encoding="utf-8"))
+                    if manifest_candidate.is_file()
+                    else {}
+                )
+            except (OSError, ValueError):
+                manifest_data = {}
+            if bool(manifest_data.get("stereo_filtered")) or int(
+                manifest_data.get("target_accepted") or 0
+            ) > 0:
+                raise ExecutionError(
+                    "conformer_generate accepted.xyz is missing for a new-style "
+                    "GPU asset; refusing to fall back to raw frames without the "
+                    "GPU stereo gate"
+                )
+            search_input = raw_ensemble
+            stereo_filtered = False
+        else:
+            raise ExecutionError(
+                "conformer_generate raw ensemble is missing; refusing to "
+                "fall back to a single RDKit embedding (expected dependency: "
+                f"{dependency_ids or ['<none declared>']})"
+            )
+        manifest_path = search_input.parent / "generation_manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = {}
+            hash_key = "accepted_sha256" if stereo_filtered else "raw_sha256"
+            expected_sha = str(manifest.get(hash_key) or "")
+            if expected_sha:
+                actual_sha = contracts.sha256_file(search_input)
+                if actual_sha.lower() != str(expected_sha).split(":", 1)[-1].lower():
+                    raise ExecutionError(
+                        "conformer_generate input hash mismatch: "
+                        f"{actual_sha} != {expected_sha}; the seed bank was replaced "
+                        "after the generation job completed"
+                    )
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory.mkdir(parents=True, exist_ok=True)
+        options = _job_options(obligation)
+        species_id = str(obligation.get("species_id") or "")
+        species = self.species_by_id.get(species_id) or {}
+        result = qc_jobs.run_conformer_search(
+            species=dict(species),
+            raw_ensemble=search_input,
+            obligation=dict(obligation),
+            options=options,
+            directory=directory,
+            config=self.config,
+            resources=dict(self.resources),
+            prefiltered=stereo_filtered,
+        )
+        if result.status != "complete":
+            raise ExecutionError(result.error or "conformer search failed")
+        payload = dict(result.extra or {})
+        geometry_path = Path(str(payload["best_conformer"]))
+        # The CPU job does not copy the 4096-frame raw seed bank into the asset;
+        # the upstream qc_asset is the authoritative raw file.  The best
+        # conformer is the geometry handoff, and the ensemble files are attached
+        # as extra files below so F2 can read them without a second copy.
         outcome = JobOutcome(
             status="done",
             job_type="conformer_search",
             level=str(obligation.get("level")),
             obligation_id=str(obligation.get("obligation_id")),
-            input_geometry=base,
+            input_geometry=None,
             result_geometry=geometry_path,
-            output_file=Path(ensemble),
+            output_file=Path(str(payload["log"])) if payload.get("log") else None,
             converged=True,
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
-        outcome.evidence.update(
-            {
-                "conformer_source": "crest_conformers.xyz (lowest-energy frame)",
-                "engine": "crest",
-            }
-        )
-        # Declare the full ensemble CREST actually wrote so downstream
-        # consumers (F2) can read every conformer instead of just the best
-        # frame.  Purely additional evidence: the selected geometry above is
-        # unchanged.  CREST may return crest_best.xyz (one frame) even though it
-        # wrote the full ensemble beside it, so prefer the real multi-frame file
-        # when it exists and fall back to whatever CREST returned otherwise.
-        ensemble_path = directory / "crest_conformers.xyz"
-        if not ensemble_path.is_file():
-            ensemble_path = Path(ensemble)
-        energies_path = directory / "crest.energies"
-        outcome.evidence["conformer_ensemble"] = {
-            "geometry_file": _run_relative(self.run_dir, ensemble_path),
-            "energy_file": (
-                _run_relative(self.run_dir, energies_path) if energies_path.is_file() else None
-            ),
-            "energy_method": "GFN2-xTB",
-            "n_conformers": _count_xyz_frames(ensemble_path),
-        }
+        outcome.evidence.update(dict(payload.get("evidence") or {}))
+        for key in (
+            "conformers_xyz",
+            "conformers_energies",
+            "thermo_json",
+            "candidates_xyz",
+            "candidates_energies",
+            "basins",
+            "stereo_jsonl",
+            "energies_jsonl",
+            "accepted_xyz",
+        ):
+            raw_path = payload.get(key)
+            if raw_path is None:
+                continue
+            path = Path(str(raw_path))
+            if path.is_file():
+                outcome.extra_files[path.name] = path
         self.outputs_by_obligation[str(obligation["obligation_id"])] = geometry_path
-        species_id = str(obligation.get("species_id") or "")
         if species_id:
             self.outputs_by_key[("species", species_id)] = geometry_path
         return outcome
@@ -1852,11 +2271,45 @@ def build_real_asset(
             entry["role"] = role
         files.append(entry)
 
-    _keep("input_xyz", outcome.input_geometry, "input.xyz", "input")
-    if outcome.result_geometry is not None and outcome.job_type in {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}:
-        _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
+    if outcome.job_type == "conformer_generate":
+        # GPU generation carries a seed bank (raw.xyz) and its provenance
+        # manifest -- not an input/output geometry pair.
+        _keep("raw_xyz", outcome.result_geometry, "raw.xyz", "raw")
+        _keep(
+            "accepted_xyz",
+            outcome.extra_files.get("accepted.xyz"),
+            "accepted.xyz",
+            "accepted",
+        )
+        _keep(
+            "stereo_jsonl",
+            outcome.extra_files.get("stereo.jsonl"),
+            "stereo.jsonl",
+            "stereo",
+        )
+        _keep(
+            "generation_manifest",
+            outcome.extra_files.get("generation_manifest.json"),
+            "generation_manifest.json",
+            "manifest",
+        )
+    else:
+        _keep("input_xyz", outcome.input_geometry, "input.xyz", "input")
+        if outcome.result_geometry is not None and outcome.job_type in {
+            "geometry_opt",
+            "ts_opt",
+            "conformer_search",
+            "peb_scan",
+        }:
+            _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
     _keep("log", outcome.output_file, "output.out", "log")
     for name, path in outcome.extra_files.items():
+        if outcome.job_type == "conformer_generate" and name in {
+            "generation_manifest.json",
+            "accepted.xyz",
+            "stereo.jsonl",
+        }:
+            continue
         _keep(name.split(".")[0], path, name)
 
     options = _job_options(obligation)
@@ -1876,7 +2329,11 @@ def build_real_asset(
         "converged": bool(outcome.converged),
         "synthetic": False,
         "wall_time_s": outcome.wall_time_s,
-        "energy_source": "last FINAL SINGLE POINT ENERGY",
+        "energy_source": (
+            None
+            if outcome.job_type == "conformer_generate"
+            else "last FINAL SINGLE POINT ENERGY"
+        ),
         **outcome.evidence,
     }
     if outcome.frequencies_cm1:
@@ -1902,7 +2359,17 @@ def build_real_asset(
         "status": "done" if outcome.status == "done" else "failed",
         "geometry_sha256": contracts.sha256_file(geometry_source) if geometry_source else "",
         "engine": str(options.get("engine") or "orca"),
-        "engine_version": outcome.orca_version or "6.1.1",
+        # The obligation knows which engine version produced this job; ORCA's
+        # version only applies when ORCA actually ran.  Reporting "6.1.1" for
+        # a conformer/AvgFlow asset was a provenance lie.
+        "engine_version": str(
+            obligation.get("engine_version") or outcome.orca_version or ""
+        ),
+        # The primary engine and the actual method stack differ for L4:
+        # conformer_search runs xTB but its free-energy stage is ORCA HF-3c.
+        "engine_actual": str(
+            evidence.get("engine_actual") or options.get("engine") or ""
+        ),
         "units": units,
         "files": files,
         "energy": (

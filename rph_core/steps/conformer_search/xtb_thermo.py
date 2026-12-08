@@ -239,8 +239,11 @@ def run_xtb_enso(
         XTBThermoResult with parsed thermochemical data on success,
         or error details on failure.
     """
-    output_dir = Path(output_dir)
-    coord_file = Path(coord_file)
+    # ``coord_file`` is passed to xTB while the subprocess cwd is output_dir;
+    # resolve both so a relative run directory cannot silently produce
+    # "No input file given" (observed with a relative --out).
+    output_dir = Path(output_dir).resolve()
+    coord_file = Path(coord_file).resolve()
     xtb_bin = Path(xtb_bin)
 
     # Create output directory

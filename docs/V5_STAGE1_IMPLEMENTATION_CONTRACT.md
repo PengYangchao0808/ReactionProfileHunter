@@ -14,7 +14,7 @@
 >    row_039 与 row_051 的 L4/L3/L2 全部 `complete`（各 14/6/4 个义务，0 failed）。
 >    §0「非目标」中「真实 QC 作业执行」一条不再成立，保留作为历史。
 > 2. **四档协议已由项目负责人确认为标准口径**（取代计划表里的 r²SCAN-3c 全表设想）：
->    L4 = CREST/GFN2 + HF-3c SP；L3 = XTB2 PEB + OptTS/NumFreq + r²SCAN-3c SP；
+>    L4 = AvgFlow 64M GPU 生成 + GFN2-xTB 精修 + HF-3c/GFN2-mRRHO 自由能；L3 = XTB2 PEB + OptTS/NumFreq + r²SCAN-3c SP；
 >    L2 = B97-3c Opt/OptTS/Freq/IRC + r²SCAN-3c 主单点 + wB97M-V/def2-TZVPP 桥接单点；
 >    L1 = ωB97X-D4/def2-SVP + revDSD-PBEP86-D4/2021（仅锚点）。全部气相。
 >    正文 §3.2 的方法说明以下表为准。
@@ -180,11 +180,11 @@ def graph_content_hash(graph: Mapping[str, Any]) -> str
   "assets": [
     {"asset_id": "qc_<12hex>", "species_id": "sp_...", "step_id": null,
      "conformer_id": "conf_0001", "profile_id": "...", "level": "L4|L3|L2|L1",
-     "job_type": "conformer_search|geometry_opt|ts_opt|frequency|single_point|irc|peb_scan|path_scan",
-     "role": "precursor|active_species|...", "status": "done|failed|missing|superseded",
-     "geometry_sha256": "<sha256>", "engine": "crest|xtb|orca|gaussian", "engine_version": "6.1",
+     "job_type": "conformer_generate|conformer_search|geometry_opt|ts_opt|frequency|single_point|irc|peb_scan|path_scan",
+     "role": "precursor|active_species|...", "status": "done|failed|missing|superseded|skipped",
+     "geometry_sha256": "<sha256>", "engine": "avgflow|crest|xtb|orca|gaussian", "engine_version": "6.1",
      "units": {"energy": "hartree", "distance": "angstrom"},
-     "files": [{"kind": "input_xyz|opt_xyz|freq_out|sp_out|irc_out|log", "path": "assets/.../opt.xyz", "sha256": "<hex>"}],
+     "files": [{"kind": "input_xyz|opt_xyz|raw_xyz|accepted_xyz|stereo_jsonl|generation_manifest|freq_out|sp_out|irc_out|log", "path": "assets/.../opt.xyz", "sha256": "<hex>"}],
      "energy": {"method": "r2SCAN-3c", "basis": null, "hartree": -123.456, "reference": "gas"},
      "evidence": {"frequencies_cm1": [..], "n_imag": 0,
                   "irc_endpoints": {"forward": "...", "reverse": "..."},
@@ -201,24 +201,33 @@ def load_profile(level: str, config: Mapping[str, Any] | None = None) -> dict
 def plan_jobs(graph: Mapping[str, Any], profile: Mapping[str, Any]) -> list[dict]   # obligations
 def run_pending(obligations: Sequence[Mapping[str, Any]], resources: Mapping[str, Any],
                 *, out_dir: Path, graph: Mapping[str, Any],
-                executor: Mapping[str, Any] | None = None, resume: bool = False) -> dict
+                executor: Mapping[str, Any] | None = None, resume: bool = False,
+                config: Mapping[str, Any] | None = None,
+                prior_dirs: Sequence[Path] = (),
+                resource_class: str | None = None) -> dict
 def read_assets(path: Path) -> dict
 def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | None = None) -> dict
 ```
 
 - `plan_jobs` 展开顺序：先物种（L4：每个 active species **和每个 product** 各一条
-  conformer_search——反应物系综给 F2 的预组织描述符，产物系综让产物能量是「构象
-  最低点」而不是一次嵌段猜测；L2/L1：R/INT/P 的 geometry_opt+freq；TS 的
+  `conformer_generate`（GPU，只产 raw 帧）+ 一条 `conformer_search`（CPU，依赖前者，
+  产最终自由能系综）+ 一条 `single_point`（依赖 search）——反应物系综给 F2 的预组织
+  描述符，产物系综让产物能量是「构象最低点」而不是一次嵌段猜测；L2/L1：R/INT/P 的 geometry_opt+freq；TS 的
   ts_opt+freq+irc），再逐路径逐基元边。
   每条 obligation 至少含：`obligation_id, job_key, level, profile_id, job_type,
   species_id, role, step_id, pathway_id, expected_artifacts, depends_on, status,
   priority`。`job_key` 必须由 `contracts.hash_json` 决定（缓存键），同输入重复
   `plan_jobs` 结果逐字节一致。
 - `run_pending` 默认 **dry-run**：不启动任何 QC 进程，按 obligation 生成
-  `qc_asset.v1.json` 资产条目（`status: done` 或 `failed`，`files` 为相对路径，
+  `qc_asset.v1.json` 资产条目（`status: done`；GPU `conformer_generate` 在 dry-run 下
+  为 `skipped`、`files=[]`、`evidence.not_executed=true`，绝不伪造帧数；`files` 为相对路径，
   `evidence` 带合成证据），并写 SQLite 台账实现幂等/租约/重试；`executor` 可注入
-  `{"kind": "dry_run"}` 或真实适配器（本期只实现 dry-run + 真实适配器骨架，骨架
-  只校验可执行文件存在，不真正跑作业）。`resume=True` 时已完成 `job_key` 不重算。
+  `{"kind": "dry_run"}` 或 `{"kind": "qc"}`（真实执行，经 `executor.py` 路由到
+  `qc_jobs`）。**当前 L4 状态**：GPU `conformer_generate`（AvgFlow 子进程边界、逐轮自适应
+  stereo gate、`accepted.xyz`/`stereo.jsonl`、资产与 executor 分派）与 CPU
+  `conformer_search`（`qc_jobs.run_conformer_search` → GFN2/post-opt/dedup/thermo）均已实现，
+  无 `NotImplementedError`；GPU 不可达或低产率时失败，绝不回退 CREST。
+  `resource_class` 只过滤执行，不进 `job_key`；`resume=True` 时已完成 `job_key` 不重算。
 - 资产证据校验：minimum 0 个虚频、TS 恰好 1 个目标虚频、IRC 两端身份匹配、
   energy 单位 hartree、`files` 路径相对；S4 失败不得覆盖可用 S3 资产（用
   superseded 状态表达）。
@@ -227,7 +236,7 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
 
   | 等级 | 几何/频率 | 单点 | 备注 |
   |---|---|---|---|
-  | L4 | CREST/GFN2-xTB 构象搜索 | **HF-3c** 排序 | 产物也做构象系综 |
+  | L4 | AvgFlow 64M GPU 生成 + GFN2-xTB 精修 | HF-3c SP + GFN2-mRRHO 自由能系综（6 kcal 候选） | 产物也做构象系综；GPU/CPU 两个 job |
   | L3 | XTB2 PEB 扫描 + OptTS/NumFreq | **r²SCAN-3c** | 快速通路，不当结论用 |
   | L2 | **B97-3c** Opt/OptTS/Freq + 双向 IRC | **r²SCAN-3c** 主 + **wB97M-V/def2-TZVPP** 桥 | wB97M-V 只作相对值 |
   | L1 | ωB97X-D4/def2-SVP Opt/OptTS/Freq | revDSD-PBEP86-D4/2021 + def2-TZVPP/C | 仅预登记锚点 |

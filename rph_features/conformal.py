@@ -904,6 +904,13 @@ def collect_conformer_ensemble(
                 records.extend(
                     _ensemble_records(asset, source, ensemble, center_pairs)
                 )
+                asset_evidence = sources.asset_evidence(asset)
+                ensemble_evidence = sources.as_mapping(
+                    asset_evidence.get("conformer_ensemble")
+                )
+                thermo_evidence = sources.as_mapping(
+                    asset_evidence.get("thermochemistry")
+                )
                 ensemble_info.append(
                     {
                         "asset_id": sources.asset_id(asset),
@@ -917,6 +924,20 @@ def collect_conformer_ensemble(
                             else None
                         ),
                         "energy_method": source.method,
+                        # D5/D18 provenance: the free-energy basis and the
+                        # thermo scope are part of how this ensemble was made,
+                        # not just self-description.
+                        "energy_basis": str(
+                            ensemble_evidence.get("energy_basis") or ""
+                        ),
+                        "thermo_scope_actual": str(
+                            ensemble_evidence.get("thermo_scope_actual")
+                            or thermo_evidence.get("thermo_scope_actual")
+                            or ""
+                        ),
+                        "yield_tier": str(
+                            asset_evidence.get("yield_tier") or ""
+                        ),
                         "n_conformers_declared": source.n_conformers_declared,
                         "n_frames": len(ensemble.frames),
                         "n_frames_total": ensemble.n_frames_total,

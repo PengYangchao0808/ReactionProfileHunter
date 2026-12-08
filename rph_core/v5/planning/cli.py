@@ -19,6 +19,7 @@ from rph_core.v5 import contracts
 from rph_core.v5.planning import api
 from rph_core.v5.planning import recheck as recheck_module
 from rph_core.v5.planning.obligations import OBLIGATIONS_SCHEMA, job_type_counts
+from rph_core.v5.planning.store import JobStore
 
 EXIT_OK = 0
 EXIT_INPUT_ERROR = 2
@@ -136,7 +137,40 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     graph = _read_graph(args.graph)
     config = _load_profile_config(args.config)
     profile = api.load_profile(args.level, config=config)
-    obligations = api.plan_jobs(graph, profile)
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    recompute = getattr(args, "recompute", None)
+    epochs: dict[str, int] = {}
+    journal_mode = str(
+        ((config.get("v5") or {}).get("resources") or {}).get("journal_mode")
+        or "WAL"
+    )
+    store_path = out_dir / contracts.FILE_JOB_STORE
+    # Persisted recompute epochs are part of the plan input, not a side effect
+    # of the flag.  A later plain ``plan`` must keep the bumped keys; reading
+    # them only when --recompute is present silently un-salts the previous
+    # generation and lets the next run reuse stale assets.
+    if recompute or store_path.is_file():
+        store = JobStore(store_path, journal_mode=journal_mode)
+        store.connect()
+        try:
+            epochs = {
+                scope: int(store.get_meta(f"recompute_epoch:{scope}", "0") or 0)
+                for scope in ("generate", "search", "thermo", "all")
+            }
+            if recompute:
+                epochs[recompute] = epochs.get(recompute, 0) + 1
+                for scope, value in epochs.items():
+                    store.set_meta(f"recompute_epoch:{scope}", str(value))
+                # Legacy single counter for readers that only ask "did anything move".
+                store.set_meta("recompute_epoch", str(max(epochs.values())))
+        finally:
+            store.close()
+    obligations = api.plan_jobs(
+        graph,
+        profile,
+        recompute_epochs=epochs or None,
+    )
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -158,6 +192,9 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         "profile_id": profile["profile_id"],
         "obligations": len(obligations),
         "job_type_counts": job_type_counts(obligations),
+        "recompute": recompute,
+        "recompute_epoch": max(epochs.values()) if epochs else 0,
+        "recompute_epochs": epochs,
     }
     _emit(summary, as_json=bool(args.json))
     return EXIT_OK
@@ -190,6 +227,7 @@ def _run_common(args: argparse.Namespace, *, resume: bool) -> int:
         resume=resume,
         config=config,
         prior_dirs=prior_dirs,
+        resource_class=getattr(args, "resource_class", None),
     )
     summary = dict(result)
     summary["command"] = "resume" if resume else "run"
@@ -258,6 +296,16 @@ def _add_run_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="resources JSON file or inline JSON object",
     )
+    parser.add_argument(
+        "--class",
+        dest="resource_class",
+        choices=("gpu", "cpu", "all"),
+        default=None,
+        help=(
+            "only execute obligations whose resource_class matches "
+            "(gpu|cpu|all); the other class stays pending for its own node"
+        ),
+    )
     parser.add_argument("--json", action="store_true", help="print machine-readable summary")
     parser.add_argument("--config", default=None, help="alternate defaults.yaml path")
 
@@ -278,6 +326,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="V5 theory level",
     )
     plan_parser.add_argument("--out", required=True, help="output directory")
+    plan_parser.add_argument(
+        "--recompute",
+        choices=("generate", "search", "thermo", "all"),
+        default=None,
+        help=(
+            "re-plan with a bumped epoch so the selected layer (and only it) "
+            "gets a new job key; writes the epoch into job_state.sqlite"
+        ),
+    )
     plan_parser.add_argument("--json", action="store_true", help="print machine-readable summary")
     plan_parser.add_argument("--config", default=None, help="alternate defaults.yaml path")
     plan_parser.set_defaults(handler=_cmd_plan)

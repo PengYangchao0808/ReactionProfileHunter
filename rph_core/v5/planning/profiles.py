@@ -18,6 +18,7 @@ required by the V5 exchange contract; the internal
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -52,6 +53,15 @@ L4_CONFORMER_ROLES: tuple[str, ...] = ("active_species", "product")
 #: the files a real executor must produce; the dry-run executor records the
 #: same relative references as an auditable manifest without writing output.
 EXPECTED_ARTIFACTS: dict[str, tuple[dict[str, Any], ...]] = {
+    # GPU-only generation step: raw frames plus the manifest that proves what
+    # produced them.  No energy, no geometry handoff -- F2 must never read it.
+    "conformer_generate": (
+        {"kind": "raw_xyz", "role": "raw"},
+        {"kind": "accepted_xyz", "role": "accepted"},
+        {"kind": "stereo_jsonl", "role": "stereo"},
+        {"kind": "generation_manifest", "role": "manifest"},
+        {"kind": "log", "role": "log"},
+    ),
     "conformer_search": (
         {"kind": "input_xyz", "role": "input"},
         {"kind": "opt_xyz", "role": "best_conformer"},
@@ -92,7 +102,10 @@ _LEVEL_JOB_PLAN: dict[str, dict[str, Any]] = {
         # ensemble: the active species (pre-organisation, F2) and the product
         # (its own conformational minimum, not one embedded guess).
         "minimum_roles": L4_CONFORMER_ROLES,
-        "minimum_jobs": ("conformer_search",),
+        # Two-job L4: the GPU generation job feeds the CPU refinement job.
+        # ``minimum_single_point_dep`` still points at conformer_search, so the
+        # ranking SP waits for the refined ensemble, not for raw frames.
+        "minimum_jobs": ("conformer_generate", "conformer_search"),
         "minimum_single_points": ("single_point",),
         # The ranking SP runs on the retained conformer ensemble, not on a
         # single geometry: the obligation records that scope explicitly.
@@ -168,6 +181,12 @@ _JOB_SPEC_FIELDS: tuple[str, ...] = (
     "directions",
     "max_iter",
     "label",
+    # Nested stage parameters (generation/stereo/relaxation/thermochemistry).
+    # Resolved as a JSON-safe deep copy, never flattened through ``str()``.
+    "parameters",
+    # Scheduler class (``gpu``/``cpu``); carried on the obligation but never
+    # hashed into ``job_key`` -- moving a job to another node must not re-key it.
+    "resource_class",
 )
 
 
@@ -179,6 +198,23 @@ def _sequence(value: Any) -> list[Any]:
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
         return []
     return list(value)
+
+
+def _json_safe_copy(value: Any) -> Any:
+    """Deep-copy a config value into a JSON-safe structure.
+
+    Used for nested job parameters.  ``str(dict)`` would put a Python repr into
+    both the obligation and the job key; a recursive copy keeps the mapping a
+    mapping so the executor can read ``n_seeds_raw`` and friends.
+    """
+
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe_copy(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe_copy(item) for item in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
 
 
 def _text(value: Any, default: str = "") -> str:
@@ -243,7 +279,7 @@ def expected_evidence(level: str, plan: Mapping[str, Any], *, solvation: Mapping
     irc_cfg = _mapping(solvation.get("irc"))
     evidence: dict[str, Any] = {
         "conformer_search": {
-            "retention_rule": "electronic_energy_only",
+            "retention_rule": "free_energy_only",
             "relative_energy_unit": contracts.UNITS["relative_energy_kcal"],
         },
         "geometry_opt": {"converged": True, "imaginary_modes": "none"},
@@ -359,6 +395,40 @@ class V5TheoryProfile:
             optional_jobs[name] = _resolve_job_spec(
                 _mapping(_mapping(level_cfg.get("optional_jobs"))[name])
             )
+
+        # AvgFlow launcher configuration is part of the generation job's
+        # identity: another checkpoint / step count / solver must never reuse
+        # a raw seed bank produced under a different model configuration.
+        avgflow_cfg = _mapping(v5_cfg.get("avgflow"))
+        generate_job = jobs.get("conformer_generate")
+        if generate_job is not None and avgflow_cfg:
+            parameters = dict(generate_job.get("parameters") or {})
+            for key in (
+                "model",
+                "n_steps",
+                "solver",
+                "t_schedule",
+                "batch_size",
+                "checkpoint",
+                "generation_config",
+            ):
+                value = avgflow_cfg.get(key)
+                if key not in parameters and value not in (None, ""):
+                    parameters[key] = _json_safe_copy(value)
+            # Paths alone are not identity: replacing the checkpoint or the
+            # generation YAML in place must invalidate the GPU job.  Hash only
+            # files that exist; a missing checkpoint is caught by preflight.
+            checkpoint_path = Path(str(parameters.get("checkpoint") or ""))
+            if checkpoint_path.is_file():
+                parameters.setdefault(
+                    "checkpoint_sha256", contracts.sha256_file(checkpoint_path)
+                )
+            generation_path = Path(str(parameters.get("generation_config") or ""))
+            if generation_path.is_file():
+                parameters.setdefault(
+                    "generation_config_sha256", contracts.sha256_file(generation_path)
+                )
+            generate_job["parameters"] = parameters
 
         plan = job_plan(normalized)
         # L4 only: which roles get a CREST conformer ensemble.  The default set
@@ -537,6 +607,12 @@ def _resolve_job_spec(spec: Mapping[str, Any]) -> dict[str, Any]:
             resolved[name] = value
         elif isinstance(value, (int, float)):
             resolved[name] = value
+        elif isinstance(value, (Mapping, list, tuple)):
+            # Nested parameter blocks must survive unchanged: flattening a
+            # mapping through ``_text`` would turn ``{"n_seeds_raw": 4096}``
+            # into the string ``"{'n_seeds_raw': 4096}"`` and silently break
+            # both the job key and every consumer of ``job_options``.
+            resolved[name] = _json_safe_copy(value)
         else:
             text = _text(value)
             # An explicit empty string is meaningful for ``solvent``: it states

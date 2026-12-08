@@ -103,8 +103,15 @@ def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
 class JobStore:
     """Thin, dependency-free wrapper around the ``job_state.sqlite`` ledger."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, journal_mode: str = "WAL"):
         self.path = Path(path)
+        # WAL is fine on local disks but unreliable on NFS (shared-memory
+        # locking); the NFS profile sets ``v5.resources.journal_mode: DELETE``.
+        self.journal_mode = str(journal_mode or "WAL").strip().upper()
+        if self.journal_mode not in {"WAL", "DELETE", "TRUNCATE", "PERSIST"}:
+            raise ValueError(
+                f"unsupported journal_mode {journal_mode!r}; expected WAL|DELETE|TRUNCATE|PERSIST"
+            )
         self._connection: sqlite3.Connection | None = None
 
     # -- lifecycle ----------------------------------------------------------
@@ -114,7 +121,7 @@ class JobStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(str(self.path), timeout=30.0)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute(f"PRAGMA journal_mode={self.journal_mode}")
         connection.execute("PRAGMA synchronous=NORMAL")
         for statement in _SCHEMA_STATEMENTS:
             connection.execute(statement)
@@ -126,6 +133,36 @@ class JobStore:
         connection.commit()
         self._connection = connection
         return self
+
+    def get_meta(self, key: str, default: str | None = None) -> str | None:
+        """Read a value from the ledger's ``meta`` table."""
+
+        row = self.connection.execute(
+            "SELECT value FROM meta WHERE key = ?", (str(key),)
+        ).fetchone()
+        return str(row["value"]) if row is not None else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        """Persist a value in the ledger's ``meta`` table (idempotent)."""
+
+        self.connection.execute(
+            "INSERT INTO meta(key, value) VALUES(?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (str(key), str(value)),
+        )
+        self.connection.commit()
+
+    def mark_superseded(self, job_key: str, *, superseded_by: str | None = None) -> None:
+        """Mark a job row superseded; the asset itself is handled by the runner."""
+
+        reason = f"superseded_by:{superseded_by}" if superseded_by else "superseded"
+        self.connection.execute(
+            "UPDATE jobs SET status = 'superseded', last_error = ?,"
+            " lease_owner = NULL, lease_expires_utc = NULL, updated_utc = ?"
+            " WHERE job_key = ?",
+            (reason, _utc_now(), str(job_key)),
+        )
+        self.connection.commit()
 
     def close(self) -> None:
         if self._connection is not None:

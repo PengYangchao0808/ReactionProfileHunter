@@ -111,15 +111,34 @@ Rules specific to V5:
 - `run_pending` keeps a **dry-run** default that writes contract-shaped assets with
   deterministic synthetic evidence. `rph-c run --real` dispatches the same obligations
   through `rph_core/v5/planning/executor.py`, which routes every job type to
-  `rph_core/utils/qc_jobs.py` (ORCA/CREST/xTB) and records real energies, frequencies
-  and file hashes; starting geometries come from
+  `rph_core/utils/qc_jobs.py` (ORCA/CREST/xTB/AvgFlow) and records real energies,
+  frequencies and file hashes; starting geometries come from
   `rph_core/v5/planning/geometry.py` (RDKit embed, map-number -> XYZ order) and
   prior-level `geometry_index.json` files.
+- L4 is **two jobs**: `conformer_generate` (GPU, AvgFlow 64M) adaptively generates
+  until **256 stereo-valid frames** exist (per-round gate, mirror rescue,
+  `max_raw_conformers=16384`); it writes `raw.xyz`, `accepted.xyz`, `stereo.jsonl`
+  and a manifest. `conformer_search` (CPU) consumes the GPU's `accepted.xyz`
+  (no second raw gate), then runs GFN2 opt -> unconditional post-opt stereo
+  re-check -> symmetry-aware dedup -> 6 kcal candidates -> HF-3c + GFN2-mRRHO
+  free-energy ensemble. A GPU job that cannot reach 256 by the raw cap fails with
+  `low_stereo_yield`; the CPU hard floor is also 256 (`256–511 low_yield`).
+  The GPU launcher writes per-round checkpoints and resumes completed rounds; the
+  subprocess boundary validates atom order and the accepted/raw hash, and the CPU
+  pipeline writes `conformers.xyz` with free-energy frames only. There is **no
+  CREST fallback**. `rph-c run --class gpu|cpu` executes one node's share; the
+  other class stays pending. A dry-run `conformer_generate` is `skipped`, never
+  a fabricated `done`.
 - The research workbook and its derivatives are **never committed** (public repo):
   local products go to `.v5_local/`; tests use synthetic fixtures only.
 - V5 tests: `pytest -q tests/test_v5_contracts.py tests/test_v5_mechanism.py
-  tests/test_v5_planning.py tests/test_v5_features.py tests/test_v5_ml.py
-  tests/test_v5_m0_integration.py`; the M0 demo is `python scripts/v5/m0_demo.py`.
+  tests/test_v5_planning.py tests/test_v5_l4_two_jobs.py
+  tests/test_v5_avgflow_adapter.py tests/test_v5_stereo_filter.py
+  tests/test_v5_stereo_postopt.py tests/test_v5_conformer_ensemble.py
+  tests/test_v5_thermo_ensemble.py tests/test_v5_l4_real_mocked.py
+  tests/test_v5_features.py tests/test_v5_ml.py tests/test_v5_m0_integration.py`;
+  the M0 demo is `python scripts/v5/m0_demo.py`. CI also runs the V5
+  contract/planning subset.
 
 ## Verification commands
 

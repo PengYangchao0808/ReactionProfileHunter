@@ -221,7 +221,11 @@ class XTBRunner(LoggerMixin):
         charge: int = 0,
         uhf: int = 0,
         constraint_force_constant: float = 1.0,
-        keepaway_constraints: Optional[Dict[str, float]] = None
+        keepaway_constraints: Optional[Dict[str, float]] = None,
+        *,
+        timeout: Optional[float] = None,
+        cycles: Optional[int] = None,
+        opt_level: Optional[str] = None,
     ) -> QCResult:
         """
         Run XTB geometry optimization.
@@ -254,6 +258,11 @@ class XTBRunner(LoggerMixin):
 
         # Build XTB command
         cmd = [self.xtb_path, local_structure.name, "--opt"]
+        level = str(opt_level or "").strip().lower()
+        if level and level != "normal":
+            cmd.append(level)
+        if cycles is not None:
+            cmd.extend(["--cycles", str(max(1, int(cycles)))])
 
         # Add parallel processing parameter
         nproc = self.config.get('resources', {}).get('nproc', 1)
@@ -298,7 +307,12 @@ class XTBRunner(LoggerMixin):
                 capture_output=True,
                 text=True,
                 check=True,
-                timeout=self._get_timeout_seconds(),
+                timeout=float(timeout) if timeout is not None else self._get_timeout_seconds(),
+            )
+            (self.work_dir / "xtb.out").write_text(
+                (result.stdout or "") + (("\n" + result.stderr) if result.stderr else ""),
+                encoding="utf-8",
+                errors="replace",
             )
 
             # Check for output file
@@ -340,11 +354,108 @@ class XTBRunner(LoggerMixin):
                 f"STDOUT (last 500 chars):\n{e.stdout[-500:] if len(e.stdout) > 500 else e.stdout}"
             )
             self.logger.error(error_msg)
+            (self.work_dir / "xtb.out").write_text(
+                (e.stdout or "") + (("\n" + e.stderr) if e.stderr else ""),
+                encoding="utf-8",
+                errors="replace",
+            )
 
             return QCResult(
                 success=False,
                 error_message=f"XTB failed: {e.stderr}"
             )
+
+    def single_point(
+        self,
+        structure: Path,
+        *,
+        solvent: Optional[str] = None,
+        charge: int = 0,
+        uhf: int = 0,
+        gfn_level: int = 2,
+        timeout: Optional[float] = None,
+    ) -> QCResult:
+        """Run one ``xtb --sp`` and parse the total energy."""
+
+        structure = Path(structure)
+        if not structure.exists():
+            return QCResult(
+                success=False,
+                error_message=f"XTB input structure not found: {structure}",
+            )
+        local_structure = self.work_dir / structure.name
+        if local_structure.resolve() != structure.resolve():
+            local_structure.write_text(structure.read_text())
+
+        nproc = int(self.config.get("resources", {}).get("nproc", 1))
+        cmd = [
+            self.xtb_path,
+            local_structure.name,
+            "--sp",
+            "--gfn",
+            str(int(gfn_level)),
+            "-P",
+            str(nproc),
+            "--chrg",
+            str(int(charge)),
+        ]
+        if int(uhf) > 0:
+            cmd.extend(["--uhf", str(int(uhf))])
+        if solvent:
+            cmd.extend(["--alpb", str(solvent)])
+
+        log_path = self.work_dir / "xtb_sp.out"
+        self.logger.info("Running XTB single point: %s", " ".join(cmd))
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=self.work_dir,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=float(timeout) if timeout is not None else self._get_timeout_seconds(),
+            )
+        except subprocess.CalledProcessError as exc:
+            log_path.write_text(
+                (exc.stdout or "") + (("\n" + exc.stderr) if exc.stderr else ""),
+                encoding="utf-8",
+                errors="replace",
+            )
+            return QCResult(
+                success=False,
+                error_message=f"XTB single point failed: {exc.stderr}",
+                output_file=log_path,
+            )
+        except subprocess.TimeoutExpired as exc:
+            log_path.write_text(
+                (exc.stdout or "") + (("\n" + exc.stderr) if exc.stderr else ""),
+                encoding="utf-8",
+                errors="replace",
+            )
+            return QCResult(
+                success=False,
+                error_message=f"XTB single point timed out after {timeout}s",
+                output_file=log_path,
+            )
+
+        log_path.write_text(
+            (result.stdout or "") + (("\n" + result.stderr) if result.stderr else ""),
+            encoding="utf-8",
+            errors="replace",
+        )
+        energy = None
+        for line in (result.stdout or "").splitlines():
+            energy = self._extract_energy_from_line(line)
+            if energy is not None:
+                break
+        if energy is None:
+            energy = self._parse_energy(log_path)
+        return QCResult(
+            success=energy is not None,
+            energy=energy,
+            output_file=log_path,
+            error_message=None if energy is not None else "could not parse xtb --sp energy",
+        )
 
     def hessian(
         self,

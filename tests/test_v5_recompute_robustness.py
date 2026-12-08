@@ -413,8 +413,10 @@ def test_plan_invariants_dependencies_keys_and_gas_phase(
     for index, item in enumerate(obligations):
         assert str(item["job_type"]) in contracts.JOB_TYPES
         assert str(item["level"]) == level
-        # Gas-phase contract: every job spec carries an explicit empty solvent.
-        assert item["job_options"].get("solvent") == ""
+        # Gas-phase contract: every QC job spec carries an explicit empty
+        # solvent.  GPU generation never touches a QC engine and has no solvent.
+        if item["job_type"] != "conformer_generate":
+            assert item["job_options"].get("solvent") == ""
         assert item.get("reference_phase") == "gas"
         assert len(str(item["job_key"])) == 64
         for dependency in item["depends_on"]:

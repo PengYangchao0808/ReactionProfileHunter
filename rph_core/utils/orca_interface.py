@@ -1433,8 +1433,18 @@ class ORCAInterface:
         energies: List[Optional[float]] = [None] * len(frames)
         if len(scan_energies) >= len(frames):
             energies = [float(value) for value in scan_energies[:len(frames)]]
-        elif len(energy_values) >= len(frames):
-            energies = [float(value) for value in energy_values[:len(frames)]]
+        else:
+            # ORCA prints one FINAL SINGLE POINT ENERGY per inner OPT cycle,
+            # so the plain output list is neither complete nor one-to-one with
+            # the scan frames.  Align each frame with the last energy printed
+            # before its "Storing optimized geometry" marker; slicing the head
+            # of the raw list silently pairs frame 1 with the first SCF cycle
+            # of point 1 and makes every profile look flat (row_052).
+            aligned = self._align_scan_output_energies(out_text)
+            if len(aligned) >= len(frames):
+                energies = [float(value) for value in aligned[:len(frames)]]
+            elif len(energy_values) >= len(frames):
+                energies = [float(value) for value in energy_values[:len(frames)]]
         ts_candidates = sorted(
             [*output_dir.glob(f"{base_name}*TS*.xyz"), *output_dir.glob(f"{base_name}*opt*.xyz")]
         )
@@ -1481,6 +1491,31 @@ class ORCAInterface:
                 "scan_coordinate_count": len(spec.coordinates),
             },
         )
+
+    @staticmethod
+    def _align_scan_output_energies(text: str) -> List[float]:
+        """Per-frame scan energies from the ORCA output.
+
+        Each relaxed-scan point ends with a ``Storing optimized geometry``
+        marker; the last ``FINAL SINGLE POINT ENERGY`` printed before that
+        marker is the converged energy of that point.
+        """
+
+        energies: List[float] = []
+        pending: Optional[float] = None
+        pattern = re.compile(
+            r"FINAL\s+SINGLE\s+POINT\s+ENERGY\s+([-+]?\d+\.?\d*(?:[Ee][-+]?\d+)?)",
+            re.IGNORECASE,
+        )
+        for raw in text.splitlines():
+            match = pattern.search(raw)
+            if match:
+                pending = float(match.group(1))
+                continue
+            if "Storing optimized geometry" in raw and pending is not None:
+                energies.append(pending)
+                pending = None
+        return energies
 
     @staticmethod
     def _parse_relaxed_scan_energy_ledger(

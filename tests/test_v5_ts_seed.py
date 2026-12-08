@@ -232,6 +232,10 @@ def test_v5_profiles_default_to_gas_phase() -> None:
         profile = profiles.load_profile(level, config)
         assert profile["solvent"] == "", level
         for name, spec in profile["jobs"].items():
+            if name == "conformer_generate":
+                # GPU generation never touches a QC engine, so it has no
+                # solvent key at all; the gas-phase contract applies to QC jobs.
+                continue
             assert spec.get("solvent") == "", f"{level}.{name}"
 
 

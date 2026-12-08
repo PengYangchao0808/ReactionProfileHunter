@@ -68,6 +68,9 @@ _JOB_SPEC_CACHE_FIELDS: tuple[str, ...] = (
     "directions",
     "max_iter",
     "label",
+    # Nested stage parameters are part of the job's identity: changing
+    # ``n_seeds_raw`` or a thermo scope must invalidate the cached job.
+    "parameters",
 )
 _FORMING_EDIT_OPS = {"form", "change_order"}
 _FORMULA_TOKEN = re.compile(r"([A-Z][a-z]?)(\d*)")
@@ -207,7 +210,17 @@ def _job_type_for_spec(spec_name: str) -> str:
 
 
 class _Planner:
-    def __init__(self, graph: Mapping[str, Any], profile: Mapping[str, Any]):
+    _RECOMPUTE_SCOPES = frozenset({"", "generate", "search", "thermo", "all"})
+
+    def __init__(
+        self,
+        graph: Mapping[str, Any],
+        profile: Mapping[str, Any],
+        *,
+        recompute: str | None = None,
+        recompute_epoch: int = 0,
+        recompute_epochs: Mapping[str, int] | None = None,
+    ):
         contracts.validate_reaction_graph(graph)
         if not isinstance(profile, Mapping):
             raise contracts.ContractError("profile must be a mapping")
@@ -257,9 +270,30 @@ class _Planner:
         ]
         self.obligations: list[dict[str, Any]] = []
         self.by_job_key: dict[str, dict[str, Any]] = {}
+        # Obligation id -> emitted obligation.  Used to fold the upstream job
+        # key into a dependent job's cache key: both jobs share the same
+        # ``obligations.json``, so a dependent job must be re-keyed when its
+        # provenance chain is restarted (``--recompute generate``).
+        self.by_obligation_id: dict[str, dict[str, Any]] = {}
         self.species_base_job: dict[str, str] = {}
         self.covered_ts: set[str] = set()
         self.graph_hash = _graph_content_hash(graph)
+        self.recompute = str(recompute or "").strip().lower()
+        if self.recompute not in self._RECOMPUTE_SCOPES:
+            raise contracts.ContractError(
+                f"recompute scope must be one of {sorted(self._RECOMPUTE_SCOPES - {''})}, "
+                f"got {recompute!r}"
+            )
+        if recompute_epochs is not None:
+            self.recompute_epochs = {
+                str(scope): max(0, int(value))
+                for scope, value in recompute_epochs.items()
+                if str(scope) in self._RECOMPUTE_SCOPES and int(value) > 0
+            }
+        elif self.recompute and int(recompute_epoch or 0) > 0:
+            self.recompute_epochs = {self.recompute: int(recompute_epoch)}
+        else:
+            self.recompute_epochs = {}
         self._approved_steps: list[tuple[dict[str, Any], dict[str, Any]]] = []
         self._reaction_centers: dict[str, tuple[list[int], list[tuple[int, int]]]] = {}
 
@@ -273,6 +307,7 @@ class _Planner:
         species: Mapping[str, Any] | None = None,
         step: Mapping[str, Any] | None = None,
         conformer_scope: str | None = None,
+        dependency_keys: Sequence[str] = (),
     ) -> dict[str, Any]:
         # The graph identity is provenance, not physics: a cache key must not
         # depend on it.  Including it meant that approving one pathway (which
@@ -301,7 +336,40 @@ class _Planner:
             payload["species"] = _species_identity(species)
         if step is not None:
             payload["step"] = _step_identity(step)
+        # A dependent job's identity includes the provenance chain it consumed.
+        # Planned upstream job keys are stable; this lets ``--recompute`` on an
+        # upstream job invalidate its dependents without hashing any file.
+        if dependency_keys:
+            payload["depends_on_job_keys"] = [str(key) for key in dependency_keys]
+        salt = self._recompute_salt(job_type)
+        if salt is not None:
+            payload["recompute_epoch"] = salt
         return payload
+
+    def _recompute_salt(self, job_type: str) -> int | None:
+        """Per-scope re-key salt so ``--recompute`` invalidates only its layer.
+
+        Epochs are kept **per scope** and read together on every plan, so
+        ``plan --recompute generate`` followed by ``plan --recompute search``
+        leaves the generation keys stable (the CPU node must still match the
+        GPU assets it is waiting for).  ``all`` salts every layer; ``thermo``
+        currently re-keys the CPU job as well (stage-level reuse is Phase 2).
+        """
+
+        if not self.recompute_epochs:
+            return None
+        all_epoch = int(self.recompute_epochs.get("all", 0))
+        if job_type == "conformer_generate":
+            salt = max(int(self.recompute_epochs.get("generate", 0)), all_epoch)
+        elif job_type == "conformer_search":
+            salt = max(
+                int(self.recompute_epochs.get("search", 0)),
+                int(self.recompute_epochs.get("thermo", 0)),
+                all_epoch,
+            )
+        else:
+            salt = all_epoch
+        return salt or None
 
     # -- approved chemistry -------------------------------------------------
     def _collect_approved_steps(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
@@ -412,6 +480,11 @@ class _Planner:
                 f"profile {self.profile_id} is missing job spec {spec_name!r} required by level {self.level}"
             )
         job_type = _job_type_for_spec(spec_name)
+        dependency_keys: list[str] = []
+        for dependency in depends_on:
+            upstream = self.by_obligation_id.get(str(dependency))
+            if upstream is not None:
+                dependency_keys.append(str(upstream.get("job_key")))
         cache_key = self._cache_key(
             spec_name=spec_name,
             job_type=job_type,
@@ -419,6 +492,7 @@ class _Planner:
             species=species,
             step=step,
             conformer_scope=conformer_scope,
+            dependency_keys=dependency_keys,
         )
         job_key = contracts.hash_json(cache_key)
         existing = self.by_job_key.get(job_key)
@@ -451,6 +525,8 @@ class _Planner:
             "job_spec": spec_name,
             "engine": _text(spec.get("engine")) or None,
             "engine_version": self.engine_versions.get(_text(spec.get("engine"))) or None,
+            # Scheduler class only; never part of ``cache_key``.
+            "resource_class": _optional_text(spec.get("resource_class")),
             "task": _text(spec.get("task")) or None,
             "method": _text(spec.get("method")) or None,
             "basis": _optional_text(spec.get("basis")),
@@ -493,6 +569,7 @@ class _Planner:
             obligation["products"] = [str(item) for item in _sequence(step.get("products"))]
         self.obligations.append(obligation)
         self.by_job_key[job_key] = obligation
+        self.by_obligation_id[str(obligation["obligation_id"])] = obligation
         return obligation
 
     def _emit_species_chain(
@@ -740,10 +817,26 @@ class _Planner:
 def plan_jobs(
     graph: Mapping[str, Any],
     profile: Mapping[str, Any],
+    *,
+    recompute: str | None = None,
+    recompute_epoch: int = 0,
+    recompute_epochs: Mapping[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Expand ``graph`` into the level's obligation list (deterministic)."""
+    """Expand ``graph`` into the level's obligation list (deterministic).
 
-    return _Planner(graph, profile).plan()
+    ``recompute_epochs`` maps scope (``generate``/``search``/``thermo``/``all``)
+    to its persisted epoch; a layer's salt is the max of the scopes that own
+    it.  The single-scope ``recompute``/``recompute_epoch`` pair is kept for
+    callers that only need one bump.
+    """
+
+    return _Planner(
+        graph,
+        profile,
+        recompute=recompute,
+        recompute_epoch=recompute_epoch,
+        recompute_epochs=recompute_epochs,
+    ).plan()
 
 
 def job_type_counts(obligations: Sequence[Mapping[str, Any]]) -> dict[str, int]:

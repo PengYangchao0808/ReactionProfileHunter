@@ -107,7 +107,7 @@ class ContractError(ValueError):
 
 LEVELS = ("L4", "L3", "L2", "L1")
 LEVEL_DESCRIPTIONS = {
-    "L4": "precursor/active-species conformers (CREST/GFN2-xTB + r2SCAN-3c SP)",
+    "L4": "conformer ensembles (AvgFlow 64M GPU generation + GFN2-xTB relaxation + HF-3c/GFN2-mRRHO free energies)",
     "L3": "fast path search (PEB/PATH + ORCA XTB2 OptTS NumFreq)",
     "L2": "standard mechanism (r2SCAN-3c Opt/OptTS/Freq + double-ended IRC)",
     "L1": "anchor refinement (wB97X-D4/def2-SVP + double hybrid SP)",
@@ -128,6 +128,7 @@ SPECIES_ROLES = (
 
 #: Job types that appear on a qc asset / planning obligation.
 JOB_TYPES = (
+    "conformer_generate",
     "conformer_search",
     "geometry_opt",
     "ts_opt",
