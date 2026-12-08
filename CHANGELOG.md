@@ -30,6 +30,17 @@
 
 ### Added
 
+- **RPH-C V5.1 development plan.** `docs/RPH_C_V5.1_DEVELOPMENT_PLAN.md` freezes
+  the next RPH-C round: CREST/GFN-FF conformer search with deduplicated GFN2
+  refinement and an adaptive budget, product-driven reverse single-ended GSM
+  (PEB kept as fallback and as benchmark arm P01), graded OptTS budgets with
+  cross-level Hessian/frequency reuse, a chemical TS check that projects the
+  imaginary mode onto the forming bonds, the L4–L1 fidelity matrix (L2 10 %,
+  L1 1 %), the F1–F4 descriptor extensions, the `reaction_path_asset.v1` field
+  contract, and the P0/P1/P2 boundary. Section 14 records the state verified
+  against `origin/main` and the GSM pilot branch; section 2.6 records the
+  CREST/GFN-FF versus AvgFlow decision that still needs a Wave-0 sign-off.
+
 - **V5 real execution.** `rph-c run --real` dispatches every obligation through
   `rph_core.utils.qc_jobs` (ORCA/CREST/xTB) via
   `rph_core/v5/planning/executor.py`, recording real energies, frequencies, IRC
