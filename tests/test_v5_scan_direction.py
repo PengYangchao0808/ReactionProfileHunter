@@ -66,3 +66,23 @@ def test_too_few_frames_is_rejected() -> None:
     ok, reason = scan_direction.validate_scan_profile([-90.0, -89.0], direction="product_first")
     assert ok is False
     assert reason == "too_few_frames"
+
+
+def test_far_distance_default_is_capped_below_the_fragment_limit() -> None:
+    assert scan_direction.far_distance({}) == 3.2
+
+
+def test_far_distance_is_clamped_to_the_scan_window() -> None:
+    high = {"v5": {"planning": {"select": {"scan_far_distance": 4.5}}}}
+    low = {"v5": {"planning": {"select": {"scan_far_distance": 2.0}}}}
+    assert scan_direction.far_distance(high) == 4.0
+    assert scan_direction.far_distance(low) == 2.8
+
+
+def test_truncated_scan_with_interior_maximum_still_validates() -> None:
+    # row_052: ORCA aborts at the far end after 9 frames; the barrier at 2.28 A
+    # is inside the successful window and must remain usable.
+    energies = [-81.336, -81.304, -81.279, -81.270, -81.273, -81.277, -81.279, -81.280, -81.280]
+    ok, reason = scan_direction.validate_scan_profile(energies, direction="product_first")
+    assert ok is True
+    assert reason == "ok"

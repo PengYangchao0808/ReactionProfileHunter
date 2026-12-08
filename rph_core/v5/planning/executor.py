@@ -311,6 +311,31 @@ def _parse_normal_modes(path: Path, n_atoms: int) -> dict[int, list[float]]:
     return modes
 
 
+def _select_ts_config(config: Mapping[str, Any]) -> Mapping[str, Any]:
+    v5_cfg = config.get("v5") if isinstance(config, Mapping) else None
+    planning = v5_cfg.get("planning") if isinstance(v5_cfg, Mapping) else None
+    select_cfg = planning.get("select") if isinstance(planning, Mapping) else None
+    return select_cfg if isinstance(select_cfg, Mapping) else {}
+
+
+def _ts_soft_mode_cm1(config: Mapping[str, Any]) -> float:
+    """Imaginary-mode magnitude below which a saddle is treated as numerical."""
+
+    try:
+        return float(_select_ts_config(config).get("ts_soft_mode_cm1") or 35.0)
+    except (TypeError, ValueError):
+        return 35.0
+
+
+def _ts_min_barrier_kcal(config: Mapping[str, Any]) -> float:
+    """Minimum TS-above-reactant margin (kcal/mol) accepted as a saddle."""
+
+    try:
+        return float(_select_ts_config(config).get("ts_min_barrier_kcal") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+
+
 def _read_xyz(path: Path) -> tuple[list[str], list[tuple[float, float, float]]]:
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     count = int(lines[0])
@@ -363,6 +388,9 @@ class RealExecutor:
         self.map_tables: dict[str, dict[int, int]] = {}
         self.complex_map_tables: dict[str, dict[int, int]] = {}
         self.outputs_by_obligation: dict[str, Path] = {}
+        # Energies produced in this level, keyed by (level, job_type, id).
+        # The TS barrier gate needs the reactant energy of the *same* level.
+        self.level_energies: dict[tuple[str, str, str], float] = {}
         # GPU job -> stereo-accepted seed bank; CPU consumes this instead of
         # re-running the raw stereo gate.
         self.accepted_by_obligation: dict[str, Path] = {}
@@ -538,6 +566,17 @@ class RealExecutor:
         job_type = str(obligation.get("job_type") or asset.get("job_type") or "")
         species_id = str(obligation.get("species_id") or asset.get("species_id") or "")
         step_id = str(obligation.get("step_id") or asset.get("step_id") or "")
+        # A resumed run reuses the level's reactant energy; the TS barrier gate
+        # needs it without re-running the optimisation.
+        if job_type in {"geometry_opt", "single_point"}:
+            energy_field = asset.get("energy")
+            if isinstance(energy_field, Mapping) and energy_field.get("hartree") is not None:
+                ident = step_id or species_id
+                level_id = str(obligation.get("level") or asset.get("level") or "")
+                if ident:
+                    self.level_energies[(level_id, job_type, ident)] = float(
+                        energy_field["hartree"]
+                    )
         if job_type == "peb_scan" and step_id:
             # A resumed level reuses the scan asset; its frame list and peak
             # index are what the multi-frame OptTS fallback needs.
@@ -744,6 +783,11 @@ class RealExecutor:
                 error=f"{type(exc).__name__}: {exc}",
             )
         outcome.wall_time_s = round(time.monotonic() - started, 1)
+        if outcome.status == "done" and outcome.energy_hartree is not None:
+            ident = str(obligation.get("step_id") or obligation.get("species_id") or "")
+            if ident:
+                key = (level, job_type, ident)
+                self.level_energies[key] = float(outcome.energy_hartree)
         if outcome.status == "done" or job_type == "ts_opt":
             try:
                 self.write_geometry_index()
@@ -872,8 +916,39 @@ class RealExecutor:
                     "selected": frame.name,
                 }
                 return self._publish_ts_outcome(obligation, trial)
+        # Last seed source: the previous level's refined saddle.  The scan
+        # frame can pass every profile gate and still converge to a wrong
+        # structure (row_052: 3.8/5.2 A fragments, -28.95 cm^-1, below the
+        # substrate); a prior-level TS is a chemically anchored guess.
+        if step_id:
+            prior_ts = self.prior.get(("ts", step_id))
+            if prior_ts is not None and Path(prior_ts).is_file():
+                trial = self._execute_ts_opt(
+                    obligation,
+                    Path(prior_ts),
+                    directory / "seed_prior_ts",
+                    seed_source="prior_level_ts_fallback",
+                )
+                attempts.append(
+                    {
+                        "frame": "prior_level_ts",
+                        "status": trial.status,
+                        "converged": trial.converged,
+                        "n_imag": (trial.evidence or {}).get("n_imag"),
+                        "energy_hartree": trial.energy_hartree,
+                        "error": trial.error,
+                    }
+                )
+                if trial.status == "done":
+                    trial.evidence["ts_seed_fallback"] = {
+                        "policy": "scan_frame_sweep+prior_ts",
+                        "primary": primary_summary,
+                        "attempts": attempts,
+                        "selected": "prior_level_ts",
+                    }
+                    return self._publish_ts_outcome(obligation, trial)
         outcome.evidence["ts_seed_fallback"] = {
-            "policy": "scan_frame_sweep",
+            "policy": "scan_frame_sweep+prior_ts",
             "primary": primary_summary,
             "attempts": attempts,
             "selected": None,
@@ -906,7 +981,26 @@ class RealExecutor:
         energy = last_scf_energy(result.output_file)
         imaginary = [value for value in frequencies if value < 0.0]
         converged = bool(result.optimization_converged)
-        ok = result.status == "complete" and converged and len(imaginary) == 1
+        soft_cm1 = _ts_soft_mode_cm1(self.config)
+        soft_saddle = len(imaginary) == 1 and abs(imaginary[0]) < soft_cm1
+        barrier_ok, barrier_note = self._ts_barrier_ok(obligation, energy)
+        ok = (
+            result.status == "complete"
+            and converged
+            and len(imaginary) == 1
+            and not soft_saddle
+            and barrier_ok
+        )
+        if ok:
+            failure_reason = None
+        elif result.status != "complete" or not converged:
+            failure_reason = result.error or "OptTS did not converge"
+        elif len(imaginary) != 1:
+            failure_reason = f"expected exactly one imaginary mode, got {len(imaginary)}"
+        elif soft_saddle:
+            failure_reason = f"soft_saddle: |imag|={abs(imaginary[0]):.2f} cm^-1 < {soft_cm1:.1f}"
+        else:
+            failure_reason = barrier_note
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="ts_opt",
@@ -919,7 +1013,7 @@ class RealExecutor:
             frequencies_cm1=frequencies,
             converged=converged,
             orca_version=result.orca_version,
-            error=result.error or (None if ok else f"expected exactly one imaginary mode, got {len(imaginary)}"),
+            error=failure_reason,
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
@@ -927,11 +1021,46 @@ class RealExecutor:
             {
                 "n_imag": len(imaginary),
                 "ts_mode_valid": len(imaginary) == 1,
+                "soft_saddle": soft_saddle,
+                "ts_soft_mode_cm1": soft_cm1,
+                "ts_barrier_ok": barrier_ok,
+                "ts_barrier_note": barrier_note,
                 "ts_start_geometry": seed_source,
                 "ts_start_file": str(base),
             }
         )
         return outcome
+
+    def _ts_barrier_ok(self, obligation: Mapping[str, Any], ts_energy: float | None) -> tuple[bool, str]:
+        """Reject a saddle whose energy sits below the level's reactant(s).
+
+        The frequency gate only checks the *mode count*; a structure with one
+        soft imaginary mode that is really a lower-energy complex passes it
+        (row_035 -15.98 cm^-1 at -1.25 kcal, row_052 -28.95 cm^-1 at -8.9 kcal).
+        The reference is the highest-energy reactant refined in this level.
+        """
+
+        if ts_energy is None:
+            return True, "no_ts_energy"
+        step_id = str(obligation.get("step_id") or "")
+        level = str(obligation.get("level") or "")
+        step = self.steps.get(step_id) or {}
+        reactant_ids = [str(item) for item in step.get("reactants") or []]
+        if not reactant_ids:
+            return True, "no_reactants"
+        references: list[float] = []
+        for reactant_id in reactant_ids:
+            for job_type in ("geometry_opt", "single_point"):
+                value = self.level_energies.get((level, job_type, reactant_id))
+                if value is not None:
+                    references.append(float(value))
+                    break
+        if not references:
+            return True, "no_reactant_energy"
+        delta = (float(ts_energy) - max(references)) * 627.5094740631
+        if delta < -_ts_min_barrier_kcal(self.config):
+            return False, f"ts_below_reactant:{delta:.2f}_kcal"
+        return True, f"barrier:{delta:.2f}_kcal"
 
     def _publish_ts_outcome(
         self, obligation: Mapping[str, Any], outcome: JobOutcome
@@ -1307,7 +1436,10 @@ class RealExecutor:
             + (coords[left][1] - coords[right][1]) ** 2
             + (coords[left][2] - coords[right][2]) ** 2
         ) ** 0.5
-        far = max(2.8, min(4.0, round(distance, 2)))
+        far = max(
+            2.8,
+            min(scan_direction_module.far_distance(self.config), round(distance, 2)),
+        )
 
         ordering = scan_direction_module.scan_direction_order(self.config)
         attempts: list[dict[str, Any]] = []
@@ -1432,7 +1564,32 @@ class RealExecutor:
         directory = (
             self.work_dir / "jobs" / str(obligation.get("obligation_id")) / f"scan_{direction}"
         )
-        result = qc_jobs.run_surface_scan(spec, base, directory, self.config)
+        try:
+            result = qc_jobs.run_surface_scan(spec, base, directory, self.config)
+        except Exception as exc:  # noqa: BLE001 - one failed direction must not skip the chain
+            logger.warning(
+                "peb_scan %s direction=%s raised %s: %s",
+                obligation.get("obligation_id"),
+                direction,
+                type(exc).__name__,
+                exc,
+            )
+            return {
+                "direction": direction,
+                "status": "failed",
+                "reason": f"scan_error:{type(exc).__name__}",
+                "base": base,
+                "frames": [],
+                "energies": [],
+                "scan_pairs": list(pairs),
+                "pairs": list(pairs),
+                "start": start,
+                "end": end,
+                "peak_path": None,
+                "peak_index": None,
+                "seed_path": None,
+                "seed_index": None,
+            }
         extra = result.extra or {}
         frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
         energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
@@ -1555,11 +1712,13 @@ class RealExecutor:
         }
         if chosen.get("candidate_kind"):
             ts_seed_evidence["neb_candidate_kind"] = chosen.get("candidate_kind")
-        ok = (
-            seed_path is not None
-            and Path(seed_path).is_file()
-            and (result is None or str(getattr(result, "status", "complete")) in {"complete", "partial"})
-        )
+        termination = str(getattr(result, "status", "complete") or "complete")
+        # A relaxed scan that aborts at its far end (ORCA's GSTEP cannot impose
+        # both constraints once the fragments separate) still yields a usable
+        # barrier: the profile validation above already required an interior
+        # maximum with a positive barrier, so the seed is kept and the
+        # termination status is recorded instead of discarding the frames.
+        ok = seed_path is not None and Path(seed_path).is_file()
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="peb_scan",
@@ -1595,6 +1754,8 @@ class RealExecutor:
                     for item in attempts
                 ],
                 "scan_validation": chosen.get("validation"),
+                "scan_termination": termination,
+                "scan_partial": termination != "complete",
                 "scan_fallback": str(chosen.get("direction")) == "neb_ts",
                 "scan_bonds": [list(pair) for pair in pairs],
                 "scan_simultaneous": len(pairs) > 1,

@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 SCAN_DIRECTIONS: tuple[str, ...] = ("product_first", "substrate_first")
 DEFAULT_SCAN_DIRECTION = "product_first"
 DEFAULT_MIN_BARRIER_KCAL = 1.0
+DEFAULT_SCAN_FAR_DISTANCE = 3.2
 KCAL_PER_HARTREE = 627.5094740631
 
 
@@ -40,6 +41,26 @@ def scan_direction_order(config: Mapping[str, Any]) -> tuple[str, ...]:
             f"unsupported scan_direction {primary!r}; expected one of {list(SCAN_DIRECTIONS)}"
         )
     return (primary, *(item for item in SCAN_DIRECTIONS if item != primary))
+
+
+def far_distance(config: Mapping[str, Any], *, minimum: float = 2.8, maximum: float = 4.0) -> float:
+    """Far end of the relaxed scan.
+
+    ORCA's GSTEP cannot impose two distance constraints once the forming
+    fragments are far enough apart to be perceived as separate (row_052 aborts
+    at ~3.4 A).  The barrier sits near 2.3 A and the plateau is reached by
+    ~3.2 A, so capping the far end keeps the useful window and avoids the
+    abort.  ``v5.planning.select.scan_far_distance`` overrides the default.
+    """
+
+    planning = (config.get("v5") or {}).get("planning") or {}
+    select = planning.get("select") or {}
+    raw = select.get("scan_far_distance", DEFAULT_SCAN_FAR_DISTANCE)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = DEFAULT_SCAN_FAR_DISTANCE
+    return max(float(minimum), min(float(maximum), value))
 
 
 def validate_scan_profile(
@@ -71,9 +92,11 @@ def validate_scan_profile(
 
 __all__ = [
     "DEFAULT_MIN_BARRIER_KCAL",
+    "DEFAULT_SCAN_FAR_DISTANCE",
     "DEFAULT_SCAN_DIRECTION",
     "KCAL_PER_HARTREE",
     "SCAN_DIRECTIONS",
+    "far_distance",
     "scan_direction_order",
     "validate_scan_profile",
 ]

@@ -906,6 +906,17 @@ v5:
       # A scan whose maximum sits on the first/last frame is rejected, and the
       # last resort is a double-ended NEB-TS.
       scan_direction: product_first
+      # Far end of the relaxed scan (A).  ORCA's GSTEP cannot impose two
+      # distance constraints once the fragments separate (~3.4 A), so the
+      # useful window is capped; the barrier sits near 2.3 A.
+      scan_far_distance: 3.2
+      # TS saddle gates (applied at every OptTS level, L3 and L2):
+      #   ts_soft_mode_cm1    -- |imag| below this is a numerical/soft saddle,
+      #                          rejected and retried from the next seed.
+      #   ts_min_barrier_kcal -- a TS below the highest reactant by more than
+      #                          this margin is rejected (row_035/row_052).
+      ts_soft_mode_cm1: 35
+      ts_min_barrier_kcal: 1.0
       # When the scan-seeded OptTS fails (non-converged, or the imaginary mode
       # is not the formation mode and the fragments slide apart), retry from
       # the next scan frames after the peak -- toward the product where the
