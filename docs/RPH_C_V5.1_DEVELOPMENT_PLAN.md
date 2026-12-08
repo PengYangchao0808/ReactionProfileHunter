@@ -1015,6 +1015,8 @@ v5:
 **P01 必须保留**，否则无法判断性能提高究竟来自产物驱动，还是来自 GSM 算法本身。所有测试组应使用一致的最终 OptTS、Freq 及端点验证方法。
 
 > **[现状] 注意：** `main` 的 PEB 默认已是 `product_first`（`scan_direction.py`），并带"峰位于窗口内部 + 能垒 ≥ 1 kcal/mol"的剖面校验。因此 P01"旧版逆向 PEB"必须**显式固定为历史协议**（或显式标注为 `substrate_first` 对照），否则 P00 与 P01 会退化成同一条协议。
+>
+> 另注：当前 PEB 的 TS 种子恒取能量峰，`ts_seed_policy` 尚未接通（§14.3-7），所以 P00 的复现描述必须写明"energy_peak 种子"，不能照抄配置项。
 
 ### 9.4 必须记录的评价指标
 
@@ -1261,7 +1263,7 @@ GFN-FF
 - 基线 1：`origin/main` @ `e9a77ea`（L4 AvgFlow 双任务、product-first PEB + TS 鞍点门控已合并）
 - 基线 2：`origin/feat/v5-reverse-gsm-pilot` @ `aa18aa4`：在 `f7be058` 之上新增 `scripts/v5/reverse_gsm_pilot.py`（224 行），**不含** `main` 的 `b577110`（L4 AvgFlow）与 `e9a77ea`（product-first PEB + 鞍点门控）
 - 方法：逐文件阅读 `rph_core/v5/planning/`、`config/defaults.yaml` 的 `v5:` 段、`rph_features/specs.py`、`rph_core/utils/qc_interface.py` 与 CI 配置；不运行真实量化。
-- 结论：方案对"当前流程"的判断总体成立，但 **§14.3 的六处必须修正**，其中两处会直接导致实现返工或 CI 失败。
+- 结论：方案对"当前流程"的判断总体成立，但 **§14.3 的七处必须修正**，其中两处会直接导致实现返工或 CI 失败。
 
 ### 14.2 状态表
 
@@ -1281,7 +1283,7 @@ GFN-FF
 | 12 | 按任务分配 CPU | （方案 §7.4） | **确认未实现**：`total_cores=20`、`cores_per_worker=20`、`max_workers=1` | `config/defaults.yaml:847-851` |
 | 13 | 核时统计 | （方案 §7.5） | **部分**：真实资产已记 `wall_time_s`，但无 `cpu_core_hours`，dry-run 资产无耗时字段 | `executor.py:87,785,2492` |
 
-### 14.3 必须修正的六处假设 [裁决]
+### 14.3 必须修正的七处假设 [裁决]
 
 **（1）L4 的现状不是 CREST/GFN2，而是 AvgFlow 双任务；本方案是一次策略反转。**
 `AGENTS.md` 明确写了 "There is no CREST fallback"，`profiles.py` 的 L4 是 `conformer_generate` + `conformer_search`。因此 §2.6 的裁决必须由两人在 Wave 0 明确签字；在此之前，不得删除 AvgFlow 相关代码与测试。
@@ -1303,6 +1305,11 @@ GFN-FF
 
 **（6）F1–F4 是"扩展"而非"新建"。**
 P0-8 的实际工作量集中在：偶极矩、局部配位数、双向 FMO/硬度/亲电指数、Wiberg/Mayer 分离、F2 的预组织加权量、F3 的路径曲线量、F4 的预组织/异步性差值。
+
+**（7）`ts_seed_policy` 目前是"记录但不生效"的死配置。**
+PEB 扫描的 TS 种子恒取能量峰（`executor.py:1599` `ts_seed_module.energy_peak_frame`）；knee-shift 选择器 `select_ts_seed`（`ts_seed.py:128`）只被 `tests/test_v5_ts_seed.py` 调用。`v5.planning.select.ts_seed_policy` 会被读取并写入证据（`executor.py:1703-1709`），但**不改变行为**；`CHANGELOG.md` 中"peb_scan now runs V4's knee-shift selector"的描述与当前代码不符。
+
+V5.1 的 GSM 初猜与 P0-3/P0-5 都依赖种子质量，因此 Wave 0 必须二选一：把选择器接通（推荐），或在资产与文档中明确"当前恒为 `energy_peak`"，避免队友按配置以为已启用 knee-shift。
 
 ### 14.4 风险登记
 
