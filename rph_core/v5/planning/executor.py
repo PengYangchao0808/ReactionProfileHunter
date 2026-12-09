@@ -1778,22 +1778,33 @@ class RealExecutor:
         return outcome
 
     def _run_conformer_generate(self, obligation: Mapping[str, Any]) -> JobOutcome:
-        """GPU job: AvgFlow generation only; never starts xTB/ORCA."""
+        """Conformer generation only; never starts xTB/ORCA optimisation.
+
+        The engine is config-driven: AvgFlow 64M on a GPU node or CREST GFN-FF
+        on a CPU node.  Both must produce the same four-file exchange contract
+        (``raw.xyz`` / ``accepted.xyz`` / ``stereo.jsonl`` /
+        ``generation_manifest.json``) before this returns ``done``.
+        """
 
         from rph_core.v5.planning.conformer import generate as generate_module
 
         directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
         directory.mkdir(parents=True, exist_ok=True)
         options = _job_options(obligation)
+        engine = str(options.get("engine") or obligation.get("engine") or "avgflow")
         species_id = str(obligation.get("species_id") or "")
         species = self.species_by_id.get(species_id) or {}
         try:
-            payload = generate_module.run_avgflow_generation(
+            payload = generate_module.run_conformer_generation(
                 species=dict(species),
                 obligation=dict(obligation),
                 options=options,
                 directory=directory,
                 config=self.config,
+                # The run-time resource plan (``--resources`` / LSF slots) must
+                # reach the sampler: reading the config default instead made a
+                # 10-slot job launch a 20-thread CREST search.
+                resources=dict(self.resources),
             )
         except generate_module.GenerationError as exc:
             # Low-yield / OOM failures still leave raw/accepted/manifest
@@ -1812,13 +1823,20 @@ class RealExecutor:
                     failed.extra_files[name] = candidate
             if (directory / "raw.xyz").is_file():
                 failed.result_geometry = directory / "raw.xyz"
-            log_candidate = directory / "avgflow.log"
-            if log_candidate.is_file():
-                failed.output_file = log_candidate
+            log_candidates = [directory / "avgflow.log", directory / "crest.out"]
+            # CREST runs live in a per-attempt directory; expose the newest log.
+            log_candidates.extend(
+                sorted(directory.glob("crest/attempt_*/crest.out"), reverse=True)
+            )
+            log_candidates.append(directory / "crest" / "crest.out")
+            for log_candidate in log_candidates:
+                if log_candidate.is_file():
+                    failed.output_file = log_candidate
+                    break
             failed.evidence["failure_type"] = str(
                 getattr(exc, "failure_type", "") or "conformer_generate_failed"
             )
-            failed.evidence["avgflow"] = dict(getattr(exc, "extra", {}) or {})
+            failed.evidence["generator_error"] = dict(getattr(exc, "extra", {}) or {})
             return failed
         raw_xyz = Path(str(payload["raw_xyz"]))
         accepted_value = payload.get("accepted_xyz")
@@ -1844,8 +1862,15 @@ class RealExecutor:
             outcome.extra_files["accepted.xyz"] = accepted_xyz
         if stereo_jsonl is not None and stereo_jsonl.is_file():
             outcome.extra_files["stereo.jsonl"] = stereo_jsonl
-        outcome.evidence["engine_actual"] = "avgflow 64M"
-        outcome.evidence["generator"] = dict(payload.get("evidence") or {})
+        generator_evidence = dict(payload.get("evidence") or {})
+        # The engine label must follow the job spec: a CREST GFN-FF asset that
+        # reports "avgflow 64M" would be a provenance lie in the F2 chain.
+        outcome.evidence["engine_actual"] = str(
+            generator_evidence.get("engine_actual")
+            or generator_evidence.get("engine")
+            or engine
+        )
+        outcome.evidence["generator"] = generator_evidence
         outcome.evidence["n_frames"] = int(payload.get("n_frames") or 0)
         outcome.evidence["n_accepted"] = int(payload.get("n_accepted") or 0)
         outcome.evidence["target_accepted"] = int(payload.get("target_accepted") or 0)
@@ -1860,12 +1885,15 @@ class RealExecutor:
         return outcome
 
     def _run_conformer_search(self, obligation: Mapping[str, Any]) -> JobOutcome:
-        """CPU job: consume the GPU raw seed bank and build the F2 ensemble.
+        """CPU job: consume the generation seed bank and build the F2 ensemble.
 
         The input is resolved from the declared dependency cache *only*.  A
         missing upstream raw file fails loudly instead of falling back to the
         species' single RDKit embedding -- an ensemble built on one starting
-        structure would silently poison F2 with the wrong chemistry.
+        structure would silently poison F2 with the wrong chemistry.  The
+        generation engine (AvgFlow GPU or CREST GFN-FF CPU) is transparent
+        here: ``accepted.xyz`` + ``generation_manifest.json`` are the only
+        handoff.
         """
 
         from rph_core.utils import qc_jobs  # local import: optional dependency
@@ -1946,8 +1974,8 @@ class RealExecutor:
             raise ExecutionError(result.error or "conformer search failed")
         payload = dict(result.extra or {})
         geometry_path = Path(str(payload["best_conformer"]))
-        # The CPU job does not copy the 4096-frame raw seed bank into the asset;
-        # the upstream qc_asset is the authoritative raw file.  The best
+        # The CPU job does not copy the raw seed bank into the asset; the
+        # upstream generation qc_asset is the authoritative raw file.  The best
         # conformer is the geometry handoff, and the ensemble files are attached
         # as extra files below so F2 can read them without a second copy.
         outcome = JobOutcome(
@@ -2527,7 +2555,8 @@ def build_real_asset(
             obligation.get("engine_version") or outcome.orca_version or ""
         ),
         # The primary engine and the actual method stack differ for L4:
-        # conformer_search runs xTB but its free-energy stage is ORCA HF-3c.
+        # conformer_search runs xTB (GFN2), and the ranking single point that
+        # follows it is the one that launches ORCA (r2SCAN-3c).
         "engine_actual": str(
             evidence.get("engine_actual") or options.get("engine") or ""
         ),

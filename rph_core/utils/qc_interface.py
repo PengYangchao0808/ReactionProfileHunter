@@ -1471,6 +1471,59 @@ class XTBInterface:
                 shutil.rmtree(run_dir, ignore_errors=True)
 
 
+def _crest_method_key(method: Any) -> str:
+    """Normalize a CREST Hamiltonian name to the flag-table key."""
+
+    text = str(method or "gfn2").strip().lower().replace("-", "").replace("_", "")
+    aliases = {
+        "gfnff": "gfnff",
+        "gfn2": "gfn2",
+        "gfn2xtb": "gfn2",
+        "gfn1": "gfn1",
+        "gfn0": "gfn0",
+    }
+    return aliases.get(text, str(method or "").strip().lower())
+
+
+def _decode_subprocess_text(value: Any) -> str:
+    """Return captured subprocess output as text (bytes-safe)."""
+
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return str(value)
+
+
+def _harvest_crest_outputs(source: Path, destination: Path) -> None:
+    """Copy a sandboxed CREST run back to the job directory (best effort)."""
+
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    for item in Path(source).iterdir():
+        target = destination / item.name
+        try:
+            if item.is_dir():
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                shutil.copytree(item, target)
+            else:
+                shutil.copy2(item, target)
+        except OSError as exc:  # pragma: no cover - diagnostics-only copy
+            logger.warning("could not harvest CREST artifact %s: %s", item, exc)
+
+
+#: CREST Hamiltonian name -> command-line flag for the *generation* path.
+#: Module level so callers that only validate a method name do not need to
+#: instantiate (or monkeypatch) the interface class.
+CREST_CONFORMER_METHOD_FLAGS: Dict[str, str] = {
+    "gfnff": "-gff",
+    "gfn2": "-gfn2",
+    "gfn1": "-gfn1",
+    "gfn0": "-gfn0",
+}
+
+
 class CRESTInterface:
     """CREST conformer search interface with support for two-stage workflow.
 
@@ -1639,6 +1692,185 @@ class CRESTInterface:
         fallback_path = output_dir / xyz_file.name
         shutil.copy(xyz_file, fallback_path)
         return fallback_path
+
+    #: CREST Hamiltonians for the *generation* path.  The historical
+    #: ``run_conformer_search`` keeps its ``-gfn{N}`` contract; this table is
+    #: only used by :meth:`run_conformer_ensemble`.
+    CONFORMER_METHOD_FLAGS: Dict[str, str] = CREST_CONFORMER_METHOD_FLAGS
+
+    def run_conformer_ensemble(
+        self,
+        xyz_file: Path,
+        output_dir: Path,
+        *,
+        method: str = "gfn2",
+        energy_window_kcal: Optional[float] = None,
+        additional_flags: Optional[str] = None,
+        timeout_seconds: Optional[int] = None,
+        charge: int = 0,
+        spin: int = 1,
+    ) -> Dict[str, Any]:
+        """Run one CREST search and keep the **whole** conformer ensemble.
+
+        Unlike :meth:`run_conformer_search` (which returns the best structure /
+        the ensemble as a bare path), this entry point is used by the V5 L4
+        generation job and returns the multi-frame ``crest_conformers.xyz``
+        together with the exact command line, the captured log, the wall time
+        and a ``complete`` flag, so the generation manifest can record real
+        provenance and refuse to publish a partial search as done.
+
+        ``method`` selects the Hamiltonian: ``gfnff`` (``-gff``) for the cheap
+        GFN-FF sampling used by L4, ``gfn2``/``gfn1``/``gfn0`` for the
+        historical semi-empirical searches.  ``charge``/``spin`` are passed to
+        CREST explicitly: an XYZ file does not encode the net charge, so a
+        charged species would otherwise be searched on the neutral surface.
+        """
+
+        import time as _time
+
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        if not self.crest_cmd:
+            raise RuntimeError("CREST executable not found")
+
+        method_key = _crest_method_key(method)
+        method_flag = self.CONFORMER_METHOD_FLAGS.get(method_key)
+        if method_flag is None:
+            raise ValueError(
+                f"unsupported CREST conformer method {method!r}; "
+                f"expected one of {sorted(self.CONFORMER_METHOD_FLAGS)}"
+            )
+
+        nproc = max(1, int(self.nproc))
+        cmd = [self.crest_cmd, "input.xyz", method_flag, "-T", str(nproc)]
+        if self.solvent:
+            cmd.extend(["-alpb", self.solvent])
+
+        flags = additional_flags if additional_flags is not None else self.additional_flags
+        if flags:
+            cmd.extend(str(flags).split())
+
+        if self.search_mode:
+            mode_flag = self.SEARCH_MODE_FLAGS.get(str(self.search_mode))
+            if mode_flag:
+                cmd.append(mode_flag)
+            else:
+                logger.warning(
+                    "Unknown CREST search_mode '%s'; ignoring", self.search_mode
+                )
+
+        effective_ewin = (
+            energy_window_kcal
+            if energy_window_kcal is not None
+            else self.energy_window_kcal
+        )
+        if effective_ewin is not None:
+            cmd.extend(["--ewin", f"{float(effective_ewin):g}"])
+
+        # XYZ carries no net charge/spin: state them so CREST does not assume
+        # a neutral singlet for a charged/radical species.
+        if int(charge) != 0:
+            cmd.extend(["--chrg", str(int(charge))])
+        if int(spin) != 1:
+            cmd.extend(["--uhf", str(max(0, int(spin) - 1))])
+
+        # A toxic path (spaces / brackets) must not reach CREST or its child
+        # processes: run in a private temp dir and harvest the results back.
+        toxic = bool(is_path_toxic(output_dir) or is_path_toxic(Path(xyz_file)))
+        sandbox_dir: Optional[Path] = None
+        if toxic:
+            sandbox_dir = Path(tempfile.mkdtemp(prefix="rph_crest_search_"))
+            run_dir = sandbox_dir
+            logger.info("toxic CREST path; running in sandbox %s", sandbox_dir)
+        else:
+            run_dir = output_dir
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        # CREST spawns xTB for the GFN* runs; GFN-FF is internal but the
+        # environment stays identical so a method swap never changes the setup.
+        crest_env = os.environ.copy()
+        xtb_cfg = resolve_executable_config(
+            self.config, "xtb", env_vars=["XTB_PATH", "XTB_BIN"]
+        )
+        xtb_path = xtb_cfg.get("path")
+        if xtb_path:
+            xtb_bin_dir = str(Path(xtb_path).parent.resolve())
+            current_path = crest_env.get("PATH", "")
+            if xtb_bin_dir not in current_path:
+                crest_env["PATH"] = f"{xtb_bin_dir}:{current_path}"
+        crest_env["OMP_NUM_THREADS"] = str(nproc)
+        crest_env["MKL_NUM_THREADS"] = str(nproc)
+
+        timeout = int(timeout_seconds or self.crest_timeout_seconds)
+        started = _time.monotonic()
+        timed_out = False
+        stdout = ""
+        stderr = ""
+        returncode: Optional[int] = None
+        try:
+            shutil.copy(xyz_file, run_dir / "input.xyz")
+            try:
+                completed = subprocess.run(
+                    cmd,
+                    cwd=run_dir,
+                    capture_output=True,
+                    text=True,
+                    env=crest_env,
+                    timeout=timeout,
+                )
+                returncode = int(completed.returncode)
+                stdout = _decode_subprocess_text(completed.stdout)
+                stderr = _decode_subprocess_text(completed.stderr)
+            except subprocess.TimeoutExpired as exc:
+                timed_out = True
+                # ``TimeoutExpired`` can carry bytes even with ``text=True``;
+                # losing them would leave an empty log for the exact failure
+                # that needs the log most.
+                stdout = _decode_subprocess_text(exc.stdout)
+                stderr = _decode_subprocess_text(exc.stderr)
+            wall_s = round(_time.monotonic() - started, 3)
+
+            (run_dir / "crest.out").write_text(stdout, encoding="utf-8")
+            if stderr:
+                (run_dir / "crest.err").write_text(stderr, encoding="utf-8")
+            ensemble_in_run_dir = run_dir / "crest_conformers.xyz"
+            ensemble_ok = ensemble_in_run_dir.is_file()
+            payload: Dict[str, Any] = {
+                "command": list(cmd),
+                "wall_s": wall_s,
+                "returncode": returncode,
+                "timed_out": timed_out,
+                "complete": bool(
+                    ensemble_ok and not timed_out and returncode == 0
+                ),
+                "ensemble_xyz": None,
+                "crest_out": str(output_dir / "crest.out"),
+                "crest_err": str(output_dir / "crest.err") if stderr else None,
+                "sandboxed": toxic,
+            }
+            if not ensemble_ok:
+                tail = "\n".join((stdout + "\n" + stderr).strip().splitlines()[-5:])
+                raise RuntimeError(
+                    f"CREST produced no crest_conformers.xyz (rc={returncode}, "
+                    f"timed_out={timed_out}); last output lines:\n{tail}"
+                )
+            if not payload["complete"]:
+                logger.warning(
+                    "CREST wrote an ensemble but did not complete cleanly "
+                    "(rc=%s, timed_out=%s); keeping it as a diagnostic, not as "
+                    "a completed search",
+                    returncode,
+                    timed_out,
+                )
+            payload["ensemble_xyz"] = str(output_dir / "crest_conformers.xyz")
+            return payload
+        finally:
+            if sandbox_dir is not None:
+                try:
+                    _harvest_crest_outputs(run_dir, output_dir)
+                finally:
+                    shutil.rmtree(sandbox_dir, ignore_errors=True)
 
     def run_batch_optimization(
         self,

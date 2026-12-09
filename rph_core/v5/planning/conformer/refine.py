@@ -1,15 +1,24 @@
-"""V5 L4 AvgFlow CPU refinement job (``conformer_search``).
+"""V5 L4 CPU refinement job (``conformer_search``).
 
 Pipeline (fixed order, no CREST fallback)::
 
-    raw ensemble (GPU) -> stereo gate -> GFN2-xTB relax -> post-opt stereo
+    generation ensemble -> stereo gate -> GFN2-xTB relax -> post-opt stereo
     -> symmetry-aware dedup -> 6 kcal electronic candidates
-    -> HF-3c SP + xTB SPH/mRRHO -> free-energy-only ensemble
+    -> retention rule:
+         free_energy_only      HF-3c SP + xTB SPH/mRRHO -> G-sorted ensemble
+         electronic_energy_only  no thermo layer -> E_GFN2-sorted ensemble
 
-Every stage writes a resumable artifact inside the job directory.  The final
-``conformers.xyz`` contains **only** frames with a complete free energy, sorted
-by ``G = E_HF3c + G_RRHO``; ``candidates.xyz`` stays internal and is never
-declared as an F2 conformer source.
+The generation engine is upstream of this job (AvgFlow 64M or CREST GFN-FF);
+``prefiltered=True`` means the generation job already applied the raw stereo
+gate *and* the engine-level energy window.
+
+Every stage writes a resumable artifact inside the job directory.  In
+``free_energy_only`` mode ``conformers.xyz`` contains only frames with a
+complete free energy, sorted by ``G = E_HF3c + G_RRHO``.  In
+``electronic_energy_only`` mode it contains every retained candidate sorted by
+the GFN2 electronic energy, and the lowest one is ``best_conformer.xyz`` --
+the geometry the L4 r2SCAN-3c ranking single point consumes.  ``candidates.xyz``
+stays internal and is never declared as an F2 conformer source.
 """
 
 from __future__ import annotations
@@ -60,6 +69,13 @@ from rph_core.utils.qc_interface import XTBInterface
 logger = logging.getLogger(__name__)
 
 __all__ = ["RefinementError", "run_conformer_refinement"]
+
+#: Retention calibers the CPU job can produce.  ``free_energy_only`` keeps the
+#: HF-3c/mRRHO ensemble; ``electronic_energy_only`` ranks by the GFN2
+#: electronic energy and skips the thermochemistry layer entirely.  The shared
+#: default must match the planning side (``profiles.expected_evidence``) so a
+#: spec without an explicit rule cannot mean two different ensembles.
+_RETENTION_RULES: frozenset[str] = frozenset(contracts.CONFORMER_RETENTION_RULES)
 
 
 class RefinementError(RuntimeError):
@@ -182,16 +198,34 @@ def _load_upstream_manifest(
                 "bank was replaced after generation completed",
             )
     dependency = [str(item) for item in obligation.get("depends_on") or []]
+    engine = str(manifest.get("engine") or "")
+    # Legacy AvgFlow manifests predate the device/engine fields; a prefiltered
+    # asset without them is still a GPU-gated seed bank.
+    device = str(
+        manifest.get("device") or ("gpu" if engine in {"", "avgflow"} else "cpu")
+    )
     generator = {
         "inherited_from": dependency[0] if dependency else None,
-        "model": str(manifest.get("model") or "avgflow_64m"),
+        "engine": engine,
+        "engine_version": manifest.get("engine_version"),
+        "model": str(manifest.get("model") or engine or "avgflow_64m"),
+        "method": manifest.get("method"),
+        "device": device,
         "checkpoint_sha256": manifest.get("checkpoint_sha256"),
         "n_seeds_raw": int(manifest.get("n_frames") or manifest.get("n_seeds") or 0),
+        # ``n_stereo_accepted`` and ``n_accepted`` are distinct steps for CREST
+        # (stereo gate, then the engine-level energy window); older AvgFlow
+        # manifests only carry ``n_accepted`` (already stereo-gated).
+        "n_stereo_accepted": int(
+            manifest.get("n_stereo_accepted") or manifest.get("n_accepted") or 0
+        ),
         "n_accepted": int(manifest.get("n_accepted") or 0),
         "target_accepted": int(manifest.get("target_accepted") or 0),
         "stereo_filtered": bool(manifest.get("stereo_filtered", False)),
         "n_mirrored_rescued": int(manifest.get("n_mirrored_rescued") or 0),
-        "raw_gate_stage": "gpu" if prefiltered else "cpu",
+        "preselect_window_kcal": manifest.get("preselect_window_kcal"),
+        "selection_reference_kcal": manifest.get("selection_reference_kcal"),
+        "raw_gate_stage": device,
         "raw_sha256": manifest.get("raw_sha256"),
         "accepted_sha256": manifest.get("accepted_sha256"),
         "rounds": list(manifest.get("rounds") or ()),
@@ -458,10 +492,28 @@ def run_conformer_refinement(
     stereo_cfg = _mapping(params.get("stereo"))
     retention_cfg = _mapping(params.get("retention"))
     thermo_cfg = _mapping(params.get("thermochemistry"))
-    if not _bool(thermo_cfg.get("enabled"), True):
+    raw_retention_rule = (
+        options.get("retention_rule")
+        or params.get("retention_rule")
+        or contracts.DEFAULT_CONFORMER_RETENTION_RULE
+    )
+    retention_rule = str(raw_retention_rule).strip().lower()
+    if retention_rule not in _RETENTION_RULES:
+        raise RefinementError(
+            "unsupported_retention_rule",
+            f"unknown retention_rule {retention_rule!r}; expected one of "
+            f"{sorted(_RETENTION_RULES)}",
+        )
+    thermo_enabled = _bool(thermo_cfg.get("enabled"), True)
+    if retention_rule == "free_energy_only" and not thermo_enabled:
         raise RefinementError(
             "thermochemistry_disabled",
             "retention_rule=free_energy_only requires thermochemistry",
+        )
+    if retention_rule == "electronic_energy_only" and thermo_enabled:
+        logger.warning(
+            "retention_rule=electronic_energy_only ignores "
+            "thermochemistry.enabled=true; the ensemble stays electronic"
         )
 
     energy_window = _float(
@@ -575,19 +627,46 @@ def run_conformer_refinement(
         min_accepted=min_accepted,
         low_yield_ceiling=low_yield_ceiling,
     )
+    # For a prefiltered generation asset, ``accepted.xyz`` is already
+    # stereo-gated *and* window-filtered: the stereo counts come from the
+    # generator manifest, and ``len(raw_pass.accepted)`` is the window count.
+    # Reporting the window count as "stereo accepted" would be a provenance
+    # lie (a rejected frame would look like a stereo rejection).
+    if prefiltered:
+        n_stereo_checked = int(generator.get("n_seeds_raw") or raw_pass.checked)
+        n_stereo_accepted = int(
+            generator.get("n_stereo_accepted") or len(raw_pass.accepted)
+        )
+        n_stereo_rejected = max(0, n_stereo_checked - n_stereo_accepted)
+        stereo_source = "generation_manifest"
+        raw_gate_stage = str(generator.get("device") or "gpu")
+        # ``raw_pass`` was rebuilt from the window-filtered accepted.xyz, so its
+        # rejected count is "window rejected"; restore the stereo-gate counts
+        # before anything (log included) reports them.
+        raw_pass = replace(
+            raw_pass, checked=n_stereo_checked, n_rejected=n_stereo_rejected
+        )
+    else:
+        n_stereo_checked = raw_pass.checked
+        n_stereo_accepted = len(raw_pass.accepted)
+        n_stereo_rejected = raw_pass.n_rejected
+        stereo_source = "refine_raw_gate"
+        raw_gate_stage = "cpu"
     stereo_evidence = {
         "checked": True,
         "kind": "isomeric",
         "target_centres": [centre.atom_indices[0] for centre in targets.tetrahedral],
         "target_ez_bonds": [list(centre.atom_indices) for centre in targets.ez_bonds],
         "excluded_centres": list(targets.excluded_nitrogen),
-        "n_checked": raw_pass.checked,
-        "n_accepted": len(raw_pass.accepted),
-        "raw_gate_stage": "gpu" if prefiltered else "cpu",
+        "n_checked": n_stereo_checked,
+        "n_accepted": n_stereo_accepted,
+        "n_window_accepted": len(raw_pass.accepted) if prefiltered else None,
+        "stereo_source": stereo_source,
+        "raw_gate_stage": raw_gate_stage,
         "n_mirrored_rescued": raw_pass.n_mirrored,
-        "n_rejected": raw_pass.n_rejected,
+        "n_rejected": n_stereo_rejected,
         "rejection_fraction": (
-            raw_pass.n_rejected / raw_pass.checked if raw_pass.checked else 0.0
+            n_stereo_rejected / n_stereo_checked if n_stereo_checked else 0.0
         ),
         "post_opt_check": post_opt_check,
         "post_opt_checked": None,
@@ -785,6 +864,144 @@ def run_conformer_refinement(
         )
 
     reaction_pairs, unmapped_pairs = _reaction_pairs(obligation, targets)
+
+    if retention_rule == "electronic_energy_only":
+        # Electronic-only caliber: no HF-3c/mRRHO layer.  ``select_candidates``
+        # already ranked by the GFN2 electronic energy and applied the window +
+        # symmetry-aware dedup, so ``candidates[0]`` is the minimum; the
+        # ensemble keeps every retained candidate (not just the best) so F2
+        # still sees the full pre-organisation manifold.
+        conformers_xyz = directory / "conformers.xyz"
+        conformers_energies = directory / "conformers.energies"
+        frames = [
+            conformer_ensemble.XyzEnsembleFrame(
+                symbols=tuple(item.symbols),
+                coords=np.asarray(item.coords, dtype=float),
+                comment="",
+            )
+            for item in selection.candidates
+        ]
+        comments = [
+            f"E={item.energy_hartree:.10f} rel={rel:.6f} conf={item.conf_id}"
+            for item, rel in zip(selection.candidates, selection.relative_energies_kcal)
+        ]
+        write_ensemble_frames(conformers_xyz, frames, comments=comments)
+        write_energy_table(conformers_energies, selection.relative_energies_kcal)
+
+        # Hard closure (D8) on the *written* frames, mirroring the free-energy
+        # path: the electronic ensemble must also be 100 % target stereo.
+        for item in selection.candidates:
+            decision = evaluate_frame(
+                targets,
+                item.coords,
+                symbols=item.symbols,
+                rescue_global_mirror=False,
+            )
+            if not decision.ok:
+                raise RefinementError(
+                    "final_stereo_violation",
+                    f"final conformer {item.conf_id} fails the target stereo "
+                    f"gate: {decision.reason}",
+                )
+
+        best_item = selection.candidates[0]
+        best_path = directory / "best_conformer.xyz"
+        write_ensemble_frames(
+            best_path,
+            [
+                conformer_ensemble.XyzEnsembleFrame(
+                    symbols=tuple(best_item.symbols),
+                    coords=np.asarray(best_item.coords, dtype=float),
+                    comment="",
+                )
+            ],
+            comments=[
+                f"E={best_item.energy_hartree:.10f} rel=0.000000 "
+                f"conf={best_item.conf_id}"
+            ],
+        )
+        selection_cfg = _mapping(params.get("selection"))
+        evidence = {
+            "engine_actual": "xtb",
+            "conformer_source": _relative_to_run_root(conformers_xyz),
+            "generator": generator,
+            "relaxation": relaxation_evidence,
+            "stereo": stereo_evidence,
+            "thermochemistry": {
+                "enabled": False,
+                "status": "skipped",
+                "reason": "retention_rule=electronic_energy_only",
+            },
+            "conformer_ensemble": {
+                "geometry_file": _relative_to_run_root(conformers_xyz),
+                "energy_file": _relative_to_run_root(conformers_energies),
+                "energy_method": "GFN2-xTB",
+                "energy_basis": "gfn2_electronic",
+                "selection_basis": str(
+                    selection_cfg.get("basis") or "E_GFN2_electronic"
+                ),
+                "n_conformers": len(selection.candidates),
+                "n_seeds_raw": int(raw_frames_checked),
+                "n_accepted_stereo": n_stereo_accepted,
+                "n_window_accepted": len(raw_pass.accepted) if prefiltered else None,
+                "raw_gate_stage": raw_gate_stage,
+                "n_optimized": int(relaxation_evidence["n_optimized"]),
+                "n_post_opt_passed": len(optimized),
+                "n_unique_basins": selection.n_unique_basins,
+                "n_retained": selection.n_retained,
+                "n_capped": selection.n_capped,
+                "truncated": selection.truncated,
+                "retention_rule": retention_rule,
+                "energy_window_kcal": energy_window,
+                "deduplicate": True,
+                "retention_policy": (
+                    "electronic_energy_only; window="
+                    f"{energy_window:.1f} kcal/mol; rmsd={rmsd_threshold:.2f} A; "
+                    f"sorted_by=E_GFN2; n_candidates={len(selection.candidates)}"
+                ),
+                "thermo_scope_requested": None,
+                "thermo_scope_actual": None,
+                "n_hit": None,
+                "atom_order": "identity",
+            },
+            "yield_tier": yield_tier,
+            "thermo_status": "skipped",
+            "energy_source": "GFN2-xTB optimized electronic energy",
+            "requested_engine": "xtb",
+            "fallback_reason": None,
+            "reaction_center_pairs": [list(pair) for pair in reaction_pairs],
+            "unmapped_reaction_center_pairs": unmapped_pairs,
+        }
+        log_path = directory / "refine.log"
+        _write_refine_log(
+            log_path,
+            mapped_smiles=mapped_smiles,
+            raw_frames=raw_frames_checked,
+            raw_pass=raw_pass,
+            optimized=len(optimized),
+            selection=selection,
+            thermo_result=None,
+            wall_s=round(time.monotonic() - started, 1),
+            retention_rule=retention_rule,
+            stereo_accepted=n_stereo_accepted,
+            window_accepted=len(raw_pass.accepted) if prefiltered else None,
+        )
+        return {
+            "best_conformer": str(best_path),
+            "log": str(log_path),
+            "conformers_xyz": str(conformers_xyz),
+            "conformers_energies": str(conformers_energies),
+            "thermo_json": None,
+            "candidates_xyz": str(candidates_xyz),
+            "candidates_energies": str(candidates_energies),
+            "basins": str(basins_path),
+            "accepted_xyz": str(accepted_path),
+            "stereo_jsonl": str(stereo_path),
+            "energies_jsonl": str(directory / "energies.jsonl"),
+            "n_conformers": len(selection.candidates),
+            "evidence": evidence,
+        }
+
     if reaction_pairs:
         logger.info("thermo hit rule uses %d forming pairs (%d unmapped)", len(reaction_pairs), len(unmapped_pairs))
     thermo_options = replace(
@@ -878,15 +1095,16 @@ def run_conformer_refinement(
             "energy_basis": "hf3c_plus_mrrho",
             "n_conformers": n_conformers,
             "n_seeds_raw": int(raw_frames_checked),
-            "n_accepted_stereo": len(raw_pass.accepted),
-            "raw_gate_stage": "gpu" if prefiltered else "cpu",
+            "n_accepted_stereo": n_stereo_accepted,
+            "n_window_accepted": len(raw_pass.accepted) if prefiltered else None,
+            "raw_gate_stage": raw_gate_stage,
             "n_optimized": int(relaxation_evidence["n_optimized"]),
             "n_post_opt_passed": len(optimized),
             "n_unique_basins": selection.n_unique_basins,
             "n_retained": selection.n_retained,
             "n_capped": selection.n_capped,
             "truncated": selection.truncated,
-            "retention_rule": "free_energy_only",
+            "retention_rule": retention_rule,
             "energy_window_kcal": energy_window,
             "deduplicate": True,
             "retention_policy": (
@@ -922,6 +1140,9 @@ def run_conformer_refinement(
         selection=selection,
         thermo_result=thermo_result,
         wall_s=round(time.monotonic() - started, 1),
+        retention_rule=retention_rule,
+        stereo_accepted=n_stereo_accepted,
+        window_accepted=len(raw_pass.accepted) if prefiltered else None,
     )
     best = artifacts["best_conformer"]
     if not Path(best).is_file():
@@ -978,26 +1199,50 @@ def _write_refine_log(
     raw_pass: Any,
     optimized: int,
     selection: Any,
-    thermo_result: ThermoEnsemble,
+    thermo_result: ThermoEnsemble | None,
     wall_s: float,
+    retention_rule: str = "free_energy_only",
+    stereo_accepted: int | None = None,
+    window_accepted: int | None = None,
 ) -> Path:
+    n_stereo = len(raw_pass.accepted) if stereo_accepted is None else int(stereo_accepted)
     lines = [
-        "# V5 L4 AvgFlow CPU refinement",
+        "# V5 L4 CPU conformer refinement",
         f"mapped_smiles: {mapped_smiles}",
+        f"retention_rule: {retention_rule}",
         f"raw_frames: {raw_frames}",
-        f"stereo_accepted: {len(raw_pass.accepted)} "
+        f"stereo_accepted: {n_stereo} "
         f"(mirrored={raw_pass.n_mirrored}, rejected={raw_pass.n_rejected})",
-        f"optimized: {optimized}",
-        f"unique_basins: {selection.n_unique_basins}",
-        f"candidates: {selection.n_retained} "
-        f"(capped={selection.n_capped}, truncated={selection.truncated})",
-        f"thermo_pool: {thermo_result.n_pool} "
-        f"(scope={thermo_result.scope_actual}, n_hit={thermo_result.n_hit})",
-        f"thermo_valid: {thermo_result.n_valid}/{thermo_result.n_pool} "
-        f"(status={thermo_result.status})",
-        f"best_thermo: {thermo_result.best_thermo}",
-        f"wall_s: {wall_s}",
     ]
+    if window_accepted is not None:
+        lines.append(f"stereo_window_accepted: {int(window_accepted)}")
+    lines.extend(
+        [
+            f"optimized: {optimized}",
+            f"unique_basins: {selection.n_unique_basins}",
+            f"candidates: {selection.n_retained} "
+            f"(capped={selection.n_capped}, truncated={selection.truncated})",
+        ]
+    )
+    if thermo_result is None:
+        lines.extend(
+            [
+                f"conformers: {len(selection.candidates)} (E_GFN2; "
+                "best_conformer = candidates[0])",
+                "thermo: skipped",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                f"thermo_pool: {thermo_result.n_pool} "
+                f"(scope={thermo_result.scope_actual}, n_hit={thermo_result.n_hit})",
+                f"thermo_valid: {thermo_result.n_valid}/{thermo_result.n_pool} "
+                f"(status={thermo_result.status})",
+                f"best_thermo: {thermo_result.best_thermo}",
+            ]
+        )
+    lines.append(f"wall_s: {wall_s}")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")

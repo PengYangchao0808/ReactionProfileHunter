@@ -139,6 +139,25 @@ JOB_TYPES = (
     "path_scan",
 )
 
+#: L4 conformer retention calibers (``conformer_search`` evidence).
+#: ``electronic_energy_only`` ranks by the GFN2 electronic energy and skips the
+#: HF-3c/mRRHO layer; ``free_energy_only`` keeps the free-energy ensemble.
+DEFAULT_CONFORMER_RETENTION_RULE = "electronic_energy_only"
+CONFORMER_RETENTION_RULES = ("electronic_energy_only", "free_energy_only")
+
+
+def validate_conformer_retention_rule(value: Any) -> str:
+    """Normalize and validate an L4 retention rule (raises ContractError)."""
+
+    rule = str(value or "").strip().lower()
+    if rule not in CONFORMER_RETENTION_RULES:
+        raise ContractError(
+            f"unsupported conformer retention_rule {value!r}; "
+            f"expected one of {list(CONFORMER_RETENTION_RULES)}"
+        )
+    return rule
+
+
 #: Lifecycle status shared by assets, obligations and jobs.
 STATUSES = (
     "pending",

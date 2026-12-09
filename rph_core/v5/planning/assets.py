@@ -530,7 +530,8 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
             "n_retained": n_retained,
             "relative_energies_kcal": relative,
             "retention_rule": _text(
-                options.get("retention_rule"), "free_energy_only"
+                options.get("retention_rule"),
+                contracts.DEFAULT_CONFORMER_RETENTION_RULE,
             ),
             "energy_window_kcal": window,
             "deduplicate": bool(options.get("deduplicate", True)),

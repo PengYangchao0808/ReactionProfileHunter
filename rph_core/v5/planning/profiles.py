@@ -102,9 +102,10 @@ _LEVEL_JOB_PLAN: dict[str, dict[str, Any]] = {
         # ensemble: the active species (pre-organisation, F2) and the product
         # (its own conformational minimum, not one embedded guess).
         "minimum_roles": L4_CONFORMER_ROLES,
-        # Two-job L4: the GPU generation job feeds the CPU refinement job.
-        # ``minimum_single_point_dep`` still points at conformer_search, so the
-        # ranking SP waits for the refined ensemble, not for raw frames.
+        # Two-job L4: the generation job (GPU AvgFlow or CPU CREST GFN-FF)
+        # feeds the CPU refinement job.  ``minimum_single_point_dep`` still
+        # points at conformer_search, so the ranking SP waits for the refined
+        # ensemble, not for raw frames.
         "minimum_jobs": ("conformer_generate", "conformer_search"),
         "minimum_single_points": ("single_point",),
         # The ranking SP runs on the retained conformer ensemble, not on a
@@ -273,13 +274,29 @@ def job_plan(level: str) -> dict[str, Any]:
     return plan
 
 
-def expected_evidence(level: str, plan: Mapping[str, Any], *, solvation: Mapping[str, Any]) -> dict[str, Any]:
-    """Build the expected-evidence requirements recorded on the profile."""
+def expected_evidence(
+    level: str,
+    plan: Mapping[str, Any],
+    *,
+    solvation: Mapping[str, Any],
+    conformer_retention_rule: str | None = None,
+) -> dict[str, Any]:
+    """Build the expected-evidence requirements recorded on the profile.
+
+    ``conformer_retention_rule`` is taken from the job spec so switching the L4
+    caliber back to ``free_energy_only`` stays a config-only change: a
+    hardcoded value here would silently disagree with the executed job.
+    """
 
     irc_cfg = _mapping(solvation.get("irc"))
+    # Validate here, at profile-build time: a silent relabel would let the
+    # produced ensemble disagree with what the obligation advertises.
+    retention_rule = contracts.validate_conformer_retention_rule(
+        conformer_retention_rule or contracts.DEFAULT_CONFORMER_RETENTION_RULE
+    )
     evidence: dict[str, Any] = {
         "conformer_search": {
-            "retention_rule": "free_energy_only",
+            "retention_rule": retention_rule,
             "relative_energy_unit": contracts.UNITS["relative_energy_kcal"],
         },
         "geometry_opt": {"converged": True, "imaginary_modes": "none"},
@@ -401,7 +418,15 @@ class V5TheoryProfile:
         # a raw seed bank produced under a different model configuration.
         avgflow_cfg = _mapping(v5_cfg.get("avgflow"))
         generate_job = jobs.get("conformer_generate")
-        if generate_job is not None and avgflow_cfg:
+        # Only the AvgFlow engine consumes this block: hashing an unused GPU
+        # checkpoint into a CREST job key would force a full L4 recomputation
+        # with identical CREST inputs.
+        avgflow_engine = (
+            str(generate_job.get("engine") or "").strip().lower() == "avgflow"
+            if generate_job is not None
+            else False
+        )
+        if generate_job is not None and avgflow_cfg and avgflow_engine:
             parameters = dict(generate_job.get("parameters") or {})
             for key in (
                 "model",
@@ -505,7 +530,15 @@ class V5TheoryProfile:
             jobs=jobs,
             optional_jobs=optional_jobs,
             job_plan=plan,
-            expected_evidence=expected_evidence(normalized, plan, solvation={"irc": irc_cfg}),
+            expected_evidence=expected_evidence(
+                normalized,
+                plan,
+                solvation={"irc": irc_cfg},
+                conformer_retention_rule=_text(
+                    _mapping(jobs.get("conformer_search")).get("retention_rule"),
+                    contracts.DEFAULT_CONFORMER_RETENTION_RULE,
+                ),
+            ),
             units=units,
             reference_phase=_text(planning_cfg.get("reference_phase"), "gas"),
             engine_versions={

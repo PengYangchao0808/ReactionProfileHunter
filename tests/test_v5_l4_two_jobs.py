@@ -346,7 +346,7 @@ def test_failed_search_marks_dependent_single_point_waiting(
 def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A done GPU asset whose raw file vanished must not let CPU/SP execute."""
+    """A done generation asset whose raw file vanished must not let the rest run."""
 
     from test_v5_planning import _graph, _plan, _run
 
@@ -354,7 +354,7 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
     obligations = _plan("L4", graph)
     out_dir = tmp_path / "run"
 
-    class _GpuExecutor:
+    class _GenerationExecutor:
         def __init__(self, **kwargs):
             self.run_dir = Path(kwargs.get("run_dir") or out_dir)
 
@@ -366,7 +366,7 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
 
         def execute(self, obligation):
             if obligation.get("job_type") != "conformer_generate":
-                raise AssertionError("only GPU jobs may run in this setup")
+                raise AssertionError("only generation jobs may run in this setup")
             directory = self.run_dir / "work" / "jobs" / str(obligation["obligation_id"])
             directory.mkdir(parents=True, exist_ok=True)
             raw = directory / "raw.xyz"
@@ -396,20 +396,25 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
             return outcome
 
     monkeypatch.setattr(
-        "rph_core.v5.planning.executor.RealExecutor", _GpuExecutor
+        "rph_core.v5.planning.executor.RealExecutor", _GenerationExecutor
     )
+    # L4's generation job is CPU class now, so isolate it explicitly: a class
+    # filter would also let the refinement jobs through.
+    generation_only = [
+        item for item in obligations if item["job_type"] == "conformer_generate"
+    ]
     first = _run(
         out_dir,
         level="L4",
         graph=graph,
-        obligations=obligations,
+        obligations=generation_only,
         executor={"kind": "qc"},
-        resource_class="gpu",
+        resource_class="cpu",
     )
     assert first["counts"]["done"] == 2
 
     # Simulate a stray cleanup/crash that removed the seed bank after the
-    # GPU asset was committed.
+    # generation asset was committed.
     for path in (out_dir / "assets").glob("*/raw.xyz"):
         path.unlink()
 
@@ -423,7 +428,10 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
         resume=True,
     )
     assert second["counts"]["waiting_dependency"] == 4
-    assert second["counts"]["done"] == 0
+    # The finished generation asset stays recorded (the ledger is keyed by
+    # job_key, not by the on-disk copy); what matters is that no refinement or
+    # single-point job ran on the vanished seed bank.
+    assert second["counts"]["done"] == 2
     payload = json.loads((out_dir / "qc_asset.v1.json").read_text(encoding="utf-8"))
     for asset in payload["assets"]:
         for entry in asset.get("files") or []:

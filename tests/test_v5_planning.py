@@ -135,14 +135,23 @@ def test_profiles_match_config_and_plan_section_five() -> None:
         assert profile["cores_per_worker"] == v5_config["resources"]["cores_per_worker"]
 
     l4 = _profile("L4", config=config)
-    assert l4["jobs"]["conformer_generate"]["resource_class"] == "gpu"
-    assert l4["jobs"]["conformer_generate"]["engine"] == "avgflow"
+    # 2026-12-08 caliber: CREST GFN-FF generation on the CPU, electronic-energy
+    # ranking in the refinement job, r2SCAN-3c ranking single point.  The
+    # AvgFlow GPU generator stays implemented behind ``engine: avgflow``.
+    assert l4["jobs"]["conformer_generate"]["resource_class"] == "cpu"
+    assert l4["jobs"]["conformer_generate"]["engine"] == "crest"
     assert l4["jobs"]["conformer_generate"]["parameters"]["target_accepted"] == 256
-    assert l4["jobs"]["conformer_generate"]["parameters"]["max_raw_conformers"] == 16384
+    assert l4["jobs"]["conformer_generate"]["parameters"]["preselect_window_kcal"] == 6.0
+    assert l4["jobs"]["conformer_generate"]["parameters"]["ewin_kcal"] == 10.0
     assert l4["jobs"]["conformer_search"]["resource_class"] == "cpu"
-    assert l4["jobs"]["conformer_search"]["retention_rule"] == "free_energy_only"
+    assert (
+        l4["jobs"]["conformer_search"]["retention_rule"]
+        == "electronic_energy_only"
+    )
+    assert l4["jobs"]["conformer_search"]["parameters"]["relaxation"]["opt_level"] == "tight"
+    assert l4["jobs"]["conformer_search"]["parameters"]["thermochemistry"]["enabled"] is False
     assert l4["jobs"]["conformer_search"]["method"] == "GFN2-xTB"
-    assert l4["jobs"]["single_point"]["method"] == "HF-3c"
+    assert l4["jobs"]["single_point"]["method"] == "r2SCAN-3c"
     assert l4["optional_jobs"]["single_point_b97_3c"]["method"] == "B97-3c"
     assert "b97_3c" in l4["optional_jobs"]["single_point_b97_3c"]["label"]
 
@@ -301,7 +310,9 @@ def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
         assert search["conformer_id"] == "conf_0001"
         assert search["depends_on"] == [generate["obligation_id"]]
         assert ranked["depends_on"] == [search["obligation_id"]]
-        assert generate["resource_class"] == "gpu"
+        # CREST GFN-FF generation runs on the CPU; the AvgFlow GPU engine is
+        # an alternate config, not the default.
+        assert generate["resource_class"] == "cpu"
         assert search["resource_class"] == "cpu"
 
 
@@ -1822,7 +1833,7 @@ def test_step_level_ts_dry_run_matches_explicit_ts_contract_and_L4_scope(
     conformer_asset = next(
         asset for asset in l4_assets if asset["job_type"] == "conformer_search"
     )
-    assert conformer_asset["evidence"]["retention_rule"] == "free_energy_only"
+    assert conformer_asset["evidence"]["retention_rule"] == "electronic_energy_only"
     assert conformer_asset["evidence"]["n_retained"] <= conformer_asset["evidence"][
         "n_conformers"
     ]
@@ -1992,8 +2003,8 @@ def test_cli_run_real_selects_qc_executor(
     assert not (run_dir / "work" / "jobs").exists()
 
 
-def test_run_pending_class_filter_and_waiting_dependency(tmp_path: Path) -> None:
-    """GPU and CPU nodes run their own share; a missing upstream is not a failure."""
+def test_run_pending_class_filter_runs_only_the_node_share(tmp_path: Path) -> None:
+    """A node runs only its resource class; a node with no share exits cleanly."""
 
     graph = _graph()
     obligations = _plan("L4", graph)
@@ -2006,12 +2017,13 @@ def test_run_pending_class_filter_and_waiting_dependency(tmp_path: Path) -> None
         obligations=obligations,
         resource_class="gpu",
     )
-    # Only the two generation jobs belong to this class; both are dry-run
-    # skipped (never faked as done) and every CPU job is filtered out.
+    # L4's default caliber is CREST GFN-FF on the CPU, so a GPU node owns no
+    # L4 obligation: everything is filtered out, nothing is faked as done, and
+    # the node still exits successfully.  (Switch the generation job back to
+    # ``engine: avgflow`` and this share becomes the two generation jobs.)
     assert gpu["counts"]["skipped"] == 6
     assert gpu["counts"]["done"] == 0
-    # A class-filtered run reports its own share: the other class is not a
-    # failure, so the node exits successfully.
+    assert gpu["counts"]["executed"] == 0
     assert gpu["status"] == "complete"
     assert gpu["run_manifest"]
 
@@ -2023,12 +2035,13 @@ def test_run_pending_class_filter_and_waiting_dependency(tmp_path: Path) -> None
         obligations=obligations,
         resource_class="cpu",
     )
-    # No done generation asset exists in this fresh run dir, so both search
-    # jobs (and their dependent SP jobs) wait instead of running on the wrong
-    # input or being reported as failed.
-    assert cpu["counts"]["waiting_dependency"] == 4
+    # All six L4 obligations are CPU class.  The two generation jobs are dry-run
+    # *skipped* (never a fabricated `done`); in a dry run the dependents still
+    # receive contract-shaped synthetic evidence.
+    assert cpu["counts"]["skipped"] == 2
+    assert cpu["counts"]["done"] == 4
     assert cpu["counts"]["failed"] == 0
-    assert cpu["status"] == "incomplete"
+    assert cpu["status"] == "complete"
 
 
 def test_dry_run_after_real_keeps_real_evidence(

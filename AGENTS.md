@@ -115,20 +115,35 @@ Rules specific to V5:
   frequencies and file hashes; starting geometries come from
   `rph_core/v5/planning/geometry.py` (RDKit embed, map-number -> XYZ order) and
   prior-level `geometry_index.json` files.
-- L4 is **two jobs**: `conformer_generate` (GPU, AvgFlow 64M) adaptively generates
-  until **256 stereo-valid frames** exist (per-round gate, mirror rescue,
-  `max_raw_conformers=16384`); it writes `raw.xyz`, `accepted.xyz`, `stereo.jsonl`
-  and a manifest. `conformer_search` (CPU) consumes the GPU's `accepted.xyz`
-  (no second raw gate), then runs GFN2 opt -> unconditional post-opt stereo
-  re-check -> symmetry-aware dedup -> 6 kcal candidates -> HF-3c + GFN2-mRRHO
-  free-energy ensemble. A GPU job that cannot reach 256 by the raw cap fails with
+- L4 is **two jobs**: `conformer_generate` + `conformer_search`. The default
+  generation engine is **CREST GFN-FF on CPU** (`engine: crest`): one full
+  search (`crest input.xyz -gff -T <n> --ewin 10`), then a stereo gate and a
+  **6 kcal GFN-FF preselection**; it writes the four-file contract `raw.xyz`,
+  `accepted.xyz`, `stereo.jsonl` and `generation_manifest.json` (raw + accepted
+  hashes, window counts, wall time).  CREST is launched with the species
+  charge/spin, the runtime `--resources` timeout/thread ceiling (never the
+  config default), and a fresh `crest/attempt_NN/` directory per attempt; a
+  timeout or non-zero exit is `crest_search_incomplete` (the partial ensemble
+  stays as a diagnostic), and the 6 kcal preselect anchors on the lowest
+  **stereo-valid** frame. `conformer_search` (CPU) consumes the
+  generation job's `accepted.xyz` (no second raw gate), then runs GFN2-xTB
+  **tight** opt -> unconditional post-opt stereo re-check -> symmetry-aware dedup
+  -> 6 kcal candidates -> **electronic-energy ranking** (`retention_rule:
+  electronic_energy_only`): no HF-3c/mRRHO layer, `conformers.xyz` holds the
+  retained candidates sorted by `E_GFN2`, and `best_conformer.xyz` is the lowest
+  one. The L4 `single_point` that follows is ORCA **r2SCAN-3c** on that
+  conformer. A generation job that cannot reach 256 accepted frames fails with
   `low_stereo_yield`; the CPU hard floor is also 256 (`256–511 low_yield`).
-  The GPU launcher writes per-round checkpoints and resumes completed rounds; the
-  subprocess boundary validates atom order and the accepted/raw hash, and the CPU
-  pipeline writes `conformers.xyz` with free-energy frames only. There is **no
-  CREST fallback**. `rph-c run --class gpu|cpu` executes one node's share; the
-  other class stays pending. A dry-run `conformer_generate` is `skipped`, never
-  a fabricated `done`.
+  The **AvgFlow 64M GPU engine stays implemented** behind `engine: avgflow`
+  (adaptive per-round stereo gate, `max_raw_conformers=16384`, checkpoint/resume,
+  same four-file contract); switching back is a job-spec change,
+  `docs/V5_L4_AVGFLOW_ASSET_ARCHIVE.md` records the model/asset inventory, and
+  `docs/V5_L4_ELECTRONIC_ENERGY_CALIBER.md` is the current L4 caliber.
+  There is **no runtime CREST fallback inside `conformer_search`**; the
+  generation engine is chosen by config only. `rph-c run --class gpu|cpu`
+  executes one node's share (the default L4 share is all CPU); the other class
+  stays pending. A dry-run `conformer_generate` is `skipped`, never a fabricated
+  `done`.
 - The research workbook and its derivatives are **never committed** (public repo):
   local products go to `.v5_local/`; tests use synthetic fixtures only.
 - V5 tests: `pytest -q tests/test_v5_contracts.py tests/test_v5_mechanism.py
@@ -136,6 +151,7 @@ Rules specific to V5:
   tests/test_v5_avgflow_adapter.py tests/test_v5_stereo_filter.py
   tests/test_v5_stereo_postopt.py tests/test_v5_conformer_ensemble.py
   tests/test_v5_thermo_ensemble.py tests/test_v5_l4_real_mocked.py
+  tests/test_v5_crest_generation.py
   tests/test_v5_features.py tests/test_v5_ml.py tests/test_v5_m0_integration.py`;
   the M0 demo is `python scripts/v5/m0_demo.py`. CI also runs the V5
   contract/planning subset.

@@ -403,17 +403,72 @@ def run_conformer_generate(
     options: Mapping[str, Any],
     directory: Path,
     config: Dict[str, Any],
+    resources: Mapping[str, Any] | None = None,
 ) -> QCJobResult:
-    """V5 L4 GPU job: AvgFlow raw generation only.
+    """V5 L4 generation job, dispatched by the configured engine.
 
-    The GPU is reached through :mod:`rph_core.utils.avgflow_interface`; this
-    wrapper exists so the V5 executor routes the external job through the same
-    ``qc_jobs`` entry point as every other external computation.
+    ``engine: avgflow`` reaches the GPU through
+    :mod:`rph_core.utils.avgflow_interface`; ``engine: crest`` runs a GFN-FF
+    CREST search on the CPU through
+    :mod:`rph_core.v5.planning.conformer.crest_generate`.  Both engines write
+    the same four-file exchange contract and this wrapper keeps the V5 executor
+    routed through the same ``qc_jobs`` boundary as every other external
+    computation.
     """
+
+    directory = Path(directory)
+    engine = str(options.get("engine") or obligation.get("engine") or "avgflow").strip().lower()
+
+    if engine == "crest":
+        from rph_core.v5.planning.conformer.crest_generate import (
+            CrestGenerationError,
+            generate_crest_ensemble,
+        )
+
+        try:
+            payload = generate_crest_ensemble(
+                species=species,
+                obligation=obligation,
+                options=options,
+                directory=directory,
+                config=config,
+                resources=resources,
+            )
+        except CrestGenerationError as exc:
+            return QCJobResult(
+                "failed",
+                directory / "raw.xyz",
+                error=str(exc),
+                failure_type=exc.code,
+                extra=dict(exc.extra or {}),
+            )
+        except (OSError, ValueError) as exc:
+            # Disk/config failures at the boundary still become a failed job
+            # instead of an exception that loses the job-directory diagnostics.
+            return QCJobResult(
+                "failed",
+                directory / "raw.xyz",
+                error=str(exc),
+                failure_type="crest_generation_failed",
+            )
+        return QCJobResult(
+            "complete",
+            Path(payload["raw_xyz"]),
+            output_xyz=Path(payload["raw_xyz"]),
+            output_file=Path(payload["generation_manifest"]),
+            extra=dict(payload),
+        )
+
+    if engine != "avgflow":
+        return QCJobResult(
+            "failed",
+            directory / "raw.xyz",
+            error=f"unsupported conformer_generate engine {engine!r}",
+            failure_type="unsupported_engine",
+        )
 
     from rph_core.utils.avgflow_interface import AvgFlowError, generate_raw_ensemble
 
-    directory = Path(directory)
     try:
         payload = generate_raw_ensemble(
             species=species,
@@ -563,14 +618,15 @@ def run_conformer_search(
     resources: Mapping[str, Any],
     prefiltered: bool = False,
 ) -> QCJobResult:
-    """V5 L4 CPU job: stereo -> GFN2 -> dedup -> 6 kcal -> HF-3c/mRRHO.
+    """V5 L4 CPU job: stereo -> GFN2 -> dedup -> 6 kcal -> retention rule.
 
     The stage pipeline lives in
     :mod:`rph_core.v5.planning.conformer.refine`; this wrapper keeps the V5
     executor routed through the same ``qc_jobs`` boundary as every other QC
-    job.  There is deliberately **no CREST fallback**: an AvgFlow profile that
-    loses its CPU implementation must fail loudly instead of silently producing
-    an ensemble with different provenance.
+    job.  The retention rule comes from the job spec (``free_energy_only`` or
+    ``electronic_energy_only``).  There is deliberately **no CREST fallback**:
+    a profile that loses its CPU implementation must fail loudly instead of
+    silently producing an ensemble with different provenance.
     """
 
     from rph_core.v5.planning.conformer.refine import (
