@@ -4,6 +4,20 @@
 
 ### Changed
 
+- **L4's default caliber is CREST GFN-FF + a GFN2 electronic-energy ensemble.**
+  `v5.levels.L4` now runs `conformer_generate` with `engine: crest` (CPU,
+  `crest -gff --ewin 10`, stereo gate, 6 kcal GFN-FF preselection) and
+  `conformer_search` with `retention_rule: electronic_energy_only`, GFN2-xTB
+  `tight` and no HF-3c/mRRHO; the lowest GFN2 conformer gets the ORCA
+  r2SCAN-3c ranking single point. The AvgFlow 64M GPU engine stays available
+  behind `engine: avgflow`. On the 68-atom row_035 substrate the whole L4
+  drops from 13.22 h to 1.28 h (10.36x) with the GFN2 minimum shifted by
+  +0.0037 kcal/mol and a 0.0195 A best-geometry RMSD. The archived AvgFlow
+  assets and the new caliber are documented in
+  `docs/V5_L4_AVGFLOW_ASSET_ARCHIVE.md` and
+  `docs/V5_L4_ELECTRONIC_ENERGY_CALIBER.md`; the V5.1 adaptive GFN2
+  refinement budget remains P1.
+
 - **V5 batches run in gas phase.** `v5.planning.default_solvent` and every V5 job
   spec now declare `solvent: ""`; ORCA routes carry no `CPCM(...)` and CREST/xTB
   get no `--alpb`. `solvent_model` only matters once a solvent is named. An
