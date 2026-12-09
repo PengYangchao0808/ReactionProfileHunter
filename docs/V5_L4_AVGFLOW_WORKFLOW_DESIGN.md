@@ -1,5 +1,13 @@
 # V5-L4 AvgFlow 构象工作流设计（CREST 替换）
 
+> **2026-12-08 口径变更（阅读前必看）**：L4 的默认生成引擎已从 AvgFlow 64M 切到
+> **CREST GFN-FF**（CPU），`conformer_search` 的落选口径改为 **GFN2 电子能排序**
+> （`retention_rule: electronic_energy_only`，不做 HF-3c/mRRHO），最低构象再跑
+> **ORCA r²SCAN-3c** 单点。AvgFlow 代码路径完整保留（`engine: avgflow` 即可切回），
+> 资产清单见 [`V5_L4_AVGFLOW_ASSET_ARCHIVE.md`](V5_L4_AVGFLOW_ASSET_ARCHIVE.md)；
+> 新口径的合同与实测见 [`V5_L4_ELECTRONIC_ENERGY_CALIBER.md`](V5_L4_ELECTRONIC_ENERGY_CALIBER.md)。
+> 本文档以下内容保留为 AvgFlow 设计历史，不再是 L4 的默认口径。
+
 - 状态：设计稿 **v0.6（2026-12-08）**，**双 job 链路已实现**：GPU 侧 `utils/avgflow_interface.py` + `scripts/v5/avgflow_generate.py`（逐轮检查点/resume、GPU 文件锁、subprocess 边界）+ `rph_core/v5/planning/conformer/generate.py`；CPU 侧 `utils/stereo_filter.py`、`conformer_ensemble.py`、`thermo_ensemble.py`、`xtb_runner` 的 `--sp`/每帧 work_dir、`v5/planning/conformer/refine.py`。`conformer_search` 已实现 stereo → GFN2 → post-opt 复检 → dedup → 6 kcal → HF-3c/mRRHO 的 G-only 系综，**不回退 CREST**。配置与流程口径以 `.ds_scratch/review/CONVERGENCE_DECISIONS.md`（下称「裁定表」）为准。
 - 范围：V5 stage 1 的 L4 构象工作流（`conformer_generate` + `conformer_search`）；把 CREST/GFN2 的“搜索”换成 NVIDIA AvgFlow 64M。
 - 不改：V4 S0–S4；`qc_asset.v1` 契约；`rph_features` 对构象系综的消费方式（F2 仍只读 `conformer_search` 资产）。
