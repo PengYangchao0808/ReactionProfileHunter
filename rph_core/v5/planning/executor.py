@@ -18,7 +18,9 @@ Design (aligned with the V4 ``[4+3]`` chain):
   ``frequency`` -> :func:`qc_jobs.run_frequency`,
   ``single_point``/``single_point_bridge`` -> :func:`qc_jobs.run_single_point`,
   ``irc`` -> :func:`qc_jobs.run_irc`, ``peb_scan`` -> a constrained
-  pre-optimisation that produces the TS starting geometry,
+  pre-optimisation that produces the TS starting geometry, ``path_scan`` ->
+  the product-driven reverse SE-GSM runner (:func:`qc_jobs.run_gsm_search`)
+  with the PEB scan as its configured fallback,
   ``conformer_search`` -> the CREST runner from :mod:`rph_core.utils.qc_interface`.
 * **Energy**: optimisation jobs record the **last** ``FINAL SINGLE POINT
   ENERGY`` of the output.  ``qc_jobs.run_optimization`` returns the *first* one
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import shutil
 import time
@@ -43,7 +46,13 @@ from rdkit import Chem
 from rdkit.Chem import rdDetermineBonds
 
 from rph_core.utils import qc_jobs
-from rph_core.utils.qc_models import IRCJobSpec, QCJobSpec, SurfaceScanCoordinate, SurfaceScanSpec
+from rph_core.utils.qc_models import (
+    GsmSearchSpec,
+    IRCJobSpec,
+    QCJobSpec,
+    SurfaceScanCoordinate,
+    SurfaceScanSpec,
+)
 from rph_core.v5 import contracts
 from rph_core.v5.planning import geometry as geometry_module
 from rph_core.v5.planning import scan_direction as scan_direction_module
@@ -64,6 +73,33 @@ _FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+([-+]?\d+\.\d+(?:[Ee
 
 class ExecutionError(RuntimeError):
     """Raised when a real job cannot be dispatched at all."""
+
+
+class PathSearchError(ExecutionError):
+    """A path search cannot run for this chemistry.
+
+    ``reason`` is a machine-readable label recorded on the failed/fallback
+    evidence (e.g. ``gsm_unsupported_spin``); it must never be collapsed into a
+    generic "GSM failed" message.
+    """
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(detail or reason)
+        self.reason = reason
+
+
+def _distance(first: Sequence[float], second: Sequence[float]) -> float:
+    return math.dist(tuple(first), tuple(second))
+
+
+def _as_int(value: Any, default: int) -> int:
+    try:
+        if value is None or isinstance(value, bool):
+            return default
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
 
 
 @dataclass
@@ -188,7 +224,7 @@ _XTB_METHODS = {"XTB1", "XTB2", "XTB", "GFN2-XTB", "GFN1-XTB"}
 #: multi-frame seed bank, not "the species geometry", and publishing it under
 #: the species key would hand every later job a 4096-frame file as its start.
 _GEOMETRY_PRODUCING_JOB_TYPES = frozenset(
-    {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}
+    {"geometry_opt", "ts_opt", "conformer_search", "peb_scan", "path_scan"}
 )
 
 
@@ -322,9 +358,9 @@ def _ts_soft_mode_cm1(config: Mapping[str, Any]) -> float:
     """Imaginary-mode magnitude below which a saddle is treated as numerical."""
 
     try:
-        return float(_select_ts_config(config).get("ts_soft_mode_cm1") or 35.0)
+        return float(_select_ts_config(config).get("ts_soft_mode_cm1") or 100.0)
     except (TypeError, ValueError):
-        return 35.0
+        return 100.0
 
 
 def _ts_min_barrier_kcal(config: Mapping[str, Any]) -> float:
@@ -577,16 +613,16 @@ class RealExecutor:
                     self.level_energies[(level_id, job_type, ident)] = float(
                         energy_field["hartree"]
                     )
-        if job_type == "peb_scan" and step_id:
-            # A resumed level reuses the scan asset; its frame list and peak
-            # index are what the multi-frame OptTS fallback needs.
+        if job_type in {"peb_scan", "path_scan"} and step_id:
+            # A resumed level reuses the path-search asset; its frame list and
+            # peak index are what the multi-frame OptTS fallback needs.
             evidence = dict(asset.get("evidence") or {})
             if evidence:
                 self.scan_evidence[step_id] = evidence
         if job_type in _GEOMETRY_PRODUCING_JOB_TYPES:
-            if species_id and job_type != "peb_scan":
+            if species_id and job_type not in {"peb_scan", "path_scan"}:
                 self.outputs_by_key[("species", species_id)] = path
-            if step_id and job_type in {"ts_opt", "peb_scan"}:
+            if step_id and job_type in {"ts_opt", "peb_scan", "path_scan"}:
                 self.outputs_by_key[("ts", step_id)] = path
         elif species_id and not step_id and job_type in {"single_point", "frequency", "irc"}:
             # A reused SP/FREQ asset carries the optimized (or prior-level)
@@ -760,6 +796,7 @@ class RealExecutor:
             "single_point_bridge": self._run_single_point,
             "irc": self._run_irc,
             "peb_scan": self._run_peb_scan,
+            "path_scan": self._run_path_scan,
             "conformer_search": self._run_conformer_search,
         }.get(job_type)
         if handler is None:
@@ -1376,7 +1413,14 @@ class RealExecutor:
         if atoms:
             outcome.evidence["reaction_center_atoms"] = atoms
 
-    def _run_peb_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
+    def _run_peb_scan(
+        self,
+        obligation: Mapping[str, Any],
+        *,
+        job_type: str = "peb_scan",
+        options_override: Mapping[str, Any] | None = None,
+        extra_evidence: Mapping[str, Any] | None = None,
+    ) -> JobOutcome:
         """Relaxed scan along the forming bonds, direction-aware.
 
         Direction chain (``v5.planning.select.scan_direction``):
@@ -1395,7 +1439,7 @@ class RealExecutor:
 
         step_id = str(obligation.get("step_id") or "")
         species_id = str(obligation.get("species_id") or "")
-        options = _job_options(obligation)
+        options = dict(options_override) if options_override is not None else _job_options(obligation)
         bonds = obligation.get("reaction_center_bonds") or []
 
         if step_id:
@@ -1524,6 +1568,8 @@ class RealExecutor:
             ordering=ordering,
             step_id=step_id,
             pairs=chosen.get("pairs") or pairs,
+            job_type=job_type,
+            extra_evidence=extra_evidence,
         )
 
     def _run_peb_scan_attempt(
@@ -1541,6 +1587,12 @@ class RealExecutor:
 
         method = _normalize_method(options.get("method") or "XTB2")
         scan_solvent, solvent_model = _solvent_options(obligation)
+        # The PEB fallback's copied job spec is authoritative for its own
+        # solvation; do not silently inherit the path_scan job's gas phase.
+        if "solvent" in options:
+            scan_solvent = str(options.get("solvent") or "").strip() or None
+        if "solvent_model" in options:
+            solvent_model = str(options.get("solvent_model") or "").strip() or None
         if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
             solvent_model = "ALPB"
         spec = SurfaceScanSpec(
@@ -1683,6 +1735,8 @@ class RealExecutor:
         ordering: Sequence[str],
         step_id: str,
         pairs: Sequence[tuple[int, int]],
+        job_type: str = "peb_scan",
+        extra_evidence: Mapping[str, Any] | None = None,
     ) -> JobOutcome:
         """Publish the chosen scan seed with the full direction audit trail."""
 
@@ -1721,7 +1775,7 @@ class RealExecutor:
         ok = seed_path is not None and Path(seed_path).is_file()
         outcome = JobOutcome(
             status="done" if ok else "failed",
-            job_type="peb_scan",
+            job_type=job_type,
             level=str(obligation.get("level")),
             obligation_id=str(obligation.get("obligation_id")),
             input_geometry=Path(chosen.get("base") or (frames[0] if frames else chosen.get("seed_path"))),
@@ -1734,12 +1788,13 @@ class RealExecutor:
             energy_hartree=max(energies) if energies else getattr(result, "energy_hartree", None),
             converged=True,
             orca_version=getattr(result, "orca_version", None) if result is not None else None,
-            error=None if ok else str(chosen.get("error") or "peb_scan produced no usable seed"),
+            error=None if ok else str(chosen.get("error") or f"{job_type} produced no usable seed"),
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
         )
         outcome.evidence.update(
             {
+                **(dict(extra_evidence) if extra_evidence else {}),
                 "scan_kind": "relaxed_bond_scan",
                 "scan_direction": chosen.get("direction"),
                 "scan_direction_order": list(ordering),
@@ -1776,6 +1831,616 @@ class RealExecutor:
             self.outputs_by_key[("ts", step_id)] = outcome.result_geometry
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
+
+    # -- product-driven path search --------------------------------------
+    def _run_path_scan(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        """TS seed from a product-driven reverse SE-GSM, with PEB fallback.
+
+        The primary engine and the fallback both live in the obligation's job
+        spec (``parameters``), so switching protocols or changing the fallback
+        budget re-keys the job.  An unsupported spin state is *not* reported as
+        "GSM failed": it is recorded as ``gsm_unsupported_spin`` and the
+        configured fallback runs, exactly as the V5.1 plan requires.
+        """
+
+        options = _job_options(obligation)
+        parameters = dict(_mapping(options.get("parameters")))
+        engine = str(options.get("engine") or obligation.get("engine") or "pygsm").strip().lower()
+        if engine in {"peb", "orca", "scan"}:
+            step_id = str(obligation.get("step_id") or "")
+            charge, multiplicity = self._step_state(step_id)
+            peb_obligation = dict(obligation)
+            peb_obligation["charge"] = charge
+            peb_obligation["multiplicity"] = multiplicity
+            try:
+                return self._run_peb_scan(
+                    peb_obligation,
+                    job_type="path_scan",
+                    options_override=self._peb_fallback_options(parameters, options),
+                    extra_evidence={
+                        "path_search_engine": "peb",
+                        "path_search_backend": "peb",
+                        "path_search_actual": "peb",
+                        "engine_actual": "peb",
+                        "path_search_fallback": False,
+                        "path_candidate_only": True,
+                        "validated_ts": False,
+                    },
+                )
+            except ExecutionError as exc:
+                raise ExecutionError(f"path_scan peb engine produced no usable seed: {exc}") from exc
+        if engine not in {"pygsm", "gsm", "reverse_se_gsm"}:
+            raise ExecutionError(f"unsupported path-search engine {engine!r}")
+
+        try:
+            outcome = self._run_se_gsm(obligation, parameters)
+        except PathSearchError as exc:
+            attempt = {
+                "engine": "reverse_se_gsm",
+                "backend": "pygsm",
+                "status": "unsupported",
+                "reason": exc.reason,
+                "detail": str(exc),
+            }
+            logger.warning(
+                "path_scan %s: %s (%s); using the configured fallback",
+                obligation.get("obligation_id"),
+                exc.reason,
+                exc,
+            )
+            return self._path_peb_fallback(obligation, parameters, attempt)
+        if outcome.status == "done":
+            return outcome
+        evidence = dict(outcome.evidence or {})
+        attempt = {
+            "engine": "reverse_se_gsm",
+            "backend": "pygsm",
+            "status": outcome.status,
+            "reason": str(evidence.get("gsm_failure_type") or "gsm_failed"),
+            "detail": outcome.error,
+        }
+        logger.warning(
+            "path_scan %s: GSM failed (%s); using the configured fallback",
+            obligation.get("obligation_id"),
+            outcome.error,
+        )
+        return self._path_peb_fallback(obligation, parameters, attempt)
+
+    def _path_peb_fallback(
+        self,
+        obligation: Mapping[str, Any],
+        parameters: Mapping[str, Any],
+        attempt: Mapping[str, Any],
+    ) -> JobOutcome:
+        """Run the configured PEB fallback and keep the GSM failure evidence."""
+
+        fallback = str(parameters.get("fallback_engine") or "peb").strip().lower()
+        evidence: dict[str, Any] = {
+            "path_search_engine": "reverse_se_gsm",
+            "path_search_backend": "pygsm",
+            "path_search_primary_status": attempt.get("status"),
+            "path_search_primary_reason": attempt.get("reason"),
+            "path_search_primary_detail": attempt.get("detail"),
+            "path_search_fallback_engine": fallback or "none",
+            "path_search_fallback": fallback == "peb",
+            # The asset must name the tool that actually ran: advertising
+            # "pygsm" on a PEB fallback would be a provenance lie.
+            "path_search_actual": "peb" if fallback == "peb" else "none",
+            "engine_actual": "peb" if fallback == "peb" else "none",
+            "path_candidate_only": True,
+            "validated_ts": False,
+        }
+        if fallback in {"", "none", "off", "disabled"}:
+            evidence["path_search_fallback"] = False
+            return JobOutcome(
+                status="failed",
+                job_type="path_scan",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                error=(
+                    f"path_scan primary failed ({attempt.get('reason')}) and the "
+                    f"fallback engine is disabled ({fallback or 'unset'})"
+                ),
+                evidence=evidence,
+            )
+        if fallback != "peb":
+            raise ExecutionError(f"unsupported path-search fallback engine {fallback!r}")
+        fallback_options = self._peb_fallback_options(parameters, _job_options(obligation))
+        step_id = str(obligation.get("step_id") or "")
+        charge, multiplicity = self._step_state(step_id)
+        # The PEB fallback must run at the step's electronic state, not at the
+        # edge obligation's historical 0/1 default.
+        fallback_obligation = dict(obligation)
+        fallback_obligation["charge"] = charge
+        fallback_obligation["multiplicity"] = multiplicity
+        evidence["charge"] = charge
+        evidence["multiplicity"] = multiplicity
+        try:
+            return self._run_peb_scan(
+                fallback_obligation,
+                job_type="path_scan",
+                options_override=fallback_options,
+                extra_evidence=evidence,
+            )
+        except ExecutionError as exc:
+            evidence["path_search_fallback_error"] = str(exc)
+            return JobOutcome(
+                status="failed",
+                job_type="path_scan",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                error=(
+                    f"path_scan found no usable TS seed: primary="
+                    f"{attempt.get('reason')}; peb fallback={exc}"
+                ),
+                evidence=evidence,
+            )
+
+    @staticmethod
+    def _peb_fallback_options(
+        parameters: Mapping[str, Any],
+        primary_options: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        fallback = dict(_mapping(parameters.get("peb_fallback")))
+        if not fallback:
+            # A hand-written obligation without the copied fallback spec still
+            # gets a valid relaxed scan; the method follows the primary job.
+            fallback = {
+                "engine": "orca",
+                "task": "scan",
+                "method": str(primary_options.get("method") or "GFN2-xTB"),
+                "basis": str(primary_options.get("basis") or ""),
+                "solvent": "",
+                "solvent_model": "ALPB",
+            }
+        fallback.setdefault("engine", "orca")
+        fallback.setdefault("task", "scan")
+        return fallback
+
+    def _step_state(self, step_id: str) -> tuple[int, int]:
+        """Return the step's product-side ``(charge, multiplicity)``.
+
+        The graph validates charge conservation; the product side is what GSM
+        starts from, so its charge is the one pyGSM/PEB must run with.  A
+        multi-fragment product side is treated as a singlet only when every
+        product species is a singlet (the first-generation closed-shell scope).
+        """
+
+        step = self.steps.get(step_id) or {}
+        product_ids = [str(item) for item in step.get("products") or []]
+        if not product_ids:
+            return 0, 1
+        charges = [
+            _as_int((self.species.get(species_id) or {}).get("charge"), 0)
+            for species_id in product_ids
+        ]
+        multiplicities = [
+            _as_int((self.species.get(species_id) or {}).get("multiplicity"), 1)
+            for species_id in product_ids
+        ]
+        return sum(charges), (multiplicities[0] if len(multiplicities) == 1 else 1)
+
+    def _closed_shell_species(self, species_id: str) -> tuple[Mapping[str, Any], "Chem.Mol"]:
+        """Return a species and its RDKit molecule, enforcing the GSM scope."""
+
+        species = self.species.get(species_id)
+        if species is None:
+            raise ExecutionError(f"unknown species {species_id!r}")
+        order = _as_int(species.get("multiplicity"), 1)
+        if order != 1:
+            raise PathSearchError(
+                "gsm_unsupported_spin",
+                f"species {species_id!r} has multiplicity {order}; "
+                "the first-generation pyGSM xTB backend is closed-shell only",
+            )
+        mapped_smiles = str(species.get("mapped_smiles") or "").strip()
+        if not mapped_smiles:
+            raise PathSearchError(
+                "gsm_invalid_product_graph", f"{species_id!r} has no mapped_smiles"
+            )
+        molecule = Chem.MolFromSmiles(mapped_smiles)
+        if molecule is None:
+            raise PathSearchError(
+                "gsm_invalid_product_graph", f"cannot parse {mapped_smiles!r}"
+            )
+        molecule = Chem.AddHs(molecule)
+        if any(atom.GetNumRadicalElectrons() for atom in molecule.GetAtoms()):
+            raise PathSearchError(
+                "gsm_unsupported_spin",
+                f"species {species_id!r} carries radical electrons",
+            )
+        charge = _as_int(species.get("charge"), 0)
+        electron_count = sum(atom.GetAtomicNum() for atom in molecule.GetAtoms()) - charge
+        if electron_count % 2:
+            raise PathSearchError(
+                "gsm_unsupported_spin",
+                f"species {species_id!r} has an odd electron count ({electron_count})",
+            )
+        return species, molecule
+
+    def _run_se_gsm(
+        self,
+        obligation: Mapping[str, Any],
+        parameters: Mapping[str, Any],
+    ) -> JobOutcome:
+        """Build the graph-driven GSM input and dispatch one pyGSM run."""
+
+        backend = str(parameters.get("backend") or "pygsm").strip().lower()
+        if backend not in {"pygsm", ""}:
+            raise ExecutionError(f"unsupported GSM backend {backend!r}; only pygsm is implemented")
+        direction = str(parameters.get("direction") or "product_to_reactants").strip().lower()
+        if direction != "product_to_reactants":
+            raise ExecutionError(
+                f"unsupported path direction {direction!r}; only product_to_reactants "
+                "is implemented (the forward SE-GSM path is not wired)"
+            )
+        step_id = str(obligation.get("step_id") or "").strip()
+        if not step_id:
+            raise ExecutionError("path_scan requires a step_id")
+        step = self.steps.get(step_id)
+        if step is None:
+            raise ExecutionError(f"path_scan references unknown step {step_id!r}")
+        product_ids = [str(item) for item in step.get("products") or []]
+        if len(product_ids) != 1:
+            raise PathSearchError(
+                "gsm_requires_single_product",
+                f"step {step_id!r} declares {len(product_ids)} product species",
+            )
+        product_id = product_ids[0]
+        # The whole step must be closed-shell, not just the product: a
+        # doublet+doublet -> singlet recombination would otherwise pass the
+        # product-only gate while the reverse path must break a bond
+        # homolytically.
+        step_species_ids = list(
+            dict.fromkeys(
+                [*product_ids, *[str(item) for item in step.get("reactants") or []]]
+            )
+        )
+        for species_id in step_species_ids:
+            self._closed_shell_species(species_id)
+        species, molecule = self._closed_shell_species(product_id)
+        if len(Chem.GetMolFrags(molecule)) != 1:
+            raise PathSearchError(
+                "gsm_requires_single_fragment_product",
+                f"product {product_id!r} is not a single connected fragment",
+            )
+        charge = _as_int(species.get("charge"), 0)
+        product_xyz, map_to_xyz = self._species_geometry(product_id)
+        try:
+            symbols, coords = _read_xyz(Path(product_xyz))
+        except (OSError, ValueError, IndexError) as exc:
+            raise ExecutionError(f"path_scan cannot read the product geometry {product_xyz}: {exc}") from exc
+        expected_symbols = [atom.GetSymbol() for atom in molecule.GetAtoms()]
+        if symbols != expected_symbols:
+            raise PathSearchError(
+                "gsm_atom_order_mismatch",
+                f"{product_xyz} does not follow the mapped AddHs order required by pyGSM",
+            )
+        driving_coordinates = self._reverse_driving_coordinates(
+            step, molecule, map_to_xyz, coords
+        )
+        # ``v5.pathway.gsm.method`` is copied into parameters and hashed into
+        # the job key; prefer it so the recorded identity and the executed
+        # Hamiltonian cannot disagree.
+        method = str(parameters.get("method") or _job_options(obligation).get("method") or "GFN2-xTB")
+        spec = GsmSearchSpec(
+            method=method,
+            coordinate_type=str(parameters.get("coordinate_type") or "DLC"),
+            charge=charge,
+            multiplicity=1,
+            num_nodes=max(4, _as_int(parameters.get("num_nodes"), 12)),
+            max_gsm_iters=max(1, _as_int(parameters.get("max_gsm_iters"), 20)),
+            max_opt_steps=max(1, _as_int(parameters.get("max_opt_steps"), 8)),
+            only_climb=bool(parameters.get("only_climb", True)),
+            threads=max(
+                1,
+                _as_int(
+                    parameters.get("threads"),
+                    _as_int(self.resources.get("cores_per_worker"), 1),
+                ),
+            ),
+            timeout=max(
+                1,
+                _as_int(parameters.get("timeout_seconds"), 1800),
+            ),
+            executable=str(parameters.get("executable") or ""),
+            max_gradient_calls=(
+                _as_int(parameters.get("max_gradient_calls"), 0) or None
+                if parameters.get("max_gradient_calls") not in (None, "")
+                else None
+            ),
+        )
+        job_dir = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        gsm_root = job_dir / "gsm"
+        gsm_root.mkdir(parents=True, exist_ok=True)
+        attempt_index = len([path for path in gsm_root.glob("attempt_*") if path.is_dir()]) + 1
+        directory = gsm_root / f"attempt_{attempt_index:02d}"
+        result = qc_jobs.run_gsm_search(
+            spec,
+            Path(product_xyz),
+            driving_coordinates,
+            expected_symbols,
+            directory,
+            self.config,
+            step_id=step_id,
+        )
+        extra = dict(result.extra or {})
+        if result.status != "complete":
+            failed = JobOutcome(
+                status="failed",
+                job_type="path_scan",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                input_geometry=Path(result.input_xyz) if result.input_xyz else Path(product_xyz),
+                output_file=Path(result.output_file) if result.output_file else None,
+                error=result.error,
+                evidence={
+                    "path_search_engine": "reverse_se_gsm",
+                    "path_search_backend": str(extra.get("backend") or "pygsm"),
+                    "path_candidate_only": True,
+                    "validated_ts": False,
+                    "gsm_failure_type": str(result.failure_type or "gsm_failed"),
+                    "path_manifest": extra.get("path_manifest"),
+                    "gradient_calls": extra.get("gradient_calls"),
+                    "gradient_calls_source": extra.get("gradient_calls_source"),
+                    "gsm_wall_seconds": extra.get("wall_seconds"),
+                    "drive_coordinates": [
+                        list(item) for item in driving_coordinates
+                    ],
+                },
+                charge=charge,
+                multiplicity=1,
+            )
+            for key, name in (
+                ("path_manifest", "path_manifest.json"),
+                ("path_xyz", "path.xyz"),
+                ("gsm_log", "gsm.log"),
+            ):
+                value = extra.get(key)
+                if value and Path(str(value)).is_file():
+                    failed.extra_files[name] = Path(str(value))
+            return failed
+        return self._publish_se_gsm_outcome(
+            obligation,
+            result,
+            driving_coordinates,
+            charge=charge,
+        )
+
+    def _reverse_driving_coordinates(
+        self,
+        step: Mapping[str, Any],
+        molecule: "Chem.Mol",
+        map_to_xyz: Mapping[int, int],
+        product_coords: Sequence[Sequence[float]],
+    ) -> list[tuple[str, int, int]]:
+        """Map forward graph edits to pyGSM's reverse 1-based coordinates."""
+
+        rdkit_by_map = {
+            atom.GetAtomMapNum(): atom.GetIdx()
+            for atom in molecule.GetAtoms()
+            if atom.GetAtomMapNum()
+        }
+        driving: list[tuple[str, int, int]] = []
+        seen: set[tuple[int, int]] = set()
+        for edit in step.get("bond_edits") or []:
+            if not isinstance(edit, Mapping):
+                continue
+            operation = str(edit.get("op") or "").strip().lower()
+            if operation == "change_order":
+                # Electronic bond-order change, not a geometric operation; GFN2
+                # determines it electronically within the string relaxation.
+                continue
+            if operation not in {"form", "break"}:
+                raise PathSearchError(
+                    "gsm_unsupported_bond_edit",
+                    f"unsupported bond edit {operation!r}",
+                )
+            try:
+                first, second = int(edit.get("a")), int(edit.get("b"))
+            except (TypeError, ValueError) as exc:
+                raise PathSearchError("gsm_invalid_bond_edit", f"invalid atom pair in {edit!r}") from exc
+            if (
+                first == second
+                or first not in map_to_xyz
+                or second not in map_to_xyz
+                or first not in rdkit_by_map
+                or second not in rdkit_by_map
+            ):
+                raise PathSearchError(
+                    "gsm_unmapped_driving_bond",
+                    f"bond edit {first}-{second} cannot be resolved to an XYZ index",
+                )
+            left, right = sorted((map_to_xyz[first] + 1, map_to_xyz[second] + 1))
+            if (left, right) in seen:
+                raise PathSearchError(
+                    "gsm_duplicate_driving_bond",
+                    f"duplicate driving coordinate {left}-{right}",
+                )
+            seen.add((left, right))
+            reverse = "BREAK" if operation == "form" else "ADD"
+            bond = molecule.GetBondBetweenAtoms(rdkit_by_map[first], rdkit_by_map[second])
+            if (reverse == "BREAK") != (bond is not None):
+                raise PathSearchError(
+                    "gsm_drive_contradicts_product",
+                    f"reverse {reverse} {left}-{right} contradicts the product graph",
+                )
+            if reverse == "BREAK" and _distance(
+                product_coords[left - 1], product_coords[right - 1]
+            ) > 2.5:
+                raise PathSearchError(
+                    "gsm_product_bond_already_stretched",
+                    f"product bond {left}-{right} is already beyond 2.5 A",
+                )
+            driving.append((reverse, left, right))
+        if not driving:
+            raise PathSearchError(
+                "gsm_no_geometric_driving_coordinate",
+                "the step has no form/break edit to drive the reverse search",
+            )
+        return driving
+
+    def _publish_se_gsm_outcome(
+        self,
+        obligation: Mapping[str, Any],
+        result: Any,
+        driving_coordinates: Sequence[tuple[str, int, int]],
+        *,
+        charge: int,
+    ) -> JobOutcome:
+        """Publish the GSM TS candidate and keep the path for OptTS fallback."""
+
+        extra = dict(result.extra or {})
+        step_id = str(obligation.get("step_id") or "")
+        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory.mkdir(parents=True, exist_ok=True)
+        seed_source = Path(str(extra.get("ts_seed") or ""))
+        if not seed_source.is_file():
+            return JobOutcome(
+                status="failed",
+                job_type="path_scan",
+                level=str(obligation.get("level")),
+                obligation_id=str(obligation.get("obligation_id")),
+                input_geometry=Path(result.input_xyz) if result.input_xyz else None,
+                output_file=Path(result.output_file) if result.output_file else None,
+                error="pyGSM completed without a usable TSnode_0.xyz",
+                evidence={
+                    "path_search_engine": "reverse_se_gsm",
+                    "path_search_backend": str(extra.get("backend") or "pygsm"),
+                    "validated_ts": False,
+                    "path_manifest": extra.get("path_manifest"),
+                },
+                charge=charge,
+                multiplicity=1,
+            )
+        seed_copy = directory / "ts_seed.xyz"
+        shutil.copyfile(seed_source, seed_copy)
+        # pyGSM writes the path product -> reactant; V5's OptTS fallback and the
+        # descriptor convention both run reactant -> product, so reverse it.
+        raw_frames = [
+            Path(str(item))
+            for item in extra.get("path_frames") or []
+            if str(item) and Path(str(item)).is_file()
+        ]
+        frames: list[Path] = []
+        for index, frame in enumerate(reversed(raw_frames)):
+            # ``path.000.xyz`` matches the executor's scan-frame discovery
+            # (``_SCAN_FRAME_RE``); ``path_000.xyz`` did not and silently
+            # disabled the resumed OptTS frame sweep.
+            destination = directory / f"path.{index:03d}.xyz"
+            shutil.copyfile(frame, destination)
+            frames.append(destination)
+        peak_index = self._closest_path_frame_index(
+            seed_copy, frames, driving_coordinates
+        )
+        outcome = JobOutcome(
+            status="done",
+            job_type="path_scan",
+            level=str(obligation.get("level")),
+            obligation_id=str(obligation.get("obligation_id")),
+            input_geometry=Path(result.input_xyz) if result.input_xyz else None,
+            result_geometry=seed_copy,
+            output_file=Path(result.output_file) if result.output_file else None,
+            energy_hartree=result.energy_hartree,
+            converged=True,
+            error=None,
+            charge=charge,
+            multiplicity=1,
+        )
+        for key, name in (
+            ("path_xyz", "path.xyz"),
+            ("path_manifest", "path_manifest.json"),
+        ):
+            value = extra.get(key)
+            if value and Path(str(value)).is_file():
+                outcome.extra_files[name] = Path(str(value))
+        isomers = Path(result.input_xyz).parent / "isomers.txt"
+        if isomers.is_file():
+            outcome.extra_files["isomers.txt"] = isomers
+        selection_mode = "reverse_se_gsm_ci_node"
+        evidence = {
+            "scan_kind": "reverse_single_ended_gsm",
+            "path_search_engine": "reverse_se_gsm",
+            "path_search_backend": str(extra.get("backend") or "pygsm"),
+            "path_direction": "product_to_reactants",
+            "path_candidate_only": True,
+            "initial_guess_only": True,
+            "validated_ts": False,
+            "validation_status": str(extra.get("validation_status") or "candidate_only"),
+            # pyGSM can exit 0 without reporting convergence; never upgrade
+            # "no signal" to "converged".
+            "convergence_status": str(extra.get("convergence_status") or "not_reported"),
+            "path_manifest": str(extra.get("path_manifest") or ""),
+            "path_nodes": extra.get("path_nodes"),
+            "path_frames": len(frames),
+            "path_start_geometry": str(result.input_xyz) if result.input_xyz else None,
+            "path_product_sha256": extra.get("product_sha256"),
+            "charge": charge,
+            "multiplicity": 1,
+            "gsm_drive_distances": extra.get("drive_distances"),
+            "drive_coordinates": [list(item) for item in driving_coordinates],
+            "gradient_calls": extra.get("gradient_calls"),
+            "gradient_calls_source": extra.get("gradient_calls_source"),
+            "gsm_wall_seconds": extra.get("wall_seconds"),
+            "gsm_executable": extra.get("executable"),
+            "gsm_executable_sha256": extra.get("executable_sha256"),
+            "scan_frames": len(frames),
+            "scan_peak_index": peak_index,
+            "ts_seed": {
+                "policy": "gsm_climbing_image",
+                "selection_mode": selection_mode,
+                "frame_index": peak_index,
+                "geometry": str(seed_copy),
+            },
+            "ts_seed_frame_index": peak_index,
+            "ts_seed_selection_mode": selection_mode,
+            "ts_seed_policy": "gsm_climbing_image",
+            "ts_seed_fallback_reason": None,
+        }
+        outcome.evidence.update(evidence)
+        if step_id:
+            self.scan_frames[step_id] = list(frames)
+            self.scan_evidence[step_id] = dict(evidence)
+            self.outputs_by_key[("ts", step_id)] = seed_copy
+        self.outputs_by_obligation[str(obligation["obligation_id"])] = seed_copy
+        return outcome
+
+    def _closest_path_frame_index(
+        self,
+        seed_path: Path,
+        frames: Sequence[Path],
+        driving_coordinates: Sequence[tuple[str, int, int]],
+    ) -> int | None:
+        """Index of the string node closest to the CI TS by driving distances.
+
+        Orientation-independent (no superposition): the metric compares the
+        forming/broken bond lengths only, which is exactly what the OptTS
+        fallback sweeps.  Returns ``None`` when the comparison is impossible.
+        """
+
+        if not frames or not driving_coordinates:
+            return None
+        try:
+            _, seed_coords = _read_xyz(Path(seed_path))
+        except (OSError, ValueError, IndexError):
+            return None
+        best: tuple[float, int] | None = None
+        for index, frame in enumerate(frames):
+            try:
+                _, coords = _read_xyz(Path(frame))
+            except (OSError, ValueError, IndexError):
+                continue
+            if len(coords) != len(seed_coords):
+                continue
+            score = 0.0
+            for _operation, first, second in driving_coordinates:
+                score += abs(
+                    _distance(seed_coords[first - 1], seed_coords[second - 1])
+                    - _distance(coords[first - 1], coords[second - 1])
+                )
+            if best is None or score < best[0]:
+                best = (score, index)
+        return None if best is None else best[1]
 
     def _run_conformer_generate(self, obligation: Mapping[str, Any]) -> JobOutcome:
         """Conformer generation only; never starts xTB/ORCA optimisation.
@@ -2489,8 +3154,14 @@ def build_real_asset(
             "ts_opt",
             "conformer_search",
             "peb_scan",
+            "path_scan",
         }:
-            _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
+            if outcome.job_type == "path_scan":
+                # The path-search result is a *candidate* TS seed, not an
+                # optimized stationary point; keep the contract role honest.
+                _keep("opt_xyz", outcome.result_geometry, "ts_seed.xyz", "ts_seed")
+            else:
+                _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
     _keep("log", outcome.output_file, "output.out", "log")
     for name, path in outcome.extra_files.items():
         if outcome.job_type == "conformer_generate" and name in {
@@ -2499,7 +3170,14 @@ def build_real_asset(
             "stereo.jsonl",
         }:
             continue
-        _keep(name.split(".")[0], path, name)
+        if name == "path.xyz":
+            _keep("path_xyz", path, "path.xyz", "path")
+        elif name == "path_manifest.json":
+            _keep("path_manifest", path, "path_manifest.json", "manifest")
+        elif name == "gsm.log":
+            continue
+        else:
+            _keep(name.split(".")[0], path, name)
 
     options = _job_options(obligation)
     units = {
@@ -2581,8 +3259,11 @@ def build_real_asset(
         "optional": bool(obligation.get("optional", False)),
         "method_label": obligation.get("label"),
         "conformer_scope": obligation.get("conformer_scope"),
-        "charge": int(obligation.get("charge") or 0),
-        "multiplicity": int(obligation.get("multiplicity") or 1),
+        # The executed job's charge/multiplicity wins: for edge jobs the
+        # obligation's historical default is 0/1, while the fallback and the
+        # GSM run use the product-side state.
+        "charge": int(outcome.charge),
+        "multiplicity": int(outcome.multiplicity),
     }
     if outcome.status != "done" and outcome.error:
         evidence["error"] = outcome.error

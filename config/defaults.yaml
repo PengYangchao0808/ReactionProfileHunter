@@ -43,6 +43,14 @@ executables:
     fallback_paths:
       - /opt/xtb/bin/xtb
       - /usr/local/bin/xtb
+  gsm:
+    # pyGSM entry point for the V5 product-driven reverse SE-GSM path search.
+    # Usually a conda-environment script; an empty path means GSM_PATH / PATH
+    # auto-discovery.  A missing executable is a typed ``gsm_unavailable``
+    # failure and the configured PEB fallback stays available.
+    path: ""
+    # Optional wrapper directory holding the pyGSM runtime libraries.
+    ld_library_path: ""
   discovery:
     enabled: true
     fail_on_invalid_explicit: true
@@ -867,6 +875,43 @@ v5:
     # ad-hoc diagnostic work, but batch scripts must iterate this list.
     levels: ["L4", "L3", "L2"]
 
+  # Product-driven reaction-path search (V5.1).  A level opts into it with
+  # ``levels.<level>.edge_jobs: [path_scan]``; the edge job spec's
+  # ``engine: pygsm`` selects the reverse SE-GSM backend and this block supplies
+  # its budget.  PEB is *kept intact* as the fallback engine: a run config that
+  # does not declare ``edge_jobs`` (every config written before this change,
+  # including the frozen batch configs) still plans ``peb_scan``, so resuming or
+  # re-planning an in-flight calculation does not change its protocol.
+  #
+  # The key MUST NOT be called ``path_search``: the V4 legacy-key guard
+  # recursively scans the whole defaults.yaml.
+  pathway:
+    primary: reverse_se_gsm
+    fallback: peb
+    direction: product_to_reactants
+    gsm:
+      backend: pygsm
+      # Empty -> executables.gsm / GSM_PATH / PATH.  pyGSM is an external
+      # package; when it is absent the executor records ``gsm_unavailable`` and
+      # uses the PEB fallback instead of failing the L2 edge.
+      executable: ""
+      method: GFN2-xTB
+      coordinate_type: DLC
+      num_nodes: 12
+      max_gsm_iters: 20
+      max_opt_steps: 8
+      only_climb: true
+      threads: 1
+      timeout_seconds: 1800
+      # pyGSM's max_gsm_iters also covers string relaxation and is NOT a hard
+      # gradient-call bound; this value is recorded for the future budget
+      # control and the real count is parsed from the log when pyGSM reports it.
+      max_gradient_calls: 4000
+      # Multi-product-conformer competition (V5.1 plan §3.4) is not wired yet;
+      # no `initial_product_conformers` / `max_product_conformers` key is
+      # declared until the executor actually consumes it (a hashed-but-unused
+      # key would change the job key without changing the calculation).
+
   planning:
     reference_phase: gas
     # Charged/radical species are declared by the graph; the planner does not
@@ -915,9 +960,11 @@ v5:
       # TS saddle gates (applied at every OptTS level, L3 and L2):
       #   ts_soft_mode_cm1    -- |imag| below this is a numerical/soft saddle,
       #                          rejected and retried from the next seed.
+      #                          100 cm^-1: anything softer is treated as a
+      #                          loose/numerical saddle (row_052 -49.67).
       #   ts_min_barrier_kcal -- a TS below the highest reactant by more than
       #                          this margin is rejected (row_035/row_052).
-      ts_soft_mode_cm1: 35
+      ts_soft_mode_cm1: 100
       ts_min_barrier_kcal: 1.0
       # When the scan-seeded OptTS fails (non-converged, or the imaginary mode
       # is not the formation mode and the fragments slide apart), retry from
@@ -1133,6 +1180,13 @@ v5:
         standard mechanism (B97-3c Opt/OptTS/Freq/IRC, double-ended IRC endpoint
         validation, r2SCAN-3c single-point reference and wB97M-V/def2-TZVPP
         bridge energies)
+      # The TS seed for every approved edge is a product-driven reverse SE-GSM
+      # candidate instead of a relaxed PEB scan.  The profile id is deliberately
+      # unchanged: the minimum/reference jobs (geometry_opt/frequency/SP) keep
+      # their identity, while the changed edge job gets a new job_key from its
+      # job_type/job_spec.  Set ``edge_jobs: [peb_scan]`` (or omit the key, as
+      # pre-V5.1 run configs do) to reproduce the old protocol exactly.
+      edge_jobs: [path_scan]
       jobs:
         geometry_opt:
           engine: orca
@@ -1200,6 +1254,20 @@ v5:
           solvent_model: ALPB
           stretch_end_angstrom: 3.40
           points: 17
+        path_scan:
+          engine: pygsm
+          task: path_search
+          resource_class: cpu
+          method: GFN2-xTB
+          basis: ""
+          # The first-generation pyGSM xTB backends run gas phase; an explicit
+          # empty value records that choice instead of leaving it unset.
+          solvent: ""
+          # Search parameters are merged from v5.pathway.gsm at profile-build
+          # time; the PEB job spec above is copied into ``parameters.peb_fallback``
+          # so the complete path-search identity (primary + fallback) enters the
+          # job key.  Nothing here is hardcoded in the executor.
+          parameters: {}
 
     L1:
       profile_id: v5_L1_wb97xd4_revdspbe_v1
