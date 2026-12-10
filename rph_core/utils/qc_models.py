@@ -35,7 +35,11 @@ class QCJobSpec:
     hessian_filename: Optional[str] = None  # for InHess Read
     ts_mode: Optional[int] = None  # for TS_Mode {M N}
     recalc_hessian: Optional[int] = None  # for Recalc_Hess N
-    trust: Optional[float] = None  # for Trust X (angstrom)
+    trust: Optional[float] = None  # for Trust X (trust radius, bohr)
+    max_step: Optional[float] = None  # for MaxStep X (max displacement, bohr)
+    step: Optional[str] = None  # for Step X (qn | rfo | prfo)
+    convergence: Optional[str] = None  # for Convergence X (normal | loose | ...)
+    hess_min_ev: Optional[float] = None  # for HESS_MinEV X (soft-mode damping)
     neb_end_xyz: Optional[Path] = None
     neb_ts_guess_xyz: Optional[Path] = None
 
@@ -159,3 +163,32 @@ class SurfaceScanSpec:
     simultaneous: bool = False
     scan_ts: bool = False
     full_scan: bool = True
+
+
+@dataclass(frozen=True)
+class GsmSearchSpec:
+    """Stage-neutral specification for one product-driven reverse SE-GSM run.
+
+    pyGSM is the only backend: the string method itself (growth, string
+    relaxation, climbing image) is delegated to it.  This spec carries only the
+    search budget, the electronic-structure level and the process controls;
+    the driving coordinates are graph data and are passed separately.
+    """
+
+    method: str = "GFN2-xTB"
+    coordinate_type: str = "DLC"
+    charge: int = 0
+    multiplicity: int = 1
+    #: Number of nodes in the string (pyGSM requires >= 4).
+    num_nodes: int = 12
+    max_gsm_iters: int = 20
+    max_opt_steps: int = 8
+    only_climb: bool = True
+    threads: int = 1
+    timeout: Optional[int] = None
+    #: Explicit executable override (path or PATH name); empty means resolve
+    #: through ``executables.gsm`` / ``GSM_PATH`` / PATH.
+    executable: str = ""
+    #: Recorded on the path manifest.  pyGSM's ``max_gsm_iters`` is not a hard
+    #: gradient-call bound, so this value is documentation for now.
+    max_gradient_calls: Optional[int] = None

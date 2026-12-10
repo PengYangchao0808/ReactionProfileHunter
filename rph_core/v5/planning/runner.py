@@ -782,9 +782,18 @@ def run_pending(
                         outcome=outcome.get("outcome"),
                     )
                     # TS assets also get a deterministic minimal
-                    # refinement_manifest_v1 sidecar for F3 validation.
+                    # refinement_manifest_v1 sidecar for F3 validation.  The
+                    # saddle classification must come from the same step's
+                    # measured frequency job, not from this IRC asset (which
+                    # only carries endpoints).
                     asset_module.attach_refinement_manifest(
-                        asset, out_dir=out_dir, run_id=run_id
+                        asset,
+                        out_dir=out_dir,
+                        run_id=run_id,
+                        sibling_assets=[
+                            *new_assets_by_job_key.values(),
+                            *existing_assets,
+                        ],
                     )
                     store.mark_done(job_key, asset_id=asset["asset_id"], owner=owner)
                     store.record_attempt(
@@ -849,6 +858,23 @@ def run_pending(
         # -- final asset ordering (flushed incrementally for resume) --------
         final_assets = _flush_assets()
 
+        # A path-search job that used the PEB fallback is a *done* job with a
+        # different actual engine.  Surface that at run level instead of
+        # hiding it inside the asset evidence.
+        path_search_fallbacks = sum(
+            1
+            for asset in final_assets
+            if str(asset.get("job_type")) == "path_scan"
+            and str(asset.get("status")) == "done"
+            and bool((asset.get("evidence") or {}).get("path_search_fallback"))
+        )
+        path_search_done = sum(
+            1
+            for asset in final_assets
+            if str(asset.get("job_type")) == "path_scan"
+            and str(asset.get("status")) == "done"
+        )
+
         # A level that requires a TS (L3/L2) can only be complete if a TS job was
         # actually planned.  When every pathway is still unapproved the planner
         # legitimately has no TS to plan, but reporting "complete" for four
@@ -898,6 +924,14 @@ def run_pending(
             "resources": dict(resource_plan),
             "counts": dict(counts),
             "status": status,
+            "path_search": {
+                "planned": sum(
+                    1 for obligation in obligation_list
+                    if str(obligation.get("job_type")) == "path_scan"
+                ),
+                "done": path_search_done,
+                "fallbacks": path_search_fallbacks,
+            },
             "mechanism": {
                 "pathways_total": len(pathways),
                 "pathways_approved": len(approved_pathways),
@@ -944,6 +978,7 @@ def run_pending(
             "status": status,
             "incomplete_reason": incomplete_reason,
             "mechanism": dict(run_manifest["mechanism"]),
+            "path_search": dict(run_manifest["path_search"]),
             "failures": failures,
             "obligations": results,
         }

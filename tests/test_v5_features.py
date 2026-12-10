@@ -1288,6 +1288,60 @@ def test_f3_barrier_reaction_energy_and_ts_geometry(workspace: dict) -> None:
     assert bundle["provenance"]["manifest_validation"]["st_main"]["status"] == "valid"
 
 
+def test_f3_frequencies_prefer_the_accepted_attempt() -> None:
+    """A failed/superseded attempt must not supply the TS frequency block.
+
+    Regression: assets are ordered by level/job/asset_id, which knows nothing
+    about lifecycle, so a failed attempt with a lower asset id could sort first
+    and report four imaginary modes for a one-mode TS.
+    """
+
+    from rph_features import paths as feature_paths
+    from rph_features import sources as feature_sources
+
+    failed = _asset(
+        "qc_0000failed",
+        species_id=None,
+        step_id="st_main",
+        job_type="ts_opt",
+        role="ts",
+        status="failed",
+        evidence={
+            "n_imag": 4,
+            "frequencies_cm1": [-225.3, -207.3, -88.3, -44.5],
+            "imaginary_frequencies_cm1": [-225.3, -207.3, -88.3, -44.5],
+        },
+    )
+    done = _asset(
+        "qc_9999done",
+        species_id=None,
+        step_id="st_main",
+        job_type="ts_opt",
+        role="ts",
+        status="done",
+        evidence={"n_imag": 1, "frequencies_cm1": [-369.09], "imaginary_frequencies_cm1": [-369.09]},
+    )
+    # The resolver really does hand the failed attempt over first.
+    asset_order = sorted([failed, done], key=feature_sources.asset_sort_key)
+    assert asset_order[0]["asset_id"] == "qc_0000failed"
+
+    frequencies, imaginary = feature_paths._collect_frequencies(asset_order, None)
+    assert frequencies == [-369.09]
+    assert imaginary == [-369.09]
+
+    # If no accepted asset has frequency evidence, the fallback is unchanged.
+    only_failed = [failed]
+    frequencies, imaginary = feature_paths._collect_frequencies(only_failed, None)
+    assert imaginary == [-225.3, -207.3, -88.3, -44.5]
+
+    # The same lifecycle rule applies to the explicit mode-valid flag.
+    failed["evidence"]["ts_mode_valid"] = False
+    done["evidence"]["ts_mode_valid"] = True
+    assert (
+        feature_paths._mode_valid_flag([failed, done], None, 1, {}) is True
+    )
+
+
 @pytest.mark.parametrize(
     ("mutator", "expected_reason"),
     [

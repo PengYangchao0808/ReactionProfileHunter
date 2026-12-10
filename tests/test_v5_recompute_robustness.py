@@ -1028,7 +1028,7 @@ def test_geometry_index_is_rebuilt_from_reused_file_backed_assets(
     expected_ts = {
         str(item["step_id"])
         for item in obligations
-        if item["job_type"] in {"ts_opt", "peb_scan"} and item.get("step_id")
+        if item["job_type"] in {"ts_opt", "peb_scan", "path_scan"} and item.get("step_id")
     }
     assert expected_species <= {key_id for key_type, key_id in keys if key_type == "species"}
     assert expected_ts <= {key_id for key_type, key_id in keys if key_type == "ts"}

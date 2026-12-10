@@ -142,7 +142,7 @@ def test_failed_primary_retries_the_next_peak_frames(
         calls.append(Path(directory))
         if len(calls) == 1:
             return _fake_result(tmp_path, tag="primary", converged=False, imaginary=None)
-        return _fake_result(tmp_path, tag="second", converged=True, imaginary=-95.0)
+        return _fake_result(tmp_path, tag="second", converged=True, imaginary=-120.0)
 
     monkeypatch.setattr("rph_core.v5.planning.executor.qc_jobs.run_optimization", _fake_run)
     outcome = executor._run_ts_opt(_obligation())

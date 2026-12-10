@@ -90,7 +90,13 @@ EXPECTED_ARTIFACTS: dict[str, tuple[dict[str, Any], ...]] = {
         {"kind": "log", "role": "log"},
     ),
     "peb_scan": ({"kind": "log", "role": "scan"},),
-    "path_scan": ({"kind": "log", "role": "scan"},),
+    "path_scan": (
+        {"kind": "input_xyz", "role": "product"},
+        {"kind": "opt_xyz", "role": "ts_seed"},
+        {"kind": "path_xyz", "role": "path"},
+        {"kind": "path_manifest", "role": "manifest"},
+        {"kind": "log", "role": "log"},
+    ),
 }
 
 #: Algorithmic job plan per level (job spec *names*, resolved against the
@@ -126,6 +132,9 @@ _LEVEL_JOB_PLAN: dict[str, dict[str, Any]] = {
         "minimum_single_point_scope": None,
         "ts_jobs": ("ts_opt", "frequency"),
         "ts_single_points": ("single_point",),
+        # Code default stays ``peb_scan`` so a config without the key (every
+        # pre-V5.1 run config) re-plans the historical protocol; the shipped
+        # defaults.yaml overrides L3 to ``[path_scan]``.
         "edge_jobs": ("peb_scan",),
         "edge_single_points": (),
         "minimum_single_point_dep": None,
@@ -171,6 +180,12 @@ _JOB_SPEC_FIELDS: tuple[str, ...] = (
     "grid",
     "scf",
     "max_cycles",
+    "initial_hessian",
+    "trust",
+    "max_step",
+    "step",
+    "convergence",
+    "hess_min_ev",
     "timeout",
     "solvent",
     "solvent_model",
@@ -309,6 +324,14 @@ def expected_evidence(
             "require_endpoint_ok": True,
         },
         "peb_scan": {"scan_kind": "peb", "initial_guess_only": True},
+        "path_scan": {
+            "scan_kind": "reverse_single_ended_gsm",
+            "path_search_engine": "reverse_se_gsm",
+            "path_direction": "product_to_reactants",
+            "initial_guess_only": True,
+            "candidate_only": True,
+            "validated_ts": False,
+        },
     }
     present: dict[str, Any] = {}
     for job_name in list(plan.get("minimum_jobs", ())) + list(plan.get("ts_jobs", ())):
@@ -455,7 +478,86 @@ class V5TheoryProfile:
                 )
             generate_job["parameters"] = parameters
 
+        # Product-driven reaction-path search: the level's path_scan job spec
+        # receives the shared v5.pathway.gsm budget and the PEB fallback spec.
+        # Both are copied into ``parameters`` so the primary *and* fallback
+        # protocol enter the obligation's job key.  A per-level override in
+        # ``jobs.path_scan.parameters`` wins over the shared block.
+        pathway_cfg = _mapping(v5_cfg.get("pathway"))
+        path_job = jobs.get("path_scan")
+        if path_job is not None:
+            if not pathway_cfg:
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.jobs.path_scan requires the "
+                    "shared 'v5.pathway' block (search budget and fallback engine)"
+                )
+            path_parameters = dict(_mapping(path_job.get("parameters")))
+            for key, value in _mapping(pathway_cfg.get("gsm")).items():
+                if key not in path_parameters and value not in (None, ""):
+                    path_parameters[str(key)] = _json_safe_copy(value)
+            path_parameters.setdefault(
+                "fallback_engine", _text(pathway_cfg.get("fallback"), "peb")
+            )
+            path_parameters.setdefault(
+                "direction",
+                _text(pathway_cfg.get("direction"), "product_to_reactants"),
+            )
+            if "peb_scan" in jobs:
+                path_parameters.setdefault(
+                    "peb_fallback",
+                    {key: _json_safe_copy(value) for key, value in jobs["peb_scan"].items()},
+                )
+            # Fail at profile-build time for protocol values the executor would
+            # otherwise reject only after a job has already been planned.
+            backend = _text(path_parameters.get("backend"), "pygsm").lower()
+            if backend not in {"pygsm"}:
+                raise contracts.ContractError(
+                    f"config v5.pathway.gsm.backend={backend!r} is not implemented; "
+                    "expected 'pygsm'"
+                )
+            fallback = _text(path_parameters.get("fallback_engine"), "peb").lower()
+            if fallback not in {"peb", "none", "off", "disabled"}:
+                raise contracts.ContractError(
+                    f"config v5.pathway.fallback={fallback!r} is not implemented; "
+                    "expected 'peb' or 'none'"
+                )
+            direction = _text(
+                path_parameters.get("direction"), "product_to_reactants"
+            ).lower()
+            if direction != "product_to_reactants":
+                raise contracts.ContractError(
+                    f"config v5.pathway.direction={direction!r} is not implemented; "
+                    "expected 'product_to_reactants'"
+                )
+            path_job["parameters"] = path_parameters
+
         plan = job_plan(normalized)
+        # A level may override its planned edge seed job.  ``[path_scan]``
+        # selects the product-driven reverse SE-GSM, ``[peb_scan]`` (or an
+        # absent key, which is what every pre-V5.1 run config has) keeps the
+        # historical relaxed scan, and ``[]`` plans no edge seed at all so the
+        # TS chain inherits the previous level's saddle.  Names are validated
+        # here so a typo fails at profile-build time, not mid-run.
+        configured_edge_jobs = level_cfg.get("edge_jobs")
+        if configured_edge_jobs is not None:
+            if isinstance(configured_edge_jobs, (str, bytes)) or not isinstance(
+                configured_edge_jobs, Sequence
+            ):
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.edge_jobs must be a list of job names"
+                )
+            edge_names = tuple(
+                str(item).strip()
+                for item in configured_edge_jobs
+                if str(item).strip()
+            )
+            unknown = [name for name in edge_names if name not in jobs]
+            if unknown:
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.edge_jobs references job specs "
+                    f"that are not declared: {unknown}"
+                )
+            plan["edge_jobs"] = edge_names
         # L4 only: which roles get a CREST conformer ensemble.  The default set
         # is the minimal single-reactant choice; a bimolecular step must list
         # every reactant role here, otherwise the partner's reference energy

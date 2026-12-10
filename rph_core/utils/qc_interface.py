@@ -1128,6 +1128,7 @@ class XTBInterface:
         timeout: Optional[float] = None,
         cycles: Optional[int] = None,
         opt_level: Optional[str] = None,
+        method: str = "gfn2",
     ) -> QCResult:
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -1163,6 +1164,7 @@ class XTBInterface:
             timeout=timeout,
             cycles=cycles,
             opt_level=opt_level,
+            method=method,
         )
         if isinstance(result.coordinates, Path):
             result.output_file = result.coordinates

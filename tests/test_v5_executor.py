@@ -58,11 +58,31 @@ def test_lst_guess_has_the_right_composition() -> None:
     assert guess.heavy_atom_count == 6
 
 
-def _graph_and_obligation(level: str = "L2", job_type: str = "single_point") -> tuple[dict, dict]:
+def _legacy_peb_config():
+    """The pre-V5.1 per-row config shape: L2 has no ``edge_jobs`` override.
+
+    Frozen batch configs (``run_config.yaml``) predate the path-search switch
+    and must keep planning ``peb_scan`` unchanged; this helper exercises that
+    backward-compatible path.
+    """
+
+    from rph_core.utils.config_loader import load_config
+
+    config = load_config()
+    config["v5"]["levels"]["L2"].pop("edge_jobs", None)
+    return config
+
+
+def _graph_and_obligation(
+    level: str = "L2",
+    job_type: str = "single_point",
+    *,
+    config: dict | None = None,
+) -> tuple[dict, dict]:
     candidates = json.loads((FIXTURES / "structure_candidates.v1.json").read_text(encoding="utf-8"))
     edits = json.loads((FIXTURES / "approved_edits.v1.json").read_text(encoding="utf-8"))
     graph = papi.compile_graph(candidates, edits, "[3+2]")
-    profile = capi.load_profile(level)
+    profile = capi.load_profile(level, config=config)
     obligations = capi.plan_jobs(graph, profile)
     obligation = next(item for item in obligations if item["job_type"] == job_type)
     return graph, obligation
@@ -339,7 +359,9 @@ def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
 ) -> None:
     # ``knee_shift`` is an opt-in A/B policy; the batch default is ``energy_peak``
     # (see ``test_peb_scan_defaults_to_the_energy_peak``).
-    graph, obligation = _graph_and_obligation("L2", "peb_scan")
+    graph, obligation = _graph_and_obligation(
+        "L2", "peb_scan", config=_legacy_peb_config()
+    )
     executor = executor_module.RealExecutor(
         graph=graph,
         config={
@@ -383,7 +405,9 @@ def test_peb_scan_seeds_optts_from_the_knee_shift_not_the_peak(
 def test_peb_scan_defaults_to_the_energy_peak(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    graph, obligation = _graph_and_obligation("L2", "peb_scan")
+    graph, obligation = _graph_and_obligation(
+        "L2", "peb_scan", config=_legacy_peb_config()
+    )
     executor = executor_module.RealExecutor(graph=graph, config={}, run_dir=tmp_path)
     base_xyz = executor._input_for(obligation)
     pair = _peb_pair(executor, obligation)

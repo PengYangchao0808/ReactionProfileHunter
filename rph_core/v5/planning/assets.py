@@ -54,6 +54,8 @@ _FILE_EXTENSIONS: dict[str, str] = {
     "irc_out": "out",
     "raw_xyz": "xyz",
     "generation_manifest": "json",
+    "path_xyz": "xyz",
+    "path_manifest": "json",
     "log": "log",
 }
 
@@ -576,13 +578,26 @@ def _evidence_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
                 1.0e-4 + (_digest(job_key, "gradient") % 1000) / 1.0e6, 6
             ),
         }
-    if job_type in {"peb_scan", "path_scan"}:
+    if job_type == "peb_scan":
         return {
             **base_evidence,
             "scan_kind": job_type,
             "initial_guess_only": True,
             "points": options.get("points"),
             "stretch_end_angstrom": options.get("stretch_end_angstrom"),
+        }
+    if job_type == "path_scan":
+        # A dry run plans the path search but never executes it; the evidence
+        # keeps the same vocabulary as the real asset and the profile's
+        # expected_evidence block, and the synthetic flag marks it as fabricated.
+        return {
+            **base_evidence,
+            "scan_kind": "reverse_single_ended_gsm",
+            "path_search_engine": "reverse_se_gsm",
+            "path_direction": "product_to_reactants",
+            "initial_guess_only": True,
+            "candidate_only": True,
+            "validated_ts": False,
         }
     return {**base_evidence, "converged": True}
 
@@ -603,6 +618,8 @@ def _files_for(obligation: Mapping[str, Any], asset_id: str) -> list[dict[str, A
             "irc_out": "irc.out",
             "raw_xyz": "raw.xyz",
             "generation_manifest": "generation_manifest.json",
+            "path_xyz": "path.xyz",
+            "path_manifest": "path_manifest.json",
             "log": "job.log",
         }.get(kind, f"{kind}.{extension}")
         relative = f"assets/{asset_id}/{name}"
@@ -699,11 +716,71 @@ def build_asset(
     return asset
 
 
+_FREQUENCY_EVIDENCE_KEYS = (
+    "frequencies_cm1",
+    "imaginary_frequencies_cm1",
+    "n_imag",
+    "ts_mode_valid",
+)
+
+
+def _has_frequency_evidence(evidence: Mapping[str, Any]) -> bool:
+    """True when the evidence carries a measured frequency block."""
+
+    return any(key in evidence for key in _FREQUENCY_EVIDENCE_KEYS)
+
+
+def select_ts_frequency_evidence(
+    asset: Mapping[str, Any], sibling_assets: Sequence[Mapping[str, Any]] = ()
+) -> Mapping[str, Any] | None:
+    """Pick the frequency block that belongs to ``asset``'s step.
+
+    The IRC asset is the one that carries ``irc_endpoints`` (and therefore the
+    one a refinement manifest is written for), but the Hessian does not live
+    there: it lives on the sibling ``ts_opt`` / ``frequency`` asset of the same
+    step.  Classifying the saddle from the IRC evidence alone would report a
+    ``minimum`` with zero imaginary modes for every real run.
+    """
+
+    step_id = _text(asset.get("step_id"))
+    if not step_id:
+        return None
+    best: Mapping[str, Any] | None = None
+    best_score = -1
+    for candidate in sibling_assets or ():
+        if _text(candidate.get("status")) != "done":
+            continue
+        if _text(candidate.get("role")) != "ts":
+            continue
+        if _text(candidate.get("step_id")) != step_id:
+            continue
+        evidence = _mapping(candidate.get("evidence"))
+        if not _has_frequency_evidence(evidence):
+            continue
+        score = (
+            2 * len(_sequence(evidence.get("imaginary_frequencies_cm1")))
+            + len(_sequence(evidence.get("frequencies_cm1")))
+            + (1 if "n_imag" in evidence else 0)
+            + (1 if "ts_mode_valid" in evidence else 0)
+        )
+        if score > best_score:
+            best, best_score = evidence, score
+    return best
+
+
 def _ts_classification(evidence: Mapping[str, Any]) -> dict[str, Any]:
-    """Classify the saddle from the asset's own evidence, never by assumption."""
+    """Classify the saddle from measured evidence, never by assumption.
+
+    When no frequency block was measured at all the honest answer is
+    ``unclassifiable``: calling that a ``minimum`` is a claim the evidence does
+    not support, and downstream F3 validation would silently reject every such
+    reaction.
+    """
 
     imaginary = _sequence(evidence.get("imaginary_frequencies_cm1"))
     raw_count = evidence.get("n_imag")
+    if raw_count is None and "imaginary_frequencies_cm1" not in evidence:
+        return {"stationary_point_class": "unclassifiable", "imaginary_mode_count": None}
     try:
         count = int(raw_count) if raw_count is not None else len(imaginary)
     except (TypeError, ValueError):
@@ -719,13 +796,21 @@ def _ts_classification(evidence: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def refinement_manifest_payload(
-    asset: Mapping[str, Any], *, run_id: str | None = None
+    asset: Mapping[str, Any],
+    *,
+    run_id: str | None = None,
+    frequency_evidence: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Build the minimal ``refinement_manifest_v1`` sidecar for a TS asset.
 
     The manifest is written next to the asset so downstream feature extraction
     can validate the geometry hash, theory profile and two-endpoint identity
     exactly as it would for a real S3/S4 refinement manifest.
+
+    ``frequency_evidence`` supplies the measured Hessian when ``asset`` itself
+    does not carry one -- the normal case, because the manifest rides on the
+    IRC asset while the frequencies live on the sibling TS job.  Without it the
+    saddle is recorded as ``unclassifiable`` instead of a fabricated minimum.
 
     A synthetic (dry-run) asset keeps the deterministic fabricated evidence and
     no run id, so re-running the dry-run executor stays byte-identical.  A real
@@ -750,8 +835,15 @@ def refinement_manifest_payload(
     geometry_sha256 = _text(asset.get("geometry_sha256"))
     profile_id = _text(asset.get("profile_id"))
     level = _text(asset.get("level"))
-    frequencies = evidence.get("frequencies_cm1")
-    imaginary = evidence.get("imaginary_frequencies_cm1")
+    # The Hessian is normally not on this asset (the manifest rides on the IRC
+    # job); use the sibling TS job's measured block when supplied.
+    mode_evidence = evidence
+    if not _has_frequency_evidence(evidence) and frequency_evidence:
+        fallback = _mapping(frequency_evidence)
+        if _has_frequency_evidence(fallback):
+            mode_evidence = fallback
+    frequencies = mode_evidence.get("frequencies_cm1")
+    imaginary = mode_evidence.get("imaginary_frequencies_cm1")
     synthetic = bool(asset.get("synthetic"))
     if synthetic:
         endpoint_ok, identity_ok = True, True
@@ -766,7 +858,7 @@ def refinement_manifest_payload(
         irc_status = "complete" if (forward and reverse) else "unverified"
         if endpoint_ok is False:
             irc_status = "endpoint_mismatch"
-        classification = _ts_classification(evidence)
+        classification = _ts_classification(mode_evidence)
     structure = {
         "id": _text(asset.get("species_id")) or f"{step_id}_ts",
         "role": "ts",
@@ -820,11 +912,25 @@ def refinement_manifest_payload(
 
 
 def attach_refinement_manifest(
-    asset: dict[str, Any], *, out_dir: Path, run_id: str | None = None
+    asset: dict[str, Any],
+    *,
+    out_dir: Path,
+    run_id: str | None = None,
+    sibling_assets: Sequence[Mapping[str, Any]] = (),
 ) -> str | None:
-    """Write the asset's minimal refinement manifest and record its relative path."""
+    """Write the asset's minimal refinement manifest and record its relative path.
 
-    payload = refinement_manifest_payload(asset, run_id=run_id)
+    ``sibling_assets`` lets the writer bridge the measured Hessian from the
+    same step's ``ts_opt`` / ``frequency`` asset onto the IRC asset that owns
+    the endpoints; without it the saddle would be classified from evidence that
+    never carried a frequency block.
+    """
+
+    payload = refinement_manifest_payload(
+        asset,
+        run_id=run_id,
+        frequency_evidence=select_ts_frequency_evidence(asset, sibling_assets),
+    )
     if payload is None:
         return None
     asset_id = _text(asset.get("asset_id"))
@@ -1059,6 +1165,72 @@ def _validate_energy(
         _error(errors, "energy_reference_missing", asset_id, "asset energy.reference must be a non-empty string")
 
 
+_TS_DEPENDENT_JOB_TYPES = {"single_point", "frequency"}
+
+
+def _warn_stale_ts_dependents(
+    assets: Sequence[Mapping[str, Any]], warnings: list[dict[str, Any]]
+) -> None:
+    """Warn when a TS dependent still sits on a superseded TS geometry.
+
+    Re-seeding a TS re-uses the chemistry job key, so the accepted ``ts_opt``
+    geometry can change while the already-done ``single_point`` / ``frequency``
+    assets stay ``done`` on the discarded geometry.  Their energies would
+    otherwise be read as the canonical ones (2026-12 L2 batch, rows 013/052).
+    """
+
+    groups: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for asset in assets:
+        if not isinstance(asset, Mapping):
+            continue
+        if _text(asset.get("role")) != "ts":
+            continue
+        step_id = _text(asset.get("step_id"))
+        if not step_id:
+            continue
+        groups.setdefault((_text(asset.get("level")), step_id), []).append(asset)
+    for (level, step_id), group in groups.items():
+        accepted_candidates = [
+            asset
+            for asset in group
+            if _text(asset.get("job_type")) == "ts_opt"
+            and _text(asset.get("status")) == "done"
+            and asset.get("synthetic") is False
+        ]
+        if not accepted_candidates:
+            continue
+        accepted = max(
+            accepted_candidates, key=lambda item: int(item.get("attempt") or 0)
+        )
+        accepted_geometry = _text(accepted.get("geometry_sha256"))
+        if not accepted_geometry:
+            continue
+        for asset in group:
+            if _text(asset.get("status")) != "done":
+                continue
+            # Only assets explicitly marked as real take part; an old
+            # synthetic asset without the marker must not raise this.
+            if asset.get("synthetic") is not False:
+                continue
+            job_type = _text(asset.get("job_type"))
+            if job_type not in _TS_DEPENDENT_JOB_TYPES:
+                continue
+            geometry = _text(asset.get("geometry_sha256"))
+            if geometry == accepted_geometry:
+                continue
+            warnings.append(
+                {
+                    "code": "stale_ts_dependent_geometry",
+                    "asset_id": _text(asset.get("asset_id")),
+                    "message": (
+                        f"{job_type} asset geometry {geometry[:12]} does not match the accepted "
+                        f"ts_opt {_text(accepted.get('asset_id'))!r} geometry {accepted_geometry[:12]} "
+                        f"for level {level} step {step_id!r}; its energy must not back a canonical label"
+                    ),
+                }
+            )
+
+
 def validate_asset_file(
     asset_file: Mapping[str, Any],
     graph: Mapping[str, Any] | None = None,
@@ -1193,6 +1365,8 @@ def validate_asset_file(
                     f"duplicate done asset for level/species/step/job_type/job_spec {target_key!r}",
                 )
             seen_targets.add(target_key)
+
+    _warn_stale_ts_dependents(assets, warnings)
 
     return {
         "schema_version": ASSET_VALIDATION_SCHEMA,

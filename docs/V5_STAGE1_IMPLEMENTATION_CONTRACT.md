@@ -62,6 +62,13 @@
 rdkit、pydantic、pyyaml、pytest、rich、matplotlib、networkx。**不要**联网安装新包；
 若确需新依赖，先写进 `requirements.txt` 并告知 lead。
 
+pyGSM（V5 `path_scan` 逆向 SE-GSM）**不在 `.venv` 里**，而是装在仓库本地的独立
+环境 `.v5_local/tools/pygsm-venv`，入口为
+`.v5_local/tools/pygsm-venv/bin/gsm`，由 `executables.gsm.path` 指向；安装细节、
+numpy<2 / setuptools<81 约束和真实验收记录见
+[`V5_GSM_INSTALL.md`](V5_GSM_INSTALL.md)。该目录是 host-local 产物（gitignored），
+新克隆需按该文档重装。
+
 代码规范沿用仓库 `AGENTS.md`：
 
 - 绝对导入 `rph_core...` / `rph_features...` / `rph_ml...`；禁止多级相对导入。
@@ -241,7 +248,7 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   |---|---|---|---|
   | L4 | **CREST GFN-FF** 生成（6 kcal 预选）+ GFN2-xTB **tight** 精修 | **r²SCAN-3c** 单点（最低电子能构象） | 产物也做构象系综；`retention_rule: electronic_energy_only`；AvgFlow 64M GPU 生成保留为 `engine: avgflow` 备选 |
   | L3 | XTB2 PEB 扫描 + OptTS/NumFreq | **r²SCAN-3c** | 快速通路，不当结论用 |
-  | L2 | **B97-3c** Opt/OptTS/Freq + 双向 IRC | **r²SCAN-3c** 主 + **wB97M-V/def2-TZVPP** 桥 | wB97M-V 只作相对值 |
+  | L2 | **B97-3c** Opt/OptTS/Freq + 双向 IRC；TS 初猜为**逆向 SE-GSM**（pyGSM/GFN2-xTB，PEB 回退） | **r²SCAN-3c** 主 + **wB97M-V/def2-TZVPP** 桥 | wB97M-V 只作相对值 |
   | L1 | ωB97X-D4/def2-SVP Opt/OptTS/Freq | revDSD-PBEP86-D4/2021 + def2-TZVPP/C | 仅预登记锚点 |
 
   V5 的 `profile_id` 独立于 V4 `FidelityProfile`，但要复用 `FidelityProfile`
@@ -263,6 +270,52 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   `scan_peak_index`、`knee_frame_index`、`right_shift_A` 与 `rejection_reason`。
   V5 的扫描是 reactant→product、且几何在**步骤复合物**下标空间（双分子步骤必须
   把两个反应物一起嵌入），所以拓扑参考是扫描起点几何而不是产物几何。
+- **L3 的 TS 初猜默认改为产物驱动逆向 SE-GSM（PEB 保留为回退）**：
+  `v5.levels.L3.edge_jobs: [path_scan]` 规划 `path_scan`，执行器经
+  `qc_jobs.run_gsm_search` → `rph_core/utils/gsm_interface.py` 运行
+  pyGSM/GFN2-xTB（闭壳层单重态）并从产物端 `BREAK`/`ADD` 驱动。预算来自新增的
+  `v5.pathway`（`num_nodes`、`max_gsm_iters`、`max_opt_steps`、`timeout_seconds`、
+  `fallback: peb`），在 profile 构建时并入 `jobs.path_scan.parameters`，因此
+  改预算会改 job_key；`jobs.peb_scan` 被复制为 `parameters.peb_fallback`，回退参数
+  同样进入 job_key。产物多重度≠1、自由基、多片段、缺少几何驱动或原子序不匹配时，
+  记录 `gsm_unsupported_spin` / 具体 reason 后走 PEB，**不得**写成 "GSM failed"；
+  返回的 `TSnode_0.xyz` 只是候选（`validated_ts: false`，`candidate_only: true`），
+  必须再由 OptTS/Freq 验证。
+  可执行文件由 `executables.gsm` / `GSM_PATH` / PATH 解析；缺失是
+  `gsm_unavailable` 并走回退，回退资产记 `engine_actual: peb`，运行摘要报
+  `path_search.fallbacks`，`rph-c plan` 在 pyGSM 不可解析时给出警告。整条边
+  （反应物与产物）都必须是闭壳层；回退 PEB 使用产物侧 charge/multiplicity。
+  装好 pyGSM 后可用 `rph-c plan --recompute search` 只重键路径边及其 TS 链。
+  **层级默认**：L3 默认走 `path_scan`；**L2 默认仍为 `peb_scan`**，需要时在
+  per-row `run_config.yaml` 里加 `v5.levels.L2.edge_jobs: [path_scan]` 显式启用。
+  **兼容性**：旧 per-row `run_config.yaml` 没有 `edge_jobs` 键，重规划仍生成原来的
+  `peb_scan`（L3/L2 都回落代码默认；job-key 版本漂移是旧 runtime 的既有差异，
+  不要重规划运行中的行）；`edge_jobs: [peb_scan]` 显式回到旧协议，
+  `edge_jobs: []` 表示不规划边种子（继承上层 TS，V5.1 §7.2）。
+- **OptTS 默认使用初始 Hessian**：`v5.levels.L3.jobs.ts_opt` 与
+  `v5.levels.L2.jobs.ts_opt` 默认 `initial_hessian: calculate`，执行器经
+  `QCJobSpec.initial_hessian` 渲染为 ORCA `%geom Calc_Hess true`。该值原先在
+  `_execute_ts_opt` 里硬编码，现在改为配置权威并计入 job_key（改动重键 OptTS
+  及其依赖，不动参考作业）；没有该键的旧计划在 TS 作业上保留历史 Calc_Hess
+  回退，显式 `initial_hessian: model` 可以关闭。2026-12 的复跑显示：批次里失败
+  的尝试**本来就带 `Calc_Hess`**，失败瓶颈在初猜；pyGSM / 上层 TS 几何配合
+  Hessian 才收敛到单虚频，同一初猜不加 Hessian 会停在极小点或部分收敛。
+  L1 保持 model Hessian（DFT 初始 Hessian 成本高且不在批次内），需要时显式设置。
+- **逆向 SE-GSM 种子被判定不合法时，改用 PEB 峰 + calc_all 重试**：
+  `v5.planning.ts_retry.on_invalid_path_seed: true` 时，若 `ts_opt` 的依赖种子来自
+  `path_scan` 且未通过鞍点门（恰好一个虚频、非软模式、能垒高于反应物），执行器
+  按该层的 `jobs.peb_scan` 规格现场扫一条 PEB，取能量最高点作初猜，再跑一次
+  OptTS：`initial_hessian: calculate`、`recalc_hessian: 1`（ORCA
+  `%geom Calc_Hess true` + `Recalc_Hess 1`，即 calc_all）、`max_cycles: 100`
+  （`%geom MaxIter 100`）。同时带阻尼参数：`step: prfo`、`trust: -0.1`
+  （固定 trust 半径）、`max_step: 0.1`、`hess_min_ev: 0.01`（P-RFO 软模式
+  本征值下限）。ORCA 6.1.1 没有 GDIIS 关键字（`Step` 只接受 qn/rfo/prfo）；
+  `Trust`/`MaxStep` 在步长已小于它们时不生效，真正压住 row_052 软模式步长
+  （0.0066 au）的是 `HESS_MinEV`。该配置下 row_052 PEB 重试 23 步收敛
+  （`HURRAY`，梯度超收敛 + 位移合理），1 虚频 −332.31 cm⁻¹，能量
+  −81.2702607 Ha。若 path 种子本身已是 PEB 回退则跳过该重试；没有 `ts_retry`
+  块的旧配置保持原「帧扫描 → prior-TS」链。重试记录在
+  `ts_seed_fallback.policy = "gsm_invalid_peb_calcall"`。
 
 ### 3.3 F：特征 parquet
 

@@ -528,13 +528,17 @@ def run_conformer_refinement(
     min_retained = _int(retention_cfg.get("min_retained"), 20)
     min_accepted = _int(stereo_cfg.get("min_accepted"), 256)
     low_yield_ceiling = _int(stereo_cfg.get("low_yield_ceiling"), 512)
+    stereo_gate = _bool(
+        params.get("stereo_gate"),
+        _bool(stereo_cfg.get("stereo_gate"), True),
+    )
     configured_post_opt = _bool(stereo_cfg.get("post_opt_check"), True)
-    if not configured_post_opt:
+    if stereo_gate and not configured_post_opt:
         logger.warning(
             "post_opt_check=false ignored: D8 requires an unconditional "
             "post-optimization stereo re-check"
         )
-    post_opt_check = True
+    post_opt_check = bool(stereo_gate)
     require_explicit = _bool(stereo_cfg.get("require_explicit"), True)
     exclude_nitrogen = _bool(stereo_cfg.get("exclude_nitrogen_centres"), True)
     rescue_mirror = _bool(stereo_cfg.get("rescue_global_mirror"), True)
@@ -573,7 +577,36 @@ def run_conformer_refinement(
 
     accepted_path = directory / "accepted.xyz"
     stereo_path = directory / "stereo.jsonl"
-    if prefiltered:
+    if not stereo_gate:
+        # The ETKDGv3 generation engine enforces the requested stereochemistry
+        # at embed time.  The profile deliberately runs without a raw gate and
+        # without a post-opt rejection; the accepted frames are passed through
+        # unchanged and the audit trail records the disabled gate.
+        accepted_frames = tuple(
+            StereoFrame(
+                frame_index=int(frame.index),
+                ok=True,
+                mirrored=False,
+                reason=None,
+                n_centres=len(targets.centres),
+                n_inverted=0,
+                ez_ok=True,
+                symbols=tuple(frame.symbols),
+                coords=np.asarray(frame.coords, dtype=float),
+            )
+            for frame in raw_frames
+        )
+        raw_pass = StereoPass(
+            stage="stereo_gate_disabled",
+            checked=len(raw_frames),
+            accepted=accepted_frames,
+            records=(),
+            n_mirrored=0,
+            n_rejected=0,
+        )
+        shutil.copyfile(raw_ensemble, accepted_path)
+        raw_frames_checked = len(raw_frames)
+    elif prefiltered:
         # The GPU job already applied the raw stereo gate and wrote the
         # mirrored coordinates.  Re-wrap them as an accepted pass so the rest
         # of the pipeline keeps one representation; only the post-opt gate
@@ -632,7 +665,13 @@ def run_conformer_refinement(
     # generator manifest, and ``len(raw_pass.accepted)`` is the window count.
     # Reporting the window count as "stereo accepted" would be a provenance
     # lie (a rejected frame would look like a stereo rejection).
-    if prefiltered:
+    if not stereo_gate:
+        n_stereo_checked = len(raw_frames)
+        n_stereo_accepted = len(raw_frames)
+        n_stereo_rejected = 0
+        stereo_source = "disabled"
+        raw_gate_stage = "disabled"
+    elif prefiltered:
         n_stereo_checked = int(generator.get("n_seeds_raw") or raw_pass.checked)
         n_stereo_accepted = int(
             generator.get("n_stereo_accepted") or len(raw_pass.accepted)
@@ -653,7 +692,8 @@ def run_conformer_refinement(
         stereo_source = "refine_raw_gate"
         raw_gate_stage = "cpu"
     stereo_evidence = {
-        "checked": True,
+        "checked": bool(stereo_gate),
+        "reason": None if stereo_gate else "stereo_gate_disabled",
         "kind": "isomeric",
         "target_centres": [centre.atom_indices[0] for centre in targets.tetrahedral],
         "target_ez_bonds": [list(centre.atom_indices) for centre in targets.ez_bonds],
@@ -679,9 +719,14 @@ def run_conformer_refinement(
     }
     if len(raw_pass.accepted) < min_accepted:
         _write_jsonl_atomic(stereo_path, raw_pass.records)
+        detail = (
+            "passed the stereo gate"
+            if stereo_gate
+            else "inside the generation energy window (stereo gate disabled)"
+        )
         raise RefinementError(
             "low_stereo_yield",
-            f"only {len(raw_pass.accepted)} raw frames passed the stereo gate "
+            f"only {len(raw_pass.accepted)} raw frames {detail} "
             f"(< {min_accepted}); yield_tier={yield_tier}",
             extra={"stereo": stereo_evidence, "yield_tier": yield_tier},
         )

@@ -123,11 +123,17 @@ def _emit(summary: Mapping[str, Any], *, as_json: bool) -> None:
             print(f"  backup: {summary['backup']}")
         return
     counts = summary.get("counts", {})
+    path_search = summary.get("path_search") or {}
+    fallback_note = (
+        f" path_fallback={path_search.get('fallbacks')}"
+        if int(path_search.get("fallbacks") or 0)
+        else ""
+    )
     print(
         f"{command}: {summary.get('status')} | "
         f"done={counts.get('done', 0)} failed={counts.get('failed', 0)} "
-        f"skipped={counts.get('skipped', 0)} reused={counts.get('reused', 0)} "
-        f"| out={summary.get('out_dir')}"
+        f"skipped={counts.get('skipped', 0)} reused={counts.get('reused', 0)}"
+        f"{fallback_note} | out={summary.get('out_dir')}"
     )
     for failure in summary.get("failures", []):
         print(f"  failed: {failure.get('job_type')} {failure.get('job_key')}: {failure.get('error')}")
@@ -171,6 +177,18 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         profile,
         recompute_epochs=epochs or None,
     )
+    if any(str(item.get("job_type")) == "path_scan" for item in obligations):
+        from rph_core.utils.gsm_interface import resolve_gsm_executable
+
+        executable, _library_path = resolve_gsm_executable(config)
+        if executable is None:
+            print(
+                "rph-c: warning: this plan contains path_scan (reverse SE-GSM) but "
+                "no pyGSM executable resolves; real runs will record "
+                "gsm_unavailable and use the configured PEB fallback. Set "
+                "executables.gsm.path or GSM_PATH to run the string search.",
+                file=sys.stderr,
+            )
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -332,7 +350,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "re-plan with a bumped epoch so the selected layer (and only it) "
-            "gets a new job key; writes the epoch into job_state.sqlite"
+            "gets a new job key; 'search' covers the L4 conformer search and the "
+            "L2-L3 path/edge seed; writes the epoch into job_state.sqlite"
         ),
     )
     plan_parser.add_argument("--json", action="store_true", help="print machine-readable summary")

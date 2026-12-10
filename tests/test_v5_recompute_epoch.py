@@ -272,6 +272,9 @@ def test_gpu_job_key_changes_when_checkpoint_or_generation_config_changes(
     generation = tmp_path / "gen.yaml"
     generation.write_text("n_steps: 100\n", encoding="utf-8")
     config = load_config()
+    # The checkpoint only enters the job identity when the L4 generator is the
+    # AvgFlow engine; the production default is CREST GFN-FF.
+    config["v5"]["levels"]["L4"]["jobs"]["conformer_generate"]["engine"] = "avgflow"
     config["v5"]["avgflow"]["checkpoint"] = str(checkpoint)
     config["v5"]["avgflow"]["generation_config"] = str(generation)
 

@@ -226,9 +226,14 @@ class XTBRunner(LoggerMixin):
         timeout: Optional[float] = None,
         cycles: Optional[int] = None,
         opt_level: Optional[str] = None,
+        method: str = "gfn2",
     ) -> QCResult:
         """
         Run XTB geometry optimization.
+
+        ``method`` selects the Hamiltonian: the historical GFN2 default or
+        ``gfnff`` (``--gff``) for the L4 ETKDG seed refinement.  GFN-FF has no
+        2-xTB SCF and does not accept an ALPB solvent keyword here.
 
         Args:
             structure: Input XYZ file path
@@ -257,7 +262,13 @@ class XTBRunner(LoggerMixin):
             local_structure.write_text(structure.read_text())
 
         # Build XTB command
-        cmd = [self.xtb_path, local_structure.name, "--opt"]
+        method_key = str(method or "gfn2").strip().lower().replace("-", "").replace("_", "")
+        is_gfnff = method_key in {"gfnff", "gff"}
+        cmd = [self.xtb_path, local_structure.name, "--gff", "--opt"] if is_gfnff else [
+            self.xtb_path,
+            local_structure.name,
+            "--opt",
+        ]
         level = str(opt_level or "").strip().lower()
         if level and level != "normal":
             cmd.append(level)
@@ -276,8 +287,8 @@ class XTBRunner(LoggerMixin):
         if uhf > 0:
             cmd.extend(["--uhf", str(uhf)])
 
-        # Add solvent model
-        if solvent:
+        # Add solvent model (GFN-FF is gas-phase only in this path)
+        if solvent and not is_gfnff:
             cmd.extend(["--gfn", "2", "--alpb", str(solvent)])
             self.logger.debug(f"Using solvent model: ALPB-{solvent}")
 

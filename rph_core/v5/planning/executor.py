@@ -284,6 +284,34 @@ def _qc_spec(
     route_extras = str(options.get("route_extras") or obligation.get("route_extras") or "")
     grid = options.get("grid")
     resolved_task = task or str(options.get("task") or obligation.get("task") or "sp")
+    # TS optimizations have always run with a calculated starting Hessian in
+    # this executor.  Keep that as the fallback for configs that predate the
+    # explicit ``initial_hessian`` key, while letting a run config override it.
+    ts_task_default = "calculate" if str(resolved_task).lower() in {
+        "opt_ts", "ts", "opt-ts", "ts_freq", "opt_ts_freq", "ts-freq"
+    } else "model"
+    initial_hessian = str(
+        options.get("initial_hessian") or obligation.get("initial_hessian") or ts_task_default
+    ).strip().lower()
+    trust = options.get("trust") or obligation.get("trust")
+    max_step = options.get("max_step") or obligation.get("max_step")
+    step = str(options.get("step") or obligation.get("step") or "").strip().lower() or None
+    if step is not None and step not in {"qn", "rfo", "prfo"}:
+        raise ExecutionError(f"unknown ORCA step {step!r}; expected qn/rfo/prfo")
+    convergence = (
+        str(options.get("convergence") or obligation.get("convergence") or "").strip().lower()
+        or None
+    )
+    if convergence is not None and convergence not in {"normal", "loose", "tight", "verytight"}:
+        raise ExecutionError(
+            f"unknown ORCA convergence {convergence!r}; expected normal/loose/tight/verytight"
+        )
+    hess_min_ev = options.get("hess_min_ev") or obligation.get("hess_min_ev")
+    if initial_hessian not in {"model", "calculate", "read", "hybrid"}:
+        raise ExecutionError(
+            f"unknown initial_hessian {initial_hessian!r}; expected "
+            "one of model/calculate/read/hybrid"
+        )
     if str(resolved_task).lower() == "sp" and grid:
         # ``qc_jobs.run_single_point`` passes only ``spec.route_extras`` to the
         # interface, so a configured SP grid would be silently dropped.  Fold it
@@ -304,6 +332,12 @@ def _qc_spec(
         grid=grid,
         scf=options.get("scf"),
         max_cycles=max_cycles if max_cycles is not None else options.get("max_cycles"),
+        initial_hessian=initial_hessian,
+        trust=float(trust) if trust is not None else None,
+        max_step=float(max_step) if max_step is not None else None,
+        step=step,
+        convergence=convergence,
+        hess_min_ev=float(hess_min_ev) if hess_min_ev is not None else None,
         charge=int(obligation.get("charge") or 0),
         multiplicity=int(obligation.get("multiplicity") or 1),
         timeout=timeout if timeout is not None else options.get("timeout"),
@@ -424,6 +458,14 @@ class RealExecutor:
         self.map_tables: dict[str, dict[int, int]] = {}
         self.complex_map_tables: dict[str, dict[int, int]] = {}
         self.outputs_by_obligation: dict[str, Path] = {}
+        # obligation id -> job type of the executed obligation.  The TS retry
+        # needs to know whether its dependency seed came from the reverse
+        # SE-GSM (path_scan) or from the PEB scan (peb_scan).
+        self.job_types_by_obligation: dict[str, str] = {}
+        # step_id -> what the edge seed actually was ("pygsm" | "peb").  A
+        # path_scan obligation that already fell back to PEB must not trigger
+        # a second PEB scan in the TS retry chain.
+        self.path_search_actual: dict[str, str] = {}
         # Energies produced in this level, keyed by (level, job_type, id).
         # The TS barrier gate needs the reactant energy of the *same* level.
         self.level_energies: dict[tuple[str, str, str], float] = {}
@@ -807,6 +849,7 @@ class RealExecutor:
                 obligation_id=obligation_id,
                 error=f"unsupported job_type {job_type!r}",
             )
+        self.job_types_by_obligation[obligation_id] = job_type
         started = time.monotonic()
         try:
             outcome = handler(obligation)
@@ -901,6 +944,11 @@ class RealExecutor:
             self.outputs_by_obligation.get(str(dependency)) is not None
             for dependency in obligation.get("depends_on") or []
         )
+        seed_job_type: str | None = None
+        for dependency in obligation.get("depends_on") or []:
+            if self.outputs_by_obligation.get(str(dependency)) is not None:
+                seed_job_type = self.job_types_by_obligation.get(str(dependency))
+                break
         if has_dependency_seed:
             seed_source = "scan_seed"
         elif step_id and self.prior.get(("ts", step_id)) is not None:
@@ -928,6 +976,38 @@ class RealExecutor:
             "error": outcome.error,
         }
         attempts: list[dict[str, Any]] = []
+        # The reverse SE-GSM seed can pass its own checks and still land the
+        # OptTS in the wrong basin (row_052: 2 imaginary modes at the start,
+        # collapsing to a minimum).  Retry once from a PEB scan maximum with a
+        # calc_all OptTS before falling back to the frame sweep / prior TS.
+        retry_policy = "scan_frame_sweep+prior_ts"
+        path_seed_from_gsm = (
+            seed_job_type == "path_scan"
+            and self.path_search_actual.get(step_id) != "peb"
+        )
+        if path_seed_from_gsm:
+            retry = self._peb_calcall_retry(obligation, directory, primary_summary)
+            if retry is not None:
+                attempts.append(
+                    {
+                        "frame": "peb_scan_calcall",
+                        "status": retry.status,
+                        "converged": retry.converged,
+                        "n_imag": (retry.evidence or {}).get("n_imag"),
+                        "energy_hartree": retry.energy_hartree,
+                        "error": retry.error,
+                        "hessian": (retry.evidence or {}).get("ts_initial_hessian"),
+                    }
+                )
+                if retry.status == "done":
+                    retry.evidence["ts_seed_fallback"] = {
+                        "policy": "gsm_invalid_peb_calcall",
+                        "primary": primary_summary,
+                        "attempts": attempts,
+                        "selected": "peb_scan_calcall",
+                    }
+                    return self._publish_ts_outcome(obligation, retry)
+                retry_policy = "gsm_invalid_peb_calcall+scan_frame_sweep+prior_ts"
         for index, frame in enumerate(fallback_frames, start=1):
             trial = self._execute_ts_opt(
                 obligation,
@@ -947,7 +1027,7 @@ class RealExecutor:
             )
             if trial.status == "done":
                 trial.evidence["ts_seed_fallback"] = {
-                    "policy": "scan_frame_sweep",
+                    "policy": retry_policy,
                     "primary": primary_summary,
                     "attempts": attempts,
                     "selected": frame.name,
@@ -978,19 +1058,97 @@ class RealExecutor:
                 )
                 if trial.status == "done":
                     trial.evidence["ts_seed_fallback"] = {
-                        "policy": "scan_frame_sweep+prior_ts",
+                        "policy": retry_policy,
                         "primary": primary_summary,
                         "attempts": attempts,
                         "selected": "prior_level_ts",
                     }
                     return self._publish_ts_outcome(obligation, trial)
         outcome.evidence["ts_seed_fallback"] = {
-            "policy": "scan_frame_sweep+prior_ts",
+            "policy": retry_policy,
             "primary": primary_summary,
             "attempts": attempts,
             "selected": None,
         }
         return self._publish_ts_outcome(obligation, outcome)
+
+    def _peb_calcall_retry(
+        self,
+        obligation: Mapping[str, Any],
+        directory: Path,
+        primary_summary: Mapping[str, Any],
+    ) -> JobOutcome | None:
+        """Retry an invalid reverse-SE-GSM-seeded OptTS from a PEB maximum.
+
+        The shipped L3 plan only carries ``path_scan``, so the PEB scan is run
+        on demand from the level's ``jobs.peb_scan`` spec.  The OptTS is then
+        seeded by that scan's energy maximum and run with a full-Hessian
+        (calc_all) optimisation.  Returns ``None`` when the retry is disabled
+        or the PEB scan cannot produce a usable seed.
+        """
+
+        v5_cfg = _mapping(self.config.get("v5"))
+        retry_cfg = _mapping(_mapping(v5_cfg.get("planning")).get("ts_retry"))
+        if not bool(retry_cfg.get("on_invalid_path_seed", False)):
+            return None
+        calcall = _mapping(retry_cfg.get("calcall"))
+        level = str(obligation.get("level") or "")
+        peb_spec = _mapping(
+            _mapping(_mapping(v5_cfg.get("levels")).get(level)).get("jobs")
+        ).get("peb_scan")
+        if not isinstance(peb_spec, Mapping) or not peb_spec:
+            logger.warning("ts_retry: level %s has no peb_scan spec", level)
+            return None
+
+        synthetic = dict(obligation)
+        synthetic["job_type"] = "peb_scan"
+        synthetic["obligation_id"] = f"{obligation.get('obligation_id')}:peb_calcall"
+        synthetic["job_options"] = dict(peb_spec)
+        step_id = str(obligation.get("step_id") or "")
+        if step_id:
+            charge, multiplicity = self._step_state(step_id)
+            synthetic["charge"] = charge
+            synthetic["multiplicity"] = multiplicity
+        try:
+            scan = self._run_peb_scan(
+                synthetic, job_type="peb_scan", options_override=dict(peb_spec)
+            )
+        except ExecutionError as exc:
+            logger.warning("ts_retry: PEB scan failed: %s", exc)
+            return None
+        seed = Path(scan.result_geometry) if scan.result_geometry is not None else None
+        if scan.status != "done" or seed is None or not seed.is_file():
+            logger.info("ts_retry: PEB scan produced no seed (status=%s)", scan.status)
+            return None
+
+        retry = self._execute_ts_opt(
+            obligation,
+            seed,
+            Path(directory) / "peb_calcall",
+            seed_source="peb_scan_calcall",
+            initial_hessian=str(calcall.get("initial_hessian") or "calculate"),
+            recalc_hessian=int(calcall.get("recalc_hessian") or 1),
+            max_cycles=int(calcall.get("max_cycles") or 100),
+            trust=(float(calcall["trust"]) if calcall.get("trust") is not None else None),
+            max_step=(
+                float(calcall["max_step"]) if calcall.get("max_step") is not None else None
+            ),
+            step=(str(calcall["step"]) if calcall.get("step") is not None else None),
+            convergence=(
+                str(calcall["convergence"]) if calcall.get("convergence") is not None else None
+            ),
+            hess_min_ev=(
+                float(calcall["hess_min_ev"]) if calcall.get("hess_min_ev") is not None else None
+            ),
+        )
+        retry.evidence["peb_retry_scan"] = {
+            "engine": "peb_scan",
+            "status": scan.status,
+            "seed": str(seed),
+            "energy_hartree": scan.energy_hartree,
+        }
+        retry.evidence["peb_retry_primary"] = dict(primary_summary)
+        return retry
 
     def _execute_ts_opt(
         self,
@@ -999,6 +1157,14 @@ class RealExecutor:
         directory: Path,
         *,
         seed_source: str,
+        initial_hessian: str | None = None,
+        recalc_hessian: int | None = None,
+        max_cycles: int | None = None,
+        trust: float | None = None,
+        max_step: float | None = None,
+        step: str | None = None,
+        convergence: str | None = None,
+        hess_min_ev: float | None = None,
     ) -> JobOutcome:
         """Run one OptTS+Freq attempt from ``base`` and classify the saddle."""
 
@@ -1010,9 +1176,29 @@ class RealExecutor:
         spec = _qc_spec(obligation, resources=self.resources, task="ts_freq", timeout=self.default_timeout)
         spec = replace(
             spec,
-            initial_hessian="calculate",
-            max_cycles=max(int(options_max_cycles), 200),
+            max_cycles=(
+                int(max_cycles)
+                if max_cycles is not None
+                else max(int(options_max_cycles), 200)
+            ),
         )
+        # A calc_all retry recomputes the Hessian at every step and keeps the
+        # configured initial Hessian; both are explicit overrides so the
+        # normal (non-retry) OptTS path is unchanged.
+        if initial_hessian is not None:
+            spec = replace(spec, initial_hessian=str(initial_hessian))
+        if recalc_hessian is not None:
+            spec = replace(spec, recalc_hessian=int(recalc_hessian))
+        if trust is not None:
+            spec = replace(spec, trust=float(trust))
+        if max_step is not None:
+            spec = replace(spec, max_step=float(max_step))
+        if step is not None:
+            spec = replace(spec, step=str(step))
+        if convergence is not None:
+            spec = replace(spec, convergence=str(convergence))
+        if hess_min_ev is not None:
+            spec = replace(spec, hess_min_ev=float(hess_min_ev))
         result = qc_jobs.run_optimization(spec, base, directory, self.config)
         frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
         energy = last_scf_energy(result.output_file)
@@ -1064,6 +1250,9 @@ class RealExecutor:
                 "ts_barrier_note": barrier_note,
                 "ts_start_geometry": seed_source,
                 "ts_start_file": str(base),
+                "ts_initial_hessian": spec.initial_hessian,
+                "ts_recalc_hessian": spec.recalc_hessian,
+                "imaginary_frequencies_cm1": list(imaginary),
             }
         )
         return outcome
@@ -1848,6 +2037,8 @@ class RealExecutor:
         engine = str(options.get("engine") or obligation.get("engine") or "pygsm").strip().lower()
         if engine in {"peb", "orca", "scan"}:
             step_id = str(obligation.get("step_id") or "")
+            if step_id:
+                self.path_search_actual[step_id] = "peb"
             charge, multiplicity = self._step_state(step_id)
             peb_obligation = dict(obligation)
             peb_obligation["charge"] = charge
@@ -1947,6 +2138,8 @@ class RealExecutor:
             raise ExecutionError(f"unsupported path-search fallback engine {fallback!r}")
         fallback_options = self._peb_fallback_options(parameters, _job_options(obligation))
         step_id = str(obligation.get("step_id") or "")
+        if step_id:
+            self.path_search_actual[step_id] = "peb"
         charge, multiplicity = self._step_state(step_id)
         # The PEB fallback must run at the step's electronic state, not at the
         # edge obligation's historical 0/1 default.
@@ -2362,6 +2555,8 @@ class RealExecutor:
             "scan_kind": "reverse_single_ended_gsm",
             "path_search_engine": "reverse_se_gsm",
             "path_search_backend": str(extra.get("backend") or "pygsm"),
+            "path_search_actual": "reverse_se_gsm",
+            "engine_actual": "pygsm",
             "path_direction": "product_to_reactants",
             "path_candidate_only": True,
             "initial_guess_only": True,
@@ -2401,6 +2596,7 @@ class RealExecutor:
         if step_id:
             self.scan_frames[step_id] = list(frames)
             self.scan_evidence[step_id] = dict(evidence)
+            self.path_search_actual[step_id] = "pygsm"
             self.outputs_by_key[("ts", step_id)] = seed_copy
         self.outputs_by_obligation[str(obligation["obligation_id"])] = seed_copy
         return outcome

@@ -200,3 +200,18 @@ def test_renderer_standalone_freq_task_renders_freq() -> None:
     assert "NumFreq" in interface.render_simple_keywords(task_type="numfreq").split()
     assert "Opt" in interface.render_simple_keywords(task_type="opt").split()
     assert "OptTS" in interface.render_simple_keywords(task_type="ts").split()
+
+
+def test_orca_geom_block_trust_and_max_step():
+    block = _orca_geom_block(_spec(trust=0.1, max_step=0.05))
+    assert "Trust 0.1" in block
+    assert "MaxStep 0.05" in block
+
+
+def test_orca_geom_block_step_convergence_and_hess_min_ev():
+    block = _orca_geom_block(
+        _spec(step="prfo", convergence="loose", hess_min_ev=0.01)
+    )
+    assert "Step PRFO" in block
+    assert "Convergence loose" in block
+    assert "HESS_MinEV 0.01" in block

@@ -45,11 +45,14 @@ executables:
       - /usr/local/bin/xtb
   gsm:
     # pyGSM entry point for the V5 product-driven reverse SE-GSM path search.
-    # Usually a conda-environment script; an empty path means GSM_PATH / PATH
-    # auto-discovery.  A missing executable is a typed ``gsm_unavailable``
-    # failure and the configured PEB fallback stays available.
-    path: ""
-    # Optional wrapper directory holding the pyGSM runtime libraries.
+    # This is the dedicated host-local environment installed under
+    # ``.v5_local/tools/pygsm-venv`` (see docs/V5_GSM_INSTALL.md); it is
+    # deliberately separate from the repo ``.venv`` so pyGSM's numpy<2 /
+    # setuptools<81 constraints cannot perturb ORCA/CREST/xtb jobs.
+    # An empty path means GSM_PATH / PATH auto-discovery.
+    path: /home/xieningke/RPH/.v5_local/tools/pygsm-venv/bin/gsm
+    # Optional wrapper directory holding the pyGSM runtime libraries; applied
+    # only to the pyGSM child process, never to the batch environment.
     ld_library_path: ""
   discovery:
     enabled: true
@@ -849,6 +852,7 @@ v5:
     orca: "6.1.1"
     crest: "3.0.2"
     xtb: "6.7.1"
+    etkdg: "2026.03.6"
     avgflow: "64M (ICML 2025)"
 
   # Planning/execution resource envelope.  `run_pending` plans its batch width
@@ -927,6 +931,31 @@ v5:
     irc:
       directions: both
       max_iter: 50
+    # Retry an invalid reverse-SE-GSM-seeded OptTS from a PEB maximum.  The
+    # 2026-12 re-runs showed the GSM string can hand OptTS a structure in the
+    # wrong basin (row_052: two imaginary modes at the start, collapsing to a
+    # minimum by cycle 8, -7.36 cm^-1 after 30 cycles), while the PEB peak with
+    # calc_all reached the accepted saddle (-331.78 cm^-1, energy matching the
+    # prior-TS reference to 1e-6 Ha).  The retry runs the level's peb_scan spec
+    # on demand and then one OptTS with a full-Hessian optimisation.
+    # ``max_cycles`` is ORCA's ``%geom MaxIter`` (optimisation steps); the PEB
+    # peak run needed more than the default 30.
+    ts_retry:
+      on_invalid_path_seed: true
+      calcall:
+        initial_hessian: calculate
+        recalc_hessian: 1
+        max_cycles: 100
+        # Damping.  ORCA 6.1.1 has no GDIIS keyword (``Step`` accepts only
+        # qn/rfo/prfo).  Trust/MaxStep only bind when a step exceeds them; the
+        # row_052 step (6.6e-3 au) is below both, so the knob that actually
+        # damps this run is HESS_MinEV: it floors the very soft positive
+        # Hessian mode (3.9e-4) in the P-RFO step and shrinks the displacement
+        # along it.  Negative Trust means "fixed radius".
+        step: prfo
+        trust: -0.1
+        max_step: 0.1
+        hess_min_ev: 0.01
     # TS starting geometry chosen from the relaxed forming-bond scan by the
     # reuse of V4's S2 selector (`rph_core/steps/step2_retro/path_selector.py`,
     # `endpoint_knee_shift_midpoint_v1`): a knee-anchored, span-proportional
@@ -996,7 +1025,7 @@ v5:
 
   levels:
     L4:
-      profile_id: v5_L4_crest_gfnff_gfn2_r2scan3c_v1
+      profile_id: v5_L4_etkdg_gfnff_gfn2_r2scan3c_v1
       # Roles that get a conformer ensemble at L4.  The default is the
       # minimal single-reactant set (R and P).  A bimolecular step must add its
       # partner role(s) -- e.g. ["active_species", "dipolarophile", "product"] --
@@ -1004,41 +1033,50 @@ v5:
       # of its conformer minimum.
       conformer_roles: ["active_species", "product"]
       description: >-
-        two-job L4: CREST GFN-FF CPU generation (conformer_generate; 6 kcal
-        preselection, >= 256 stereo-valid frames) feeds a CPU refinement job
+        two-job L4: ETKDGv3 CPU generation (conformer_generate; 2000 seeds,
+        GFN-FF relaxation, 6 kcal preselection, no stereo gate because ETKDG
+        enforces the requested stereochemistry) feeds a CPU refinement job
         (GFN2-xTB tight relaxation ranked by the electron energy, no
         thermochemistry; conformer_search) whose lowest conformer gets the
-        ORCA r2SCAN-3c ranking single point.  The AvgFlow 64M GPU generator is
-        still implemented behind ``engine: avgflow``.
+        ORCA r2SCAN-3c ranking single point.  CREST GFN-FF and AvgFlow 64M
+        remain available as alternate generation engines.
       jobs:
-        # -- generation: CREST GFN-FF search, no xTB/ORCA optimisation --------
+        # -- generation: ETKDGv3 seeds + GFN-FF relaxation, no stereo gate ----
         conformer_generate:
-          engine: crest
+          engine: etkdg
           task: conformer_generate
           resource_class: cpu
-          method: GFN-FF
-          # ``--ewin`` for the search itself.  10 kcal keeps the surface CREGEN
-          # would otherwise prune; the 6 kcal preselect below is what reaches
-          # the GFN2 refinement.  Both windows are recorded in the manifest.
-          energy_window_kcal: 10.0
+          method: ETKDGv3
+          energy_window_kcal: 6.0
           parameters:
-            search_method: gfnff
-            ewin_kcal: 10.0
+            # Default seed budget.  2000 ETKDG seeds on the 138-139 atom
+            # substrates produced ~18% of frames inside 6 kcal in the pilot,
+            # i.e. ~360 accepted frames before the GFN2 refinement.
+            num_conformers: 2000
+            # ETKDGv3 settings: random starting coordinates and no
+            # small-ring/macrocycle torsion terms gave 100/100 embedding yield
+            # and ~0.35 s per seed on row_065; default ring-torsion terms were
+            # 4x slower with 42/100 yield.  GFN-FF relaxes the seed afterwards.
+            num_threads: 0          # 0 -> runtime cores_per_worker
+            prune_rms_thresh: -1.0  # no RDKit RMSD pruning; CPU search dedups
+            random_seed: 12648430   # geometry.DEFAULT_SEED (0xC0FFEE)
+            use_random_coords: true
+            use_small_ring_torsions: false
+            use_macrocycle_torsions: false
+            enforce_chirality: true
+            max_atoms_exclusive: 500
             preselect_window_kcal: 6.0
-            # Hard floor on stereo-valid window frames.  256 is also the
-            # downstream ``min_accepted`` gate in conformer_search.
+            # Desired accepted-window count.  If a GFN-FF artefact anchors the
+            # window too tightly, the generator warns ``low_yield`` and falls
+            # back to the lowest ``fallback_frames`` GFN-FF frames; the CPU
+            # GFN2 stage then applies the real energy window.
             target_accepted: 256
-            max_atoms_exclusive: 100
-            # CREST's default search (iMTD-GC) is used: leave the mode empty.
-            # ``imtd_gc`` maps to ``--v3`` and is kept for explicit overrides.
-            search_mode: null
-            additional_flags: ""
-            # RDKit ETKDG embedding seed (geometry.DEFAULT_SEED = 0xC0FFEE).
-            seed: 12648430
-            stereo:
-              require_explicit: true
-              rescue_global_mirror: true
-              exclude_nitrogen_centres: true
+            fallback_frames: 200
+            gfnff:
+              opt_level: tight
+              workers: 0            # 0 -> runtime cores_per_worker
+              max_failure_fraction: 0.05
+              timeout_seconds: 600  # per seed
         # -- CPU job: stereo -> GFN2 tight -> dedup -> 6 kcal electronic -------
         conformer_search:
           engine: xtb
@@ -1052,15 +1090,21 @@ v5:
           retention_rule: electronic_energy_only
           deduplicate: true
           parameters:
+            # ETKDGv3 enforces the requested stereochemistry at embed time, so
+            # the L4 profile runs without the AvgFlow raw gate and without the
+            # post-opt rejection.  The audit trail is recorded in
+            # generation_manifest.stereo_gate/reason.
+            stereo_gate: false
             stereo:
               require_explicit: true
               rescue_global_mirror: true
               exclude_nitrogen_centres: true
-              post_opt_check: true
-              # The generation job guarantees >= target_accepted stereo-valid
-              # window frames; 256 is the downstream hard floor.  256-511 is
-              # low_yield, >=512 normal.
-              min_accepted: 256
+              post_opt_check: false
+              # The ETKDG generation fallback can hand over as few as 200
+              # frames when a GFN-FF artefact collapses the 6 kcal window;
+              # 200-511 is the low_yield tier, >=512 normal.  The CPU GFN2
+              # stage still applies its own 6 kcal window/ranking.
+              min_accepted: 200
               low_yield_ceiling: 512
             relaxation:
               # GFN-FF geometries are pre-optimised, so ``tight`` (6.1 s wall
@@ -1137,6 +1181,12 @@ v5:
       description: >-
         fast path search (ORCA XTB2 OptTS + NumFreq, r2SCAN-3c EnGrad/SP
         references at the same protocol)
+      # L3's default edge seed is the product-driven reverse SE-GSM
+      # (pyGSM/GFN2-xTB).  The relaxed PEB scan below stays declared as the
+      # executor-level fallback when pyGSM is unavailable or the step is
+      # unsupported, and a run config that omits this key (every pre-V5.1
+      # per-row config) still plans ``peb_scan`` unchanged.
+      edge_jobs: [path_scan]
       jobs:
         ts_opt:
           engine: orca
@@ -1145,6 +1195,14 @@ v5:
           method: XTB2
           basis: ""
           max_cycles: 100
+          # TS optimizations use a real starting Hessian by default.  The
+          # 2026-12 re-run showed the batch's failing attempts already ran with
+          # Calc_Hess: the failures were seed-limited, and a better seed
+          # (pyGSM / prior-level TS) only converged to a single imaginary mode
+          # with this block.  ``model`` is an explicit override; the value is
+          # part of the job key, and a legacy plan without the key keeps the
+          # historical Calc_Hess fallback for TS tasks.
+          initial_hessian: calculate
           solvent: ""
           solvent_model: CPCM
         frequency:
@@ -1173,6 +1231,20 @@ v5:
           solvent_model: ALPB
           stretch_end_angstrom: 3.40
           points: 17
+        # Product-driven reverse SE-GSM.  Search budget and PEB fallback are
+        # merged from ``v5.pathway`` at profile-build time; the L3 peb_scan
+        # spec above becomes ``parameters.peb_fallback`` so the primary and
+        # fallback protocols both enter the obligation job key.
+        path_scan:
+          engine: pygsm
+          task: path_search
+          resource_class: cpu
+          method: GFN2-xTB
+          basis: ""
+          # The first-generation pyGSM xTB backends run gas phase; record the
+          # choice instead of leaving the field unset.
+          solvent: ""
+          parameters: {}
 
     L2:
       profile_id: v5_L2_b973c_wb97mv_v1
@@ -1180,13 +1252,13 @@ v5:
         standard mechanism (B97-3c Opt/OptTS/Freq/IRC, double-ended IRC endpoint
         validation, r2SCAN-3c single-point reference and wB97M-V/def2-TZVPP
         bridge energies)
-      # The TS seed for every approved edge is a product-driven reverse SE-GSM
-      # candidate instead of a relaxed PEB scan.  The profile id is deliberately
-      # unchanged: the minimum/reference jobs (geometry_opt/frequency/SP) keep
-      # their identity, while the changed edge job gets a new job_key from its
-      # job_type/job_spec.  Set ``edge_jobs: [peb_scan]`` (or omit the key, as
-      # pre-V5.1 run configs do) to reproduce the old protocol exactly.
-      edge_jobs: [path_scan]
+      # L2 keeps the relaxed PEB scan as its default edge seed.  The reverse
+      # SE-GSM candidate is opt-in per run config: set
+      # ``v5.levels.L2.edge_jobs: [path_scan]`` (or add that key to a per-row
+      # ``run_config.yaml``) to seed L2 OptTS from pyGSM instead.  An absent
+      # key -- every pre-V5.1 run config -- plans exactly the historical
+      # ``peb_scan`` obligations, so re-planning an in-flight row does not
+      # change its protocol.
       jobs:
         geometry_opt:
           engine: orca
@@ -1205,6 +1277,10 @@ v5:
           method: B97-3c
           basis: ""
           max_cycles: 100
+          # Same default as L3: the saddle is seeded from the edge candidate,
+          # and with a good seed the calculated Hessian is what keeps OptTS on
+          # the intended mode instead of sliding to a minimum.
+          initial_hessian: calculate
           grid: ""
           solvent: ""
           solvent_model: CPCM
@@ -1293,6 +1369,9 @@ v5:
           method: wB97X-D4
           basis: def2-SVP
           max_cycles: 200
+          # L1 is the optional anchor level (not in the batch): a DFT starting
+          # Hessian is expensive, so it keeps the model Hessian unless a run
+          # config sets initial_hessian: calculate explicitly.
           grid: DefGrid3
           scf: TightSCF
           solvent: ""

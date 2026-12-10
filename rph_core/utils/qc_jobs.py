@@ -21,6 +21,7 @@ from rph_core.utils.keyword_translator import KeywordTranslator
 from rph_core.utils.qc_interface import GaussianInterface, XTBInterface
 from rph_core.utils.orca_interface import ORCAInterface, extract_orca_version_from_output
 from rph_core.utils.qc_models import (
+    GsmSearchSpec,
     IRCJobSpec,
     NEBJobSpec,
     QCJobResult,
@@ -76,6 +77,10 @@ def _orca_geom_block(spec: QCJobSpec) -> str:
         or spec.ts_mode is not None
         or spec.recalc_hessian is not None
         or spec.trust is not None
+        or spec.max_step is not None
+        or spec.step is not None
+        or spec.convergence is not None
+        or spec.hess_min_ev is not None
     )
     if spec.max_cycles is None and not has_hessian_controls and not spec.bond_constraints:
         return ""
@@ -94,6 +99,14 @@ def _orca_geom_block(spec: QCJobSpec) -> str:
         lines.append(f"  Recalc_Hess {int(spec.recalc_hessian)}")
     if spec.trust is not None:
         lines.append(f"  Trust {float(spec.trust)}")
+    if spec.max_step is not None:
+        lines.append(f"  MaxStep {float(spec.max_step)}")
+    if spec.step is not None:
+        lines.append(f"  Step {str(spec.step).upper()}")
+    if spec.convergence is not None:
+        lines.append(f"  Convergence {str(spec.convergence).lower()}")
+    if spec.hess_min_ev is not None:
+        lines.append(f"  HESS_MinEV {float(spec.hess_min_ev)}")
     if spec.bond_constraints:
         lines.append("  Constraints")
         for atom_i, atom_j, target in spec.bond_constraints:
@@ -459,6 +472,44 @@ def run_conformer_generate(
             extra=dict(payload),
         )
 
+    if engine in {"etkdg", "rdkit"}:
+        from rph_core.v5.planning.conformer.etkdg_generate import (
+            EtkdgGenerationError,
+            generate_etkdg_ensemble,
+        )
+
+        try:
+            payload = generate_etkdg_ensemble(
+                species=species,
+                obligation=obligation,
+                options=options,
+                directory=directory,
+                config=config,
+                resources=resources,
+            )
+        except EtkdgGenerationError as exc:
+            return QCJobResult(
+                "failed",
+                directory / "raw.xyz",
+                error=str(exc),
+                failure_type=exc.code,
+                extra=dict(exc.extra or {}),
+            )
+        except (OSError, ValueError) as exc:
+            return QCJobResult(
+                "failed",
+                directory / "raw.xyz",
+                error=str(exc),
+                failure_type="etkdg_generation_failed",
+            )
+        return QCJobResult(
+            "complete",
+            Path(payload["raw_xyz"]),
+            output_xyz=Path(payload["raw_xyz"]),
+            output_file=Path(payload["generation_manifest"]),
+            extra=dict(payload),
+        )
+
     if engine != "avgflow":
         return QCJobResult(
             "failed",
@@ -512,12 +563,17 @@ def run_xtb_ensemble(
     timeout: Optional[float] = None,
     max_failure_fraction: float = 0.05,
     gfn_level: int = 2,
+    method: str = "gfn2",
 ) -> Dict[str, Any]:
-    """Relax a batch of conformers with GFN2-xTB, one work dir per frame.
+    """Relax a batch of conformers, one work dir per frame.
 
     ``xtbopt.xyz`` has a fixed name, so every frame *must* own its directory.
     A failed frame is retried once with the configured ``--cycles`` cap; a
     failure fraction above ``max_failure_fraction`` makes the whole batch fail.
+
+    ``method`` is passed to :meth:`XTBInterface.optimize`; ``gfnff`` selects
+    the cheap GFN-FF relaxation used by the ETKDG L4 generation path, while
+    the default ``gfn2`` keeps the historical CPU refinement.
     """
 
     base = Path(directory)
@@ -534,7 +590,7 @@ def run_xtb_ensemble(
         write_xyz(input_xyz, coords, list(symbols), title=conf_id)
         interface = XTBInterface(
             gfn_level=int(gfn_level),
-            solvent=solvent,
+            solvent=(None if str(method).strip().lower().replace("-", "") in {"gfnff", "gff"} else solvent),
             nproc=1,
             config=config,
         )
@@ -546,6 +602,7 @@ def run_xtb_ensemble(
             spin=int(multiplicity),
             timeout=timeout,
             opt_level=opt_level,
+            method=method,
         )
         attempts += 1
         if (not result.success) and retry_cycles:
@@ -557,6 +614,7 @@ def run_xtb_ensemble(
                 timeout=timeout,
                 cycles=int(retry_cycles),
                 opt_level=opt_level,
+                method=method,
             )
             attempts += 1
         optimized = None
@@ -949,4 +1007,34 @@ def resolve_surface_scan_spec(
         nproc=max(1, int(nproc or 1)),
         max_cycles=(None if max_cycles is None else max(1, int(max_cycles))),
         timeout=(None if timeout is None else max(1, int(timeout))),
+    )
+
+
+def run_gsm_search(
+    spec: GsmSearchSpec,
+    product_xyz: Path,
+    driving_coordinates: Sequence[tuple[str, int, int]],
+    expected_symbols: Sequence[str],
+    output_dir: Path,
+    config: Mapping[str, Any],
+    *,
+    step_id: str = "",
+) -> QCJobResult:
+    """Run one product-driven reverse SE-GSM through the shared QC boundary.
+
+    The executable/backend lives in :mod:`rph_core.utils.gsm_interface`; this
+    wrapper exists so V5 planning never imports a process launcher directly and
+    every external QC job has the same entry point family as ORCA/xTB/CREST.
+    """
+
+    from rph_core.utils.gsm_interface import run_reverse_se_gsm
+
+    return run_reverse_se_gsm(
+        product_xyz=Path(product_xyz),
+        driving_coordinates=driving_coordinates,
+        expected_symbols=expected_symbols,
+        directory=Path(output_dir),
+        spec=spec,
+        config=config,
+        step_id=step_id,
     )

@@ -417,7 +417,11 @@ def _first_ts_evidence(
     ts_assets: Sequence[Mapping[str, Any]],
     key: str,
 ) -> tuple[Any, Mapping[str, Any] | None]:
-    for asset in ts_assets:
+    # Same lifecycle rule as ``_collect_frequencies``: a failed or superseded
+    # attempt must not pin a flag for the accepted TS just because its asset id
+    # sorts first.
+    usable = [asset for asset in ts_assets if sources.asset_is_usable(asset)]
+    for asset in usable or list(ts_assets):
         evidence = sources.asset_evidence(asset)
         if key in evidence:
             return evidence.get(key), asset
@@ -428,7 +432,12 @@ def _collect_frequencies(
     ts_assets: Sequence[Mapping[str, Any]],
     manifest_structure: Mapping[str, Any] | None,
 ) -> tuple[list[float] | None, list[float] | None]:
-    for asset in ts_assets:
+    # Retried TS jobs leave failed/superseded attempts in the asset file, and
+    # the deterministic level/job/asset_id order does not know about lifecycle:
+    # a failed attempt's Hessian can sort before the accepted one.  Only a
+    # ``done`` asset describes the TS that was actually selected.
+    usable = [asset for asset in ts_assets if sources.asset_is_usable(asset)]
+    for asset in usable or list(ts_assets):
         evidence = sources.asset_evidence(asset)
         for key in ("frequencies_cm1", "canonical_frequencies_cm1"):
             values = _float_list(evidence.get(key))

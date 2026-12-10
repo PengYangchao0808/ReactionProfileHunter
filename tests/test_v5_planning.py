@@ -135,14 +135,18 @@ def test_profiles_match_config_and_plan_section_five() -> None:
         assert profile["cores_per_worker"] == v5_config["resources"]["cores_per_worker"]
 
     l4 = _profile("L4", config=config)
-    # 2026-12-08 caliber: CREST GFN-FF generation on the CPU, electronic-energy
-    # ranking in the refinement job, r2SCAN-3c ranking single point.  The
-    # AvgFlow GPU generator stays implemented behind ``engine: avgflow``.
+    # 2026-12-10 caliber: ETKDGv3 + GFN-FF generation on the CPU,
+    # electronic-energy ranking in the refinement job, r2SCAN-3c ranking
+    # single point.  CREST and AvgFlow stay behind explicit engine switches.
     assert l4["jobs"]["conformer_generate"]["resource_class"] == "cpu"
-    assert l4["jobs"]["conformer_generate"]["engine"] == "crest"
+    assert l4["jobs"]["conformer_generate"]["engine"] == "etkdg"
     assert l4["jobs"]["conformer_generate"]["parameters"]["target_accepted"] == 256
+    assert l4["jobs"]["conformer_generate"]["parameters"]["fallback_frames"] == 200
     assert l4["jobs"]["conformer_generate"]["parameters"]["preselect_window_kcal"] == 6.0
-    assert l4["jobs"]["conformer_generate"]["parameters"]["ewin_kcal"] == 10.0
+    assert l4["jobs"]["conformer_generate"]["parameters"]["num_conformers"] == 2000
+    assert l4["jobs"]["conformer_generate"]["parameters"]["gfnff"]["opt_level"] == "tight"
+    assert l4["jobs"]["conformer_search"]["parameters"]["stereo_gate"] is False
+    assert l4["jobs"]["conformer_search"]["parameters"]["stereo"]["min_accepted"] == 200
     assert l4["jobs"]["conformer_search"]["resource_class"] == "cpu"
     assert (
         l4["jobs"]["conformer_search"]["retention_rule"]
@@ -213,7 +217,7 @@ def test_load_profile_rejects_unknown_level_and_missing_section() -> None:
     "level, expected_counts",
     [
         ("L4", {"conformer_generate": 2, "conformer_search": 2, "single_point": 2}),
-        ("L3", {"frequency": 3, "peb_scan": 3, "single_point": 9, "ts_opt": 3}),
+        ("L3", {"frequency": 3, "path_scan": 3, "single_point": 9, "ts_opt": 3}),
         (
             "L2",
             {
@@ -237,6 +241,75 @@ def test_plan_jobs_counts(level: str, expected_counts: dict[str, int]) -> None:
     assert len(obligations) == sum(expected_counts.values())
     assert all(item["level"] == level for item in obligations)
     assert all(item["profile_id"] == _profile(level)["profile_id"] for item in obligations)
+
+
+def test_opt_ts_defaults_to_a_calculated_initial_hessian() -> None:
+    """Both OptTS levels ask ORCA for a real starting Hessian by default."""
+
+    from rph_core.utils.qc_jobs import _orca_geom_block
+    from rph_core.v5.planning import executor as executor_module
+
+    for level in ("L2", "L3"):
+        obligations = _plan(level)
+        ts_opt = next(item for item in obligations if item["job_type"] == "ts_opt")
+        assert ts_opt["job_options"]["initial_hessian"] == "calculate"
+        spec = executor_module._qc_spec(
+            ts_opt, resources={"cores_per_worker": 1, "memory_gb_per_worker": 2}
+        )
+        assert spec.initial_hessian == "calculate"
+        block = _orca_geom_block(spec)
+        assert "Calc_Hess true" in block
+        # Frequency / single-point jobs must not inherit the OptTS Hessian.
+        frequency = next(item for item in obligations if item["job_type"] == "frequency")
+        assert "initial_hessian" not in frequency["job_options"]
+
+
+def test_ts_spec_falls_back_to_calc_hess_for_legacy_configs() -> None:
+    """A frozen plan has no ``initial_hessian`` key but must keep Calc_Hess.
+
+    The executor has always requested a calculated starting Hessian for TS
+    jobs; the explicit key only makes that choice configurable and part of the
+    job identity.  An explicit ``model`` must still win.
+    """
+
+    from rph_core.v5.planning import executor as executor_module
+
+    legacy = {
+        "job_type": "ts_opt",
+        "level": "L3",
+        "role": "ts",
+        "job_options": {"engine": "orca", "task": "ts_freq", "method": "XTB2"},
+    }
+    spec = executor_module._qc_spec(legacy, resources={"cores_per_worker": 1})
+    assert spec.initial_hessian == "calculate"
+
+    explicit = dict(legacy)
+    explicit["job_options"] = {**legacy["job_options"], "initial_hessian": "model"}
+    assert executor_module._qc_spec(explicit, resources={"cores_per_worker": 1}).initial_hessian == "model"
+
+    non_ts = {
+        "job_type": "frequency",
+        "level": "L3",
+        "role": "ts",
+        "job_options": {"engine": "orca", "task": "freq", "method": "XTB2"},
+    }
+    assert executor_module._qc_spec(non_ts, resources={"cores_per_worker": 1}).initial_hessian == "model"
+
+
+def test_opt_ts_hessian_is_part_of_the_job_key() -> None:
+    """Flipping the Hessian setting re-keys the OptTS chain, not the references."""
+
+    base = _plan("L2")
+    config = load_config()
+    config["v5"]["levels"]["L2"]["jobs"]["ts_opt"]["initial_hessian"] = "model"
+    changed = api.plan_jobs(_graph(), _profile("L2", config=config))
+
+    def key(obligations: list[dict[str, Any]], job_type: str) -> str:
+        return next(item["job_key"] for item in obligations if item["job_type"] == job_type)
+
+    assert key(base, "ts_opt") != key(changed, "ts_opt")
+    assert key(base, "geometry_opt") == key(changed, "geometry_opt")
+    assert key(base, "single_point") == key(changed, "single_point")
 
 
 def test_plan_jobs_only_plans_approved_pathways() -> None:
@@ -625,6 +698,232 @@ def test_refinement_manifest_mirrors_real_evidence() -> None:
     payload = asset_module.refinement_manifest_payload(dry)
     assert payload["fidelity"] == "v5_stage1_dry_run"
     assert payload["run_id"] is None
+
+
+def test_refinement_manifest_takes_frequencies_from_the_sibling_ts_asset() -> None:
+    """The IRC asset owns the endpoints; the Hessian lives on the TS job.
+
+    Regression: the manifest classified the saddle from the IRC evidence alone,
+    which never carries a frequency block, so every real run was recorded as
+    ``minimum`` with zero imaginary modes and F3 rejected it as
+    ``ts_evidence_invalid``.
+    """
+
+    from rph_core.v5.planning import assets as asset_module
+
+    irc_asset = {
+        "asset_id": "qc_irc",
+        "role": "ts",
+        "step_id": "st_demo",
+        "job_type": "irc",
+        "status": "done",
+        "species_id": None,
+        "geometry_sha256": "b" * 64,
+        "profile_id": "v5_L2_b973c_wb97mv_v1",
+        "level": "L2",
+        "run_id": "v5-20261207T000000Z-abcdef",
+        "synthetic": False,
+        "energy": {"method": "B97-3c"},
+        "evidence": {
+            "irc_endpoints": {"forward": "sp_product", "reverse": "sp_reactant"},
+            "endpoint_ok": True,
+            "identity_ok": True,
+        },
+    }
+    ts_opt_asset = {
+        "asset_id": "qc_tsopt",
+        "role": "ts",
+        "step_id": "st_demo",
+        "job_type": "ts_opt",
+        "status": "done",
+        "geometry_sha256": "b" * 64,
+        "evidence": {
+            "n_imag": 1,
+            "ts_mode_valid": True,
+            "frequencies_cm1": [-432.8, 12.0],
+            "imaginary_frequencies_cm1": [-432.8],
+        },
+    }
+
+    selected = asset_module.select_ts_frequency_evidence(irc_asset, [ts_opt_asset])
+    assert selected is not None and selected["n_imag"] == 1
+
+    payload = asset_module.refinement_manifest_payload(
+        irc_asset, run_id="v5-run-1", frequency_evidence=selected
+    )
+    structure = payload["structures"][0]
+    assert structure["ts_classification"]["stationary_point_class"] == "valid_target_ts"
+    assert structure["ts_classification"]["imaginary_mode_count"] == 1
+    assert structure["frequencies_cm1"] == [-432.8, 12.0]
+    assert structure["imaginary_frequencies_cm1"] == [-432.8]
+
+    # The sibling must belong to the same step: a different step is no evidence.
+    other_step = json.loads(json.dumps(ts_opt_asset))
+    other_step["step_id"] = "st_other"
+    assert asset_module.select_ts_frequency_evidence(irc_asset, [other_step]) is None
+
+
+def test_refinement_manifest_does_not_fabricate_a_minimum() -> None:
+    """No measured Hessian must say ``unclassifiable``, never ``minimum``."""
+
+    from rph_core.v5.planning import assets as asset_module
+
+    irc_asset = {
+        "asset_id": "qc_irc",
+        "role": "ts",
+        "step_id": "st_demo",
+        "job_type": "irc",
+        "status": "done",
+        "geometry_sha256": "c" * 64,
+        "profile_id": "v5_L2_b973c_wb97mv_v1",
+        "level": "L2",
+        "synthetic": False,
+        "energy": {"method": "B97-3c"},
+        "evidence": {
+            "irc_endpoints": {"forward": "sp_product", "reverse": "sp_reactant"},
+            "endpoint_ok": True,
+            "identity_ok": True,
+        },
+    }
+    structure = asset_module.refinement_manifest_payload(irc_asset)["structures"][0]
+    classification = structure["ts_classification"]
+    assert classification["stationary_point_class"] == "unclassifiable"
+    assert classification["imaginary_mode_count"] is None
+    assert "frequencies_cm1" not in structure
+
+
+def test_attach_refinement_manifest_bridges_sibling_frequencies(tmp_path: Path) -> None:
+    """End-to-end: the written sidecar carries the sibling TS frequencies."""
+
+    from rph_core.v5.planning import assets as asset_module
+
+    irc_asset = {
+        "asset_id": "qc_irc",
+        "role": "ts",
+        "step_id": "st_demo",
+        "job_type": "irc",
+        "status": "done",
+        "species_id": None,
+        "geometry_sha256": "d" * 64,
+        "profile_id": "v5_L2_b973c_wb97mv_v1",
+        "level": "L2",
+        "synthetic": False,
+        "energy": {"method": "B97-3c"},
+        "evidence": {
+            "irc_endpoints": {"forward": "sp_product", "reverse": "sp_reactant"},
+            "endpoint_ok": True,
+            "identity_ok": True,
+        },
+    }
+    ts_opt_asset = {
+        "asset_id": "qc_tsopt",
+        "role": "ts",
+        "step_id": "st_demo",
+        "job_type": "ts_opt",
+        "status": "done",
+        "geometry_sha256": "d" * 64,
+        "evidence": {
+            "n_imag": 1,
+            "ts_mode_valid": True,
+            "frequencies_cm1": [-366.3, 20.0],
+            "imaginary_frequencies_cm1": [-366.3],
+        },
+    }
+    relative = asset_module.attach_refinement_manifest(
+        irc_asset, out_dir=tmp_path, sibling_assets=[ts_opt_asset]
+    )
+    assert relative == "assets/qc_irc/refinement_manifest.v1.json"
+    written = json.loads((tmp_path / relative).read_text(encoding="utf-8"))
+    structure = written["structures"][0]
+    assert structure["ts_classification"]["stationary_point_class"] == "valid_target_ts"
+    assert structure["imaginary_frequencies_cm1"] == [-366.3]
+    # The sidecar path is recorded on the asset as before.
+    assert irc_asset["evidence"]["refinement_manifest"] == relative
+    assert any(
+        item["kind"] == "refinement_manifest" for item in irc_asset.get("files", [])
+    )
+
+
+def test_validate_asset_file_warns_on_stale_ts_dependent_geometry() -> None:
+    """A TS dependent must follow the accepted ts_opt geometry.
+
+    Regression: re-seeding a TS re-uses the chemistry job key, so the accepted
+    ``ts_opt`` geometry changes while an already-done ``single_point`` asset can
+    stay ``done`` on the discarded geometry (rows 013/052 of the 2026-12 L2
+    batch).  Its energy then backs a canonical label that describes a structure
+    the run rejected.
+    """
+
+    from rph_core.v5.planning import assets as asset_module
+
+    def _ts_asset(
+        asset_id: str,
+        job_type: str,
+        attempt: int,
+        geometry: str,
+        *,
+        evidence: dict | None = None,
+    ) -> dict:
+        return {
+            "asset_id": asset_id,
+            "level": "L2",
+            "job_type": job_type,
+            "role": "ts",
+            "status": "done",
+            "step_id": "st_demo",
+            "species_id": None,
+            "geometry_sha256": geometry,
+            "engine": "orca",
+            "units": {"energy": "hartree", "distance": "angstrom"},
+            "files": [],
+            "synthetic": False,
+            "evidence": dict(evidence or {}),
+            "energy": {"method": "B97-3c", "hartree": -100.0, "reference": "gas"},
+            "attempt": attempt,
+        }
+
+    accepted = _ts_asset(
+        "qc_tsopt2",
+        "ts_opt",
+        2,
+        "a" * 64,
+        evidence={
+            "frequencies_cm1": [-366.3, 10.0],
+            "imaginary_frequencies_cm1": [-366.3],
+            "ts_mode_valid": True,
+        },
+    )
+    stale_sp = _ts_asset("qc_sp_stale", "single_point", 1, "b" * 64)
+    aligned_sp = _ts_asset("qc_sp_fresh_x", "single_point", 1, "a" * 64)
+    aligned_sp["job_spec"] = "ts_energy"
+
+    payload = asset_module.build_asset_file(
+        run_id="v5-test",
+        profile_id="v5_L2_b973c_wb97mv_v1",
+        graph_id=None,
+        assets=[accepted, stale_sp],
+        level="L2",
+    )
+    report = asset_module.validate_asset_file(payload, None)
+    codes = {warning["code"] for warning in report["warnings"]}
+    assert "stale_ts_dependent_geometry" in codes
+    assert report["ok"] is True
+    flagged = [
+        warning for warning in report["warnings"] if warning["code"] == "stale_ts_dependent_geometry"
+    ]
+    assert [item["asset_id"] for item in flagged] == ["qc_sp_stale"]
+
+    aligned = asset_module.build_asset_file(
+        run_id="v5-test",
+        profile_id="v5_L2_b973c_wb97mv_v1",
+        graph_id=None,
+        assets=[accepted, aligned_sp],
+        level="L2",
+    )
+    report = asset_module.validate_asset_file(aligned, None)
+    assert not [
+        warning for warning in report["warnings"] if warning["code"] == "stale_ts_dependent_geometry"
+    ]
 
 
 def test_run_pending_sqlite_idempotency_and_resume_reuse(tmp_path: Path) -> None:

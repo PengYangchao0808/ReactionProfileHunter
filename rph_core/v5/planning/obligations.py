@@ -57,6 +57,12 @@ _JOB_SPEC_CACHE_FIELDS: tuple[str, ...] = (
     "grid",
     "scf",
     "max_cycles",
+    "initial_hessian",
+    "trust",
+    "max_step",
+    "step",
+    "convergence",
+    "hess_min_ev",
     "timeout",
     "solvent",
     "solvent_model",
@@ -367,6 +373,12 @@ class _Planner:
                 int(self.recompute_epochs.get("thermo", 0)),
                 all_epoch,
             )
+        elif job_type == "path_scan":
+            # The edge seed shares the "search" scope: re-running it after a
+            # PEB fallback (e.g. pyGSM was installed later) re-keys the path job
+            # and, through the dependency-chain key, the OptTS/FREQ/IRC chain --
+            # without forcing the minimum/reference jobs to recompute.
+            salt = max(int(self.recompute_epochs.get("search", 0)), all_epoch)
         else:
             salt = all_epoch
         return salt or None

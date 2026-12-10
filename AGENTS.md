@@ -116,34 +116,92 @@ Rules specific to V5:
   `rph_core/v5/planning/geometry.py` (RDKit embed, map-number -> XYZ order) and
   prior-level `geometry_index.json` files.
 - L4 is **two jobs**: `conformer_generate` + `conformer_search`. The default
-  generation engine is **CREST GFN-FF on CPU** (`engine: crest`): one full
-  search (`crest input.xyz -gff -T <n> --ewin 10`), then a stereo gate and a
-  **6 kcal GFN-FF preselection**; it writes the four-file contract `raw.xyz`,
-  `accepted.xyz`, `stereo.jsonl` and `generation_manifest.json` (raw + accepted
-  hashes, window counts, wall time).  CREST is launched with the species
-  charge/spin, the runtime `--resources` timeout/thread ceiling (never the
-  config default), and a fresh `crest/attempt_NN/` directory per attempt; a
-  timeout or non-zero exit is `crest_search_incomplete` (the partial ensemble
-  stays as a diagnostic), and the 6 kcal preselect anchors on the lowest
-  **stereo-valid** frame. `conformer_search` (CPU) consumes the
-  generation job's `accepted.xyz` (no second raw gate), then runs GFN2-xTB
-  **tight** opt -> unconditional post-opt stereo re-check -> symmetry-aware dedup
+  generation engine is **ETKDGv3 + GFN-FF on CPU** (`engine: etkdg`):
+  `AllChem.ETKDGv3` embeds 2000 seeds (`useRandomCoords=True`, no RDKit RMSD
+  pruning, `enforceChirality=True`), then every seed is relaxed with
+  `xtb --gff --opt tight` in parallel; a **6 kcal GFN-FF preselection** writes
+  the four-file contract `raw.xyz`, `accepted.xyz`, `stereo.jsonl` and
+  `generation_manifest.json`.  The manifest records `stereo_filtered: false`
+  and `stereo_gate: "disabled"`: ETKDG enforces the requested tetrahedral/E/Z
+  stereochemistry at embed time, so the profile intentionally runs without the
+  AvgFlow raw gate and without the post-opt rejection
+  (`v5.levels.L4.jobs.conformer_search.parameters.stereo_gate: false`).  On the
+  138–139 atom test substrates 2000 seeds embed in ~8 min and GFN-FF-relax in
+  ~5 min; the 6 kcal window kept 265 reactant / 443 product frames.  See
+  `docs/V5_L4_ETKDG_WORKFLOW.md`.
+  `conformer_search` (CPU) consumes the generation job's `accepted.xyz`
+  (no second raw gate), then runs GFN2-xTB **tight** opt -> symmetry-aware dedup
   -> 6 kcal candidates -> **electronic-energy ranking** (`retention_rule:
   electronic_energy_only`): no HF-3c/mRRHO layer, `conformers.xyz` holds the
   retained candidates sorted by `E_GFN2`, and `best_conformer.xyz` is the lowest
   one. The L4 `single_point` that follows is ORCA **r2SCAN-3c** on that
-  conformer. A generation job that cannot reach 256 accepted frames fails with
-  `low_stereo_yield`; the CPU hard floor is also 256 (`256–511 low_yield`).
-  The **AvgFlow 64M GPU engine stays implemented** behind `engine: avgflow`
-  (adaptive per-round stereo gate, `max_raw_conformers=16384`, checkpoint/resume,
-  same four-file contract); switching back is a job-spec change,
-  `docs/V5_L4_AVGFLOW_ASSET_ARCHIVE.md` records the model/asset inventory, and
-  `docs/V5_L4_ELECTRONIC_ENERGY_CALIBER.md` is the current L4 caliber.
-  There is **no runtime CREST fallback inside `conformer_search`**; the
-  generation engine is chosen by config only. `rph-c run --class gpu|cpu`
-  executes one node's share (the default L4 share is all CPU); the other class
-  stays pending. A dry-run `conformer_generate` is `skipped`, never a fabricated
-  `done`.
+  conformer.  A short 6 kcal window caused by a GFN-FF collapse does not fail
+  the job: the generator logs `low_yield`, fills to the lowest
+  `fallback_frames: 200` GFN-FF frames, records
+  `preselect_fallback: "lowest_n"`, and the CPU GFN2 stage applies the real
+  energy window; `conformer_search.stereo.min_accepted` is 200 for that
+  fallback (`200–511 low_yield`).  Generation fails only when fewer than 200
+  GFN-FF frames exist.
+  The **CREST GFN-FF engine stays implemented** behind `engine: crest`
+  (iMTD-GC, `--ewin 10`, raw stereo gate) and the **AvgFlow 64M GPU engine**
+  behind `engine: avgflow` (adaptive per-round stereo gate,
+  `max_raw_conformers=16384`, checkpoint/resume); both keep the same four-file
+  contract, and switching is a job-spec change.  There is **no runtime engine
+  fallback inside `conformer_search`**; the generation engine is chosen by
+  config only. `rph-c run --class gpu|cpu` executes one node's share (the
+  default L4 share is all CPU); the other class stays pending. A dry-run
+  `conformer_generate` is `skipped`, never a fabricated `done`.
+- **L3's default edge seed is `path_scan`, a product-driven reverse SE-GSM**
+  (`qc_jobs.run_gsm_search` -> `rph_core/utils/gsm_interface.py`, pyGSM/GFN2-xTB,
+  closed-shell singlet). The planner emits it only when
+  `v5.levels.<level>.edge_jobs` requests it; the shipped defaults request it for
+  L3, while L2 keeps the historical `peb_scan` and opts in per run config with
+  `v5.levels.L2.edge_jobs: [path_scan]`. Every pre-V5.1 per-row
+  `run_config.yaml` has no such key, so re-planning an in-flight calculation
+  keeps `peb_scan` at both levels. The new `v5.pathway` block supplies the search budget and
+  `fallback: peb`; `jobs.peb_scan` is copied into `parameters.peb_fallback`, so
+  both the primary and fallback protocol enter the job key. An open-shell /
+  multi-fragment product or missing drive is recorded as
+  `gsm_unsupported_spin` / its reason and falls back to PEB, never disguised as
+  "GSM failed"; fallback assets record `engine_actual: peb` and the run
+  summary reports `path_search.fallbacks`, and `rph-c plan` warns when pyGSM
+  cannot resolve. The returned `TSnode_0.xyz` is a candidate (`validated_ts:
+  false`) until OptTS/Freq accepts it. pyGSM resolves through
+  `executables.gsm` / `GSM_PATH` / PATH; the host-local install lives in
+  `.v5_local/tools/pygsm-venv` (numpy<2, setuptools<81, `-xyz_output_format
+  multixyz`; see `docs/V5_GSM_INSTALL.md`). After installing it,
+  `rph-c plan --recompute search` re-keys only the path edge and its TS chain.
+- **Both OptTS levels default to a calculated starting Hessian.**
+  `v5.levels.{L3,L2}.jobs.ts_opt.initial_hessian: calculate` renders
+  `%geom Calc_Hess true` through `QCJobSpec.initial_hessian`.  The 2026-12
+  re-run showed the batch's failing OptTS attempts **already ran with
+  `Calc_Hess`**: the failures were seed-limited, and the two problem saddles
+  only converged to a single imaginary mode when a better seed (pyGSM, or the
+  prior-level B97-3c TS geometry) was combined with the Hessian; the same
+  starts without it stopped at a minimum or a partial/soft mode.  Legacy plans
+  without the key keep the historical Calc_Hess fallback for TS tasks, and an
+  explicit `initial_hessian: model` overrides it.  The value is part of the job
+  key, so changing it re-keys the OptTS chain (and its dependents) but not the
+  reference jobs.  L1 keeps the model Hessian (a DFT starting Hessian is
+  expensive and L1 is not in the batch); set it explicitly there when needed.
+- **An invalid reverse-SE-GSM seed retries from the PEB peak with calc_all.**
+  When the `ts_opt` dependency seed came from `path_scan` and the saddle gates
+  reject it (`v5.planning.ts_retry.on_invalid_path_seed: true`), the executor
+  runs the level's `jobs.peb_scan` spec on demand, takes its energy maximum and
+  retries one OptTS with `initial_hessian: calculate`, `recalc_hessian: 1`
+  (ORCA `%geom Calc_Hess true` + `Recalc_Hess 1`, i.e. calc_all) and
+  `max_cycles: 100` (`%geom MaxIter 100`).  The calibration also carries
+  damping: `step: prfo`, `trust: -0.1` (fixed trust radius), `max_step: 0.1`
+  and `hess_min_ev: 0.01` (P-RFO soft-mode floor).  ORCA 6.1.1 has no GDIIS
+  keyword (`Step` only accepts qn/rfo/prfo); `Trust`/`MaxStep` alone do not
+  bind when the step is already below them, while `HESS_MinEV` is what damps
+  the soft mode that kept the row_052 step at 0.0066 au.  With this setting
+  the row_052 PEB retry converged in 23 cycles (`HURRAY`, "gradient
+  overachieved / reasonable displacements") with one imaginary mode
+  (-332.31 cm^-1) and energy -81.2702607 Ha.  The retry is skipped when the
+  path seed was already a PEB fallback, and a config without `ts_retry` keeps
+  the historical frame-sweep/prior-TS chain.  The attempt is recorded under
+  `ts_seed_fallback.policy = "gsm_invalid_peb_calcall"`.
 - The research workbook and its derivatives are **never committed** (public repo):
   local products go to `.v5_local/`; tests use synthetic fixtures only.
 - V5 tests: `pytest -q tests/test_v5_contracts.py tests/test_v5_mechanism.py
@@ -151,7 +209,8 @@ Rules specific to V5:
   tests/test_v5_avgflow_adapter.py tests/test_v5_stereo_filter.py
   tests/test_v5_stereo_postopt.py tests/test_v5_conformer_ensemble.py
   tests/test_v5_thermo_ensemble.py tests/test_v5_l4_real_mocked.py
-  tests/test_v5_crest_generation.py
+  tests/test_v5_etkdg_generation.py
+  tests/test_v5_crest_generation.py tests/test_v5_path_search.py
   tests/test_v5_features.py tests/test_v5_ml.py tests/test_v5_m0_integration.py`;
   the M0 demo is `python scripts/v5/m0_demo.py`. CI also runs the V5
   contract/planning subset.

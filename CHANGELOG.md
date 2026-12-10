@@ -4,6 +4,115 @@
 
 ### Changed
 
+- **The reverse SE-GSM edge seed moved from L2 to L3.** `v5.levels.L3` now
+  declares `edge_jobs: [path_scan]` (plus the `path_scan` job spec) so the fast
+  screening level seeds its XTB2 OptTS from the pyGSM/GFN2 product-driven
+  reverse search, with the L3 `peb_scan` spec still copied into
+  `parameters.peb_fallback` as the executor-level fallback. `v5.levels.L2` went
+  back to its historical `peb_scan` default: the reverse SE-GSM there is now
+  opt-in per run config (`v5.levels.L2.edge_jobs: [path_scan]`). Code defaults
+  in `_LEVEL_JOB_PLAN` stay `peb_scan` for both levels, so every pre-V5.1
+  per-row `run_config.yaml` (no `edge_jobs` key) re-plans exactly as before.
+- **OptTS now requests a calculated starting Hessian by default.**
+  `v5.levels.{L3,L2}.jobs.ts_opt.initial_hessian: calculate` is carried into
+  `job_options` and `QCJobSpec.initial_hessian`, rendering `%geom Calc_Hess
+  true`.  The value was previously hardcoded in `_execute_ts_opt`; it is now
+  config-authoritative and part of the job key (OptTS and its dependents
+  re-key; the reference jobs do not), while plans without the key keep the
+  historical Calc_Hess fallback for TS tasks and `initial_hessian: model` is an
+  explicit override.  The 2026-12 re-run showed the batch's failing attempts
+  already used Calc_Hess — the failures were seed-limited; with a pyGSM
+  (row_035) or prior-level TS (row_052) seed the Hessian is what made the
+  difference between a minimum/soft mode and a converged single imaginary mode.
+  L1 keeps the model Hessian because a DFT starting Hessian is expensive and L1
+  is not in the batch.
+- **An invalid reverse-SE-GSM TS seed now retries from the PEB peak with a
+  calc_all OptTS.**  `v5.planning.ts_retry` (on by default in the shipped
+  config) runs the level's `jobs.peb_scan` spec on demand when the `path_scan`
+  seed fails the saddle gates, then retries with `initial_hessian: calculate`,
+  `recalc_hessian: 1` and `max_cycles: 100` (`%geom Calc_Hess true`,
+  `Recalc_Hess 1`, `MaxIter 100`).  The 2026-12 row_052 re-runs motivated it:
+  the GSM grown-string seed had two imaginary eigenvalues and collapsed to a
+  minimum (-7.36 cm^-1), while the PEB peak + calc_all reached the accepted
+  saddle (-331.78 cm^-1).  The retry is skipped when the path seed was already
+  a PEB fallback; configs without the block keep the old frame-sweep/prior-TS
+  chain.  The retry also carries damping (`step: prfo`, fixed `trust: -0.1`,
+  `max_step: 0.1`, `hess_min_ev: 0.01`): ORCA 6.1.1 has no GDIIS keyword, and
+  `HESS_MinEV` is the knob that damps the soft mode keeping row_052's step
+  above tolerance.  With it the row_052 PEB retry converged in 23 cycles
+  (one imaginary mode -332.31 cm^-1, energy -81.2702607 Ha).
+- **L4's default generation engine is now ETKDGv3 + GFN-FF.** The
+  `conformer_generate` job embeds **2000** seeds with `AllChem.ETKDGv3`
+  (`useRandomCoords=True`, no RDKit RMSD pruning, `enforceChirality=True`),
+  relaxes every seed with `xtb --gff --opt tight` in parallel, and writes the
+  usual four-file contract with a 6 kcal GFN-FF preselection.  ETKDG enforces
+  the requested tetrahedral/E/Z stereochemistry at embed time, so the profile
+  intentionally drops the AvgFlow raw gate **and** the post-opt rejection
+  (`v5.levels.L4.jobs.conformer_search.parameters.stereo_gate: false`);
+  `generation_manifest` records `stereo_filtered: false`,
+  `stereo_gate: "disabled"` and `stereo_gate_reason:
+  "etkdg_enforces_chirality"`, and the refine evidence records
+  `checked: false`.  CREST (`engine: crest`) and AvgFlow (`engine: avgflow`)
+  remain selectable behind explicit job-spec switches and keep the same
+  contract.  Real acceptance on row_067 (138 atoms, 10 cores): 2000/2000 seeds
+  embedded and GFN-FF-relaxed for both species; reactant 265 accepted frames
+  in 766.6 s, product 443 frames in 786.8 s (the same CREST attempt was still
+  running after >17 h).  The real GFN2 `conformer_search` on the 265 reactant
+  frames then finished in 2233.7 s (37 min 14 s) with `stereo.checked: false`
+  and `pass: true`; `qc_asset` ended with 3 done assets and 0 failures.  A
+  short 6 kcal window caused by a GFN-FF collapse does not fail the job: the
+  generator logs `low_yield`, fills to the lowest `fallback_frames: 200`
+  GFN-FF frames, records `preselect_fallback: "lowest_n"`, and lets the CPU
+  GFN2 stage apply the real energy window; `conformer_search.stereo.min_accepted`
+  is 200 for that fallback.  Design and acceptance:
+  `docs/V5_L4_ETKDG_WORKFLOW.md`, `.v5_local/etkdg_acceptance_20261210/`.
+
+- **L2's TS seed is now a product-driven reverse SE-GSM (PEB stays as the
+  fallback).** `v5.levels.L2.edge_jobs: [path_scan]` makes the planner emit a
+  `path_scan` edge job instead of `peb_scan`; the real executor routes it to
+  `qc_jobs.run_gsm_search` → `rph_core/utils/gsm_interface.py`, which runs
+  pyGSM/GFN2-xTB in reverse from the product (`BREAK` for a forward `form`
+  edit, `ADD` for a forward `break`), validates atom order and per-coordinate
+  progress, and publishes the climbing-image `TSnode_0.xyz` as a **candidate**
+  (`validated_ts: false`) that OptTS then refines. The search budget lives in
+  the new `v5.pathway` block and is copied into the job spec, so changing it
+  re-keys the job; the PEB job spec is copied into `parameters.peb_fallback`,
+  so the fallback protocol is part of the job identity too. The whole step
+  must be closed-shell (reactants *and* products), not just the product; an
+  open-shell step, radical, multi-fragment product or missing geometric drive
+  is recorded as `gsm_unsupported_spin` / its explicit reason and routed to
+  PEB, and never reported as "GSM failed". A missing pyGSM executable is a
+  typed `gsm_unavailable` and also falls back. The fallback asset keeps the
+  planned `engine: pygsm` but now records `engine_actual: peb` (and
+  `path_search_actual: peb`), the run summary reports
+  `path_search.fallbacks`, and `rph-c plan` warns when a `path_scan` plan is
+  created without a resolvable pyGSM. The PEB fallback runs at the step's
+  product-side charge/multiplicity instead of the historical edge 0/1 default.
+  `rph-c plan --recompute search` re-keys the path edge (and, through the
+  dependency chain, its OptTS/FREQ/IRC dependents) so a later pyGSM install
+  can redo fallback edges without recomputing the minimum/reference jobs.
+  Path frames are written as `path.NNN.xyz`, so the resumed OptTS frame sweep
+  still discovers them, and the OptTS seed/role/path kinds now match the
+  dry-run contract (`opt_xyz`/`ts_seed`, `path_xyz`, `path_manifest`).
+
+  **In-flight runs are unaffected:** the switch is opt-in per level through
+  `edge_jobs`. Every per-row `run_config.yaml` written before this change
+  (including the frozen batch campaign, which also runs from its own
+  `runtime_6f433b1` snapshot) has no `edge_jobs` key, so re-planning it still
+  plans the same `peb_scan` job types (the frozen runtime's job-key revision
+  predates main; that drift is unrelated to this change -- never re-plan a
+  running row); `edge_jobs: [peb_scan]` is the explicit old protocol and
+  `edge_jobs: []` plans no edge seed (L2 then inherits the prior level's TS,
+  the V5.1 §7.2 option). pyGSM is now installed in a dedicated host-local
+  environment (`docs/V5_GSM_INSTALL.md`; `.v5_local/tools/pygsm-venv`, numpy<2
+  and setuptools<81) and wired through `executables.gsm.path`; a missing
+  executable still degrades to the documented PEB fallback. The real
+  acceptance run passed: reverse SE-GSM on cyclopropane in 23.7 s (7 path
+  nodes) and the L2 `path_scan` executor on the 15-atom fixture in 32.8 s
+  (6 frames, both BREAK drives progressed). pyGSM defaults its path writer to
+  Molden even for `*.xyz`, so the adapter now passes
+  `-xyz_output_format multixyz`.
+
 - **L4's default caliber is CREST GFN-FF + a GFN2 electronic-energy ensemble.**
   `v5.levels.L4` now runs `conformer_generate` with `engine: crest` (CPU,
   `crest -gff --ewin 10`, stereo gate, 6 kcal GFN-FF preselection) and
@@ -124,6 +233,31 @@
 
 ### Fixed
 
+- **`refinement_manifest` classified every real TS as a minimum.** The sidecar
+  rides on the IRC asset (the only one that carries `irc_endpoints`), but the
+  Hessian lives on the sibling `ts_opt`/`frequency` asset of the same step, so
+  deriving the class from "the imaginary-mode count" read zero modes and wrote
+  `stationary_point_class: minimum` for six of the eleven 2026-12 reactions
+  (rows 006/013/027/034/035/052); F3 then rejected every one of them as
+  `ts_evidence_invalid`. `refinement_manifest_payload` now accepts the sibling
+  frequency block (`select_ts_frequency_evidence`), the runner passes the run's
+  done assets, and a sidecar with no measured Hessian records `unclassifiable`
+  instead of claiming a minimum. Existing sidecars can be rebuilt with
+  `scripts/v5/repair_refinement_manifests.py` (dry-run by default).
+- **F3 pooled frequency evidence across retried TS attempts.**
+  `_collect_frequencies` and `_first_ts_evidence` walked the deterministic
+  level/job/asset-id order, which does not know about lifecycle, so a failed
+  attempt with a lower asset id could supply the imaginary-mode block
+  (row_035's failed four-imaginary attempt beat the accepted one-mode TS).
+  Both now consult `status="done"` assets first, consistent with
+  `_endpoint_flag`.
+- **`validate_asset_file` flags stale TS dependents.** A runtime TS re-seed
+  reuses the chemistry job key, so an already-done `single_point`/`frequency`
+  asset can stay `done` on the discarded geometry and its energy then backs the
+  canonical label. The new `stale_ts_dependent_geometry` warning caught rows
+  013/052 of the 2026-12 batch (r2SCAN-3c/wB97M-V single points on the
+  superseded TS geometry, so their published barriers describe a rejected
+  structure).
 - **F3 read the optimization seed, not its result.** `asset_geometry` returned
   the first declared geometry file and the V5 executor writes `input_xyz` before
   `opt_xyz`, so the TS forming distances (and their asynchronicity) were measured
