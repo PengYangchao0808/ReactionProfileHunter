@@ -56,14 +56,16 @@
   "case": "one JSON object per line: id (<entry>/<kind>), args (argv without the program name), applies (checkout = bin/ script, wheel = installed console script), exit, stdout, stderr, creates",
   "stream": "\"-\" for a stream without output; otherwise {\"sha256\", \"kind\" (only \"json\" is written), \"tokens\" (only when non-empty), \"head\" (first excerpt of the normalised text)}",
   "creates": "created files below {RUN}/{STAGE}/{LOCKED}, plus created *empty* directories (trailing /); an empty list means the case wrote nothing at all",
-  "seed": "a seeded case gets these files below {RUN} written before the CLI starts (a previous run); seed_unchanged freezes that every one of them still exists with the same sha256"
+  "seed": "a seeded case gets these files below {RUN} written before the CLI starts (a previous run); seed_unchanged freezes that every one of them still exists with the same sha256",
+  "requires": "a chained case first runs the named case in the same {RUN} (sample chaining: the plan step that writes the obligations the run step reads); the prerequisite's own record is not compared"
  },
  "normalisation": {
   "paths": "any path below {RUN}, {STAGE}, {LOCKED} or below a repository/interpreter/home root -> placeholder + '/'-separated rest",
   "stdout_json": "parsed and compared as data; sha256/byte size of a synthetic input -> <sha256:file>/<bytes:file>",
   "stdout_text": "line endings unified, all whitespace collapsed (terminal width cannot change it)",
-  "stderr": "tracebacks reduced to their final exception line; dependency warnings and clock/date stamped lines dropped",
-  "environment": "PYTHONIOENCODING=utf-8 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 COLUMNS=100 LC_ALL=C; PYTHONPATH/TEMP/TMP passed through"
+  "stderr": "tracebacks reduced to their final exception line; dependency warning lines dropped (RDKit's '[HH:MM:SS] ...' log lines and the warnings module's 'file.py:LINE: ...Warning: ...' lines -- the patterns are anchored to those formats, so a CLI-owned line is never dropped); the stream kind follows the same noise-filtered text as its digest",
+  "environment": "PYTHONIOENCODING=utf-8 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 COLUMNS=100 LC_ALL=C; PYTHONPATH/TEMP/TMP passed through",
+  "run_id": "a per-process run id (v5-<UTC stamp>-<random hex>) -> <RUN_ID> in every stream, like a PID; created paths never contain it"
  },
  "ab": {
   "cases": 102,
@@ -82,51 +84,7 @@
   },
   "default_config_equals_explicit_config": true
  },
- "excluded": [
-  {
-   "id": "rph-c/run-dry-run-sample",
-   "reason": "not deterministic: the dry-run summary echoes run_id = 'v5-<UTC timestamp>-<random hex>', unique per process, so two runs of the same tree differ; the assertion was not loosened",
-   "observed": {
-    "plan_exit": 0,
-    "both_runs": {
-     "exit": [
-      0,
-      0
-     ],
-     "status": [
-      "complete",
-      "complete"
-     ],
-     "dry_run": [
-      true,
-      true
-     ],
-     "executor": [
-      "dry_run",
-      "dry_run"
-     ],
-     "obligations_done": [
-      42,
-      42
-     ],
-     "top_level_entries_of_out": [
-      "assets",
-      "job_state.sqlite",
-      "qc_asset.v1.json",
-      "run_manifest.v1.json"
-     ]
-    },
-    "fields_that_differ_between_two_runs": [
-     "run_id"
-    ],
-    "run_id_examples": [
-     "v5-20261210T165237Z-42c12e",
-     "v5-20261210T165238Z-867d7d"
-    ]
-   },
-   "covered_by": "tests/test_v5_planning.py, tests/test_v5_executor.py (in-process)"
-  }
- ],
+ "excluded": [],
  "deliberate_changes": [
   {
    "date": "2026-12-10",
@@ -207,6 +165,46 @@
     "encoding": "seed/seed_unchanged documented"
    },
    "reason": "review-cli finding 1: inputs are validated before the output directory is prepared; the frozen CLI script itself implements the ordering fix; the ab/preimage block keeps recording the original 102-case freeze"
+  },
+  {
+   "date": "2026-12-11",
+   "kind": "case",
+   "case_ids": [
+    "rph-c/run-dry-run-sample"
+   ],
+   "old": {
+    "excluded": true,
+    "reason": "not deterministic: the dry-run summary echoes run_id = 'v5-<UTC timestamp>-<random hex>', unique per process, so two runs of the same tree differ; the assertion was not loosened"
+   },
+   "new": {
+    "exit": 0,
+    "stdout": "json",
+    "stderr": "empty",
+    "creates": 21,
+    "requires": "rph-c/plan-sample"
+   },
+   "reason": "review-cli finding 2 (Wave 1 Stage 1 / R-2): the engine now redacts the per-process run_id (v5-<UTC stamp>-<random hex> -> <RUN_ID>) and replays the prerequisite rph-c/plan-sample in the same {RUN}, so the dry-run `rph-c run` is deterministic; its exit code, stderr and created files are frozen. --real is never passed. Frozen on the checkout form from 4 replays with identical records; wheel_cli_smoke.py --contract replays it against the installed console script"
+  },
+  {
+   "date": "2026-12-11",
+   "kind": "metadata",
+   "case_ids": [],
+   "old": {
+    "cases": 104,
+    "excluded": [
+     "rph-c/run-dry-run-sample"
+    ],
+    "normalisation.stderr": "tracebacks reduced to their final exception line; dependency warnings and clock/date stamped lines dropped",
+    "encoding": "no requires field"
+   },
+   "new": {
+    "cases": 105,
+    "excluded": [],
+    "normalisation.stderr": "tracebacks reduced to their final exception line; dependency warning lines dropped (RDKit's '[HH:MM:SS] ...' log lines and the warnings module's 'file.py:LINE: ...Warning: ...' lines -- the patterns are anchored to those formats, so a CLI-owned line is never dropped); the stream kind follows the same noise-filtered text as its digest",
+    "normalisation.run_id": "a per-process run id (v5-<UTC stamp>-<random hex>) -> <RUN_ID> in every stream, like a PID; created paths never contain it",
+    "encoding": "requires documented (sample chaining)"
+   },
+   "reason": "review-cli finding 3 (Wave 1 Stage 1 / R-3) and finding 2 (R-2): the stderr noise filter is anchored to the two dependency formats (RDKit '[HH:MM:SS] ...' lines, warnings module 'file.py:LINE: ...Warning: ...' lines) so a CLI-owned line such as 'rph-c: Warning: ...' is never dropped, and the stream kind follows the noise-filtered text; a run-id redaction rule and the `requires` chaining were added. No existing expectation changed: 104 of 104 frozen cases replayed identically with the modified engine; the ab/preimage block keeps recording the original 102-case freeze"
   }
  ],
  "cases": [
@@ -235,6 +233,7 @@
   {"id":"rph-c/help-recheck","args":["recheck","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"3d2d6fab6f73a8abe13f0a7f7cef9ff2eef9c8036eae3bfd5920b01d3646e8fb","tokens":["usage"],"head":"usage: rph-c recheck [-h] --run RUN [--obligation OBLIGATION] [--apply |"},"stderr":"-","creates":[]},
   {"id":"rph-c/plan-sample","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
   {"id":"rph-c/plan-sample-default-config","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--json"],"applies":["checkout"],"note":"checkout-only: without --config the checkout's config/defaults.yaml is resolved relative to the source tree, which an installed CLI cannot see","exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
+  {"id":"rph-c/run-dry-run-sample","args":["run","--graph","{STAGE}/synthetic_graph.json","--obligations","{RUN}/plan/obligations.json","--out","{RUN}/run","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"requires":"rph-c/plan-sample","note":"dry-run executor (the default); --real is never passed; the per-process run_id is redacted by the engine before the stdout digest is taken","exit":0,"stdout":{"sha256":"f81fbae2a77f27997177ed1ba79ce8e65548d9bc7663f77ba2173fcab3ff0849","kind":"json","head":"{ \"asset_file\": \"{RUN}/run/qc_asset.v1.json\", \"command\": \"run\", \"counts\""},"stderr":"-","creates":["{RUN}/run/assets/qc_023d4cb09d59/refinement_manifest.v1.json","{RUN}/run/assets/qc_0546bb9c1e3e/refinement_manifest.v1.json","{RUN}/run/assets/qc_3dffd0aebc8e/refinement_manifest.v1.json","{RUN}/run/assets/qc_418475fc9c7d/refinement_manifest.v1.json","{RUN}/run/assets/qc_56a71f61c215/refinement_manifest.v1.json","{RUN}/run/assets/qc_6b09e170e0c6/refinement_manifest.v1.json","{RUN}/run/assets/qc_6b21f5c469c2/refinement_manifest.v1.json","{RUN}/run/assets/qc_84ad2c81de92/refinement_manifest.v1.json","{RUN}/run/assets/qc_86de8dbae676/refinement_manifest.v1.json","{RUN}/run/assets/qc_8943b0af2bd8/refinement_manifest.v1.json","{RUN}/run/assets/qc_9fd6762fb870/refinement_manifest.v1.json","{RUN}/run/assets/qc_baf373f92053/refinement_manifest.v1.json","{RUN}/run/assets/qc_c1305d63169d/refinement_manifest.v1.json","{RUN}/run/assets/qc_c4e06c6f1330/refinement_manifest.v1.json","{RUN}/run/assets/qc_c55d7a38c3c8/refinement_manifest.v1.json","{RUN}/run/assets/qc_e2f973480a3e/refinement_manifest.v1.json","{RUN}/run/assets/qc_e9a91d3031ad/refinement_manifest.v1.json","{RUN}/run/assets/qc_f7051407eaeb/refinement_manifest.v1.json","{RUN}/run/job_state.sqlite","{RUN}/run/qc_asset.v1.json","{RUN}/run/run_manifest.v1.json"]},
   {"id":"rph-c/missing-arg","args":["plan","--graph","{STAGE}/synthetic_graph.json","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"eb96f0bd2ff25362da993c0f3cb982ad4cd9ffc411bbaa28ba3b16d1701af224","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
   {"id":"rph-c/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"66d966e8f4c86617ef0fce99cfa4f15f39fb5761ecdb4602c91861fa38d2d2ff","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... rph-c: error: argument c"},"creates":[]},
   {"id":"rph-c/invalid-choice","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L9","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"d45667f5d1569d7a9eeea03fbae1ccbfb56182ec993cc0d8f7f1001c4d39b806","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},

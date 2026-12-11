@@ -31,8 +31,16 @@ What one case freezes (one line of the golden file)
     whitespace collapsed (so terminal width cannot change the digest).
 ``stderr``
     Error-class ``tokens`` (``forbidden_writer``, ``usage``, ...) and ``sha256``
-    of the CLI-owned text: absolute paths, PIDs and tracebacks are normalised,
-    dependency warnings and clock-stamped log lines are dropped.
+    of the CLI-owned text: absolute paths, PIDs and tracebacks are normalised
+    and dependency warning lines are dropped -- RDKit's ``[HH:MM:SS] ...`` log
+    lines and the ``warnings`` module's ``file.py:LINE: ...Warning: ...`` lines.
+    The patterns are anchored to those two formats, so a CLI-owned line is never
+    dropped, whatever it says (``rph-c: Warning: ...`` survives).  The ``kind``
+    of a stream follows the same noise-filtered text as its digest: a stream
+    that holds nothing but dependency noise is ``empty``.
+``run_id``
+    A per-process run id (``v5-<UTC stamp>-<random hex>``, unique per process)
+    is replaced by ``<RUN_ID>`` in every stream, exactly like a PID.
 ``creates``
     Every file (and every *empty* directory) the case created below ``{RUN}``,
     ``{STAGE}`` or ``{LOCKED}``.  An empty list is the frozen promise "zero
@@ -42,6 +50,10 @@ What one case freezes (one line of the golden file)
     previous run of the command); ``seed_unchanged`` freezes that every seeded
     file still exists with the same sha256 afterwards.  Both are encoded only
     for seeded cases.
+``requires``
+    A chained case first runs the named case in the same ``{RUN}`` (sample
+    chaining: the plan step that writes the obligations a later ``run`` reads).
+    The prerequisite's own record is not compared; it is frozen as its own case.
 
 ``CONTRACT_ENCODING`` documents the compact on-disk form; ``decode_case``
 turns a golden line back into a :class:`Case` plus its expectation.
@@ -779,14 +791,21 @@ _CHAIN_HEADERS = (
     "During handling of the above exception, another exception occurred:",
     "The above exception was the direct cause of the following exception:",
 )
-#: Lines that carry no CLI contract: dependency warnings and clock-stamped log
-#: lines (RDKit's ``[HH:MM:SS] WARNING``, ``logging`` asctime, ...).
+#: Lines that carry no CLI contract: dependency warnings.  Both patterns are
+#: anchored to the format that emits them, so they cannot match a CLI-owned
+#: line that merely mentions a warning, a clock time or a date:
+#:   * RDKit's log prefix: ``[HH:MM:SS] WARNING: ...``
+#:   * the Python ``warnings`` module: ``<file>.py:<line>: <Category>Warning: ...``
+#: (review-cli finding F3: the former unanchored ``Warning`` / ``HH:MM:SS`` /
+#: ``YYYY-MM-DD`` rules dropped ``rph-c: Warning: ...`` as well).
 _NOISE = (
-    re.compile(r"\b\w*Warning\b"),
-    re.compile(r"\b\d{2}:\d{2}:\d{2}\b"),
-    re.compile(r"\b\d{4}-\d{2}-\d{2}\b"),
+    re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s"),
+    re.compile(r"^\s*\S+\.py:\d+:\s*\w*Warning\b"),
 )
 _PID = re.compile(r"\bpid=\d+")
+#: A run id of :func:`rph_core.v5.contracts.new_run_id`:
+#: ``<prefix>-<YYYYMMDDTHHMMSSZ>-<6 hex>``, unique per process.
+_RUN_ID = re.compile(r"\b[A-Za-z][A-Za-z0-9_]*-\d{8}T\d{6}Z-[0-9a-f]{6}\b")
 _WHITESPACE = re.compile(r"\s+")
 _ABSOLUTE_PATH_LEAK = re.compile(
     r"(?<![\w<>])['\"(]?[A-Za-z]:[\\/][\w.\-]+|(?<![\w<>./-])/(?:home|Users|tmp|var|mnt|opt|usr)/"
@@ -907,10 +926,13 @@ class Normaliser:
         for sha256, (label, _size) in self.fingerprints.items():
             # CLIs log the sha256 (or its first 12 hex digits) of an input.
             value = value.replace(sha256, f"<sha256:{label}>").replace(sha256[:12], f"<sha256:{label}>")
-        return _PID.sub("pid=<PID>", value)
+        value = _PID.sub("pid=<PID>", value)
+        # The run id is unique per process (UTC stamp + random suffix); it is an
+        # identity, not a contract, so every stream digests it as one token.
+        return _RUN_ID.sub("<RUN_ID>", value)
 
     def strict_text(self, value: str) -> str:
-        """Paths/PIDs replaced, line endings unified, whitespace collapsed."""
+        """Paths / PIDs / run ids replaced, line endings unified, whitespace collapsed."""
 
         return _WHITESPACE.sub(" ", self.string(value.replace("\r\n", "\n").replace("\r", "\n"))).strip()
 
@@ -955,18 +977,24 @@ class Normaliser:
 
         ``sha256`` is the contract digest (JSON: semantic; text: whitespace
         collapsed; stderr: tracebacks collapsed and dependency noise dropped).
-        ``strict_sha256`` only replaces paths/PIDs and is used for the A/B of
-        the freeze, where both trees run in the very same environment.
+        ``strict_sha256`` only replaces paths/PIDs/run ids and is used for the A/B
+        of the freeze, where both trees run in the very same environment.
+
+        ``kind`` is decided on the same noise-filtered text as ``sha256``
+        (review-cli finding F3: deciding it on the raw stream reported a
+        dependency warning on an otherwise empty stderr as ``empty -> text``
+        although both digests were identical).  ``noise_lines`` counts the
+        lines the filter dropped; it is a diagnostic and is never frozen.
         """
 
         strict = self.strict_text(raw)
         contract = self.contract_text(raw, drop_noise=True)
-        stripped = raw.strip()
-        if not stripped:
+        noise_lines = sum(1 for line in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n") if _is_noise(line))
+        if not contract:
             kind, sha = "empty", digest("")
         else:
             try:
-                document = json.loads(stripped)
+                document = json.loads(raw.strip())
             except ValueError:
                 kind, sha = "text", digest(contract)
             else:
@@ -977,6 +1005,7 @@ class Normaliser:
             "strict_sha256": digest(strict),
             "head": contract[:160],
             "tokens": tokens(raw),
+            "noise_lines": noise_lines,
         }
 
 
@@ -1110,6 +1139,7 @@ class Replayer:
         roots: Mapping[str, Sequence[Path | str]] | None = None,
         lock: LockFactory = inprocess_lock,
         timeout: float = 300.0,
+        table: Mapping[str, Case] | None = None,
     ):
         self.launcher = launcher
         self.stage = Path(stage)
@@ -1120,6 +1150,9 @@ class Replayer:
             self.roots.setdefault(token, []).extend(paths)
         self.lock = lock
         self.timeout = timeout
+        #: id -> case, for the prerequisites of chained cases (``Case.requires``);
+        #: :func:`replay_all` fills it from the replayed table when empty.
+        self.table: dict[str, Case] = dict(table or {})
 
     def _execute(self, command: Sequence[str], cwd: Path) -> tuple[int | None, bool, str, str, float]:
         started = time.monotonic()
@@ -1219,11 +1252,25 @@ class Replayer:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(seed_content(relative), encoding="utf-8")
         paths = {RUN: run_dir, STAGE: self.stage, LOCKED: self.work / (slug + "__locked")}
+        if case.requires is not None:
+            # Sample chaining: the prerequisite (for example the plan step that
+            # writes the obligations a later ``run`` reads) runs first in the
+            # same ``{RUN}``, so its outputs are the "before" state of the case
+            # under test and are never reported as its side effects.  The
+            # prerequisite's own record is not compared here; it is frozen as
+            # its own case.
+            self._one(self._prerequisite(case), paths)
         record, raw, leaks = self._one(case, paths)
         record["_raw"] = raw
         record["_paths"] = {"run": str(run_dir), "locked": str(paths[LOCKED])}
         record["_leaks"] = leaks
         return record
+
+    def _prerequisite(self, case: Case) -> Case:
+        required = case.requires
+        if required is None or required not in self.table:
+            raise KeyError(f"{case.id} requires {required!r}, which is not part of this replay")
+        return self.table[required]
 
 
 def replay_all(
@@ -1235,6 +1282,9 @@ def replay_all(
     """Replay every case (a small thread pool: the work is process start-up)."""
 
     table = list(cases)
+    if not replayer.table:
+        # A chained case looks its prerequisite up in the replayed table.
+        replayer.table = {case.id: case for case in table}
     if workers is None:
         workers = min(6, max(1, os.cpu_count() or 1))
     if workers <= 1:
@@ -1313,6 +1363,8 @@ CONTRACT_ENCODING = {
                "an empty list means the case wrote nothing at all",
     "seed": "a seeded case gets these files below {RUN} written before the CLI starts (a previous run); "
             "seed_unchanged freezes that every one of them still exists with the same sha256",
+    "requires": "a chained case first runs the named case in the same {RUN} (sample chaining: the plan step "
+                "that writes the obligations the run step reads); the prerequisite's own record is not compared",
 }
 
 
@@ -1376,6 +1428,7 @@ def decode_case(item: Mapping[str, Any]) -> tuple[Case, dict[str, Any]]:
         applies=tuple(item.get("applies", ())),
         note=item.get("note", ""),
         seed=tuple(item.get("seed", ())),
+        requires=item.get("requires"),
     )
     expect = {
         "exit": item["exit"],

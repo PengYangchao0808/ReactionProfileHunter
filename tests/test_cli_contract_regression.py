@@ -14,6 +14,11 @@ What is replayed here (checkout form, ``python bin/<entry> ...``):
   every subcommand ``--help``, one synthetic business sample, a missing required
   argument, an unknown subcommand, a nonexistent input, a malformed input, and a
   data root owned by a live ``rph-serve`` lock;
+* ``rph-c run`` -- the dry-run executor (``--real`` is never passed), frozen
+  since 2026-12-11: the per-process ``run_id`` is redacted by the engine and
+  the case chains ``rph-c/plan-sample`` in the same ``{RUN}`` to obtain its
+  obligations (review-cli finding 2; the re-freeze is recorded in the golden's
+  ``deliberate_changes``);
 * ``rph-serve`` -- ``--help``, every subcommand ``--help`` and argument failures
   only; ``serve`` is never started (the port of every case that names it is kept
   bound by the replayer);
@@ -42,6 +47,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -136,6 +142,8 @@ def _failure_message(case: engine.Case, expect: dict[str, Any], record: dict[str
             *[f"  - {problem}" for problem in problems],
             f"  frozen        : exit={expect['exit']} creates={expect['creates']}",
             f"  actual        : exit={record['exit']} creates={record['creates']}",
+            f"  noise dropped : stdout={record['stdout'].get('noise_lines', 0)} stderr={record['stderr'].get('noise_lines', 0)}"
+            " (dependency lines; never part of a digest)",
             f"  hint          : {_triage_hint()}",
             f"  golden        : {GOLDEN}",
         ]
@@ -230,10 +238,64 @@ def test_every_entry_has_help_and_failure_cases_and_never_a_real_compute_flag() 
 
 
 def test_excluded_cases_are_recorded_with_a_reason() -> None:
+    """Any case left outside the gate must be listed with a reason -- today there is none.
+
+    ``rph-c/run-dry-run-sample`` was the single exclusion of the 2026-12-10
+    freeze (its per-process ``run_id`` made it non-deterministic).  Since
+    2026-12-11 the engine redacts the run id and the case is frozen
+    (review-cli finding 2), so the list must stay empty.
+    """
+
     for item in CONTRACT.get("excluded", []):
         assert item["id"] not in BY_ID, item["id"]
         assert item["reason"].strip()
-    assert [item["id"] for item in CONTRACT["excluded"]] == ["rph-c/run-dry-run-sample"]
+    assert CONTRACT.get("excluded", []) == []
+    assert engine.run_table_drift(CONTRACT, engine.build_cases()) == []
+
+
+def test_rph_c_run_dry_run_sample_freezes_exit_stderr_and_created_files(replayed: dict[str, dict[str, Any]]) -> None:
+    """Review-cli finding 2 (R-2): the dry-run ``rph-c run`` is part of the gate.
+
+    While the case was excluded, a change of its exit code, of its stderr or of
+    the files it creates was invisible to this module.
+    """
+
+    case, expect = BY_ID["rph-c/run-dry-run-sample"]
+    assert case.requires == "rph-c/plan-sample", case.requires
+    assert case.applies == ("checkout", "wheel")
+    assert "--real" not in case.argv
+    assert expect["exit"] == 0, expect
+    assert expect["stdout"]["kind"] == "json", expect
+    assert expect["stderr"]["kind"] == "empty" and expect["stderr"]["sha256"] == engine.EMPTY_SHA256, expect
+    assert expect["creates"], "the dry run writes its run directory"
+    assert all(path.startswith("{RUN}/run/") for path in expect["creates"]), expect["creates"]
+    assert {"job_state.sqlite", "qc_asset.v1.json", "run_manifest.v1.json"} <= {
+        path.rsplit("/", 1)[-1] for path in expect["creates"]
+    }, expect["creates"]
+    record = replayed[case.id]
+    problems = engine.compare(expect, record)
+    assert not problems, _failure_message(case, expect, record, problems)
+    summary = json.loads(record["_raw"]["stdout"])
+    assert summary["dry_run"] is True and summary["executor"] == "dry_run", summary
+    assert summary["status"] == "complete", summary
+    assert summary["counts"]["done"] == len(summary["obligations"]) == 42, summary["counts"]
+    # the redaction is really exercised: every process prints its own run id
+    assert re.fullmatch(engine._RUN_ID, summary["run_id"]), summary["run_id"]
+    assert "<RUN_ID>" in record["_raw"]["stdout_contract"]
+    # only the run step's own files are side effects; the chained plan step is the before state
+    assert "{RUN}/plan/obligations.json" not in record["creates"]
+    assert (Path(record["_paths"]["run"]) / "plan" / "obligations.json").is_file()
+
+
+def test_every_chained_case_names_a_frozen_prerequisite_replayable_in_the_same_form() -> None:
+    for case, _expect in FROZEN:
+        if case.requires is None:
+            continue
+        assert case.requires in BY_ID, (case.id, case.requires)
+        prerequisite, _prerequisite_expect = BY_ID[case.requires]
+        assert prerequisite.entry == case.entry, case.id
+        assert set(case.applies) <= set(prerequisite.applies), case.id
+    assert [case.id for case, _expect in FROZEN if case.requires is not None] == ["rph-c/run-dry-run-sample"]
 
 
 # ---------------------------------------------------------------------------
@@ -361,14 +423,86 @@ def test_tracebacks_are_reduced_to_their_final_exception_line() -> None:
 def test_dependency_noise_is_dropped_but_cli_lines_survive() -> None:
     text = "\n".join(
         [
-            "[10:15:36] WARNING: could not number RCODE",
-            "DeprecationWarning: foo is deprecated",
+            "[10:15:36] WARNING: could not number RCODE",  # RDKit log line
+            r"C:\venv\Lib\site-packages\rdkit\chem\rdmolops.py:12: DeprecationWarning: foo is deprecated",
+            "rdkit/chem/rdmolops.py:12: UserWarning: bar",  # warnings module, relative path
             "ERROR rph_features.cli: contract error: reaction graph has schema_version=None",
         ]
     )
-    assert "contract error" in engine.Normaliser({}).contract_text(text, drop_noise=True)
-    assert "WARNING" not in engine.Normaliser({}).contract_text(text, drop_noise=True)
-    assert "WARNING" in engine.Normaliser({}).contract_text(text)  # strict form keeps it
+    dropped = engine.Normaliser({}).contract_text(text, drop_noise=True)
+    assert "contract error" in dropped
+    assert "could not number RCODE" not in dropped
+    assert "foo is deprecated" not in dropped
+    assert "UserWarning" not in dropped
+    assert "could not number RCODE" in engine.Normaliser({}).contract_text(text)  # strict form keeps it
+    assert "foo is deprecated" in engine.Normaliser({}).contract_text(text)
+
+
+def test_noise_filter_never_drops_a_cli_owned_line() -> None:
+    """Review-cli finding F3 (R-3): a CLI line that mentions a warning, a clock time or a date is contract.
+
+    The 2026-12-10 filter dropped every *line* containing ``Warning``, ``HH:MM:SS`` or ``YYYY-MM-DD``,
+    so ``rph-c: Warning: ...`` printed next to a contract error was invisible.
+    Only the two anchored dependency formats are noise (previous test).
+    """
+
+    normaliser = engine.Normaliser({})
+    owned = [
+        "rph-c: Warning: contract file not found: obligations.json",
+        "WARNING rph_core.utils.x: deprecated option used at 12:00:00",
+        "ERROR rph_c.cli: run started 2026-12-11 08:00:00",
+        "DeprecationWarning: a bare warning line has no dependency prefix and stays visible",
+    ]
+    for line in owned:
+        assert normaliser.contract_text(line, drop_noise=True) == normaliser.contract_text(line), line
+    assert normaliser.stream("\n".join(owned))["noise_lines"] == 0
+    # a dependency line next to a CLI line: only the dependency line goes
+    mixed = normaliser.stream("[10:15:36] WARNING: could not number RCODE\n" + owned[0] + "\n")
+    assert mixed["kind"] == "text"
+    assert mixed["sha256"] == normaliser.stream(owned[0])["sha256"]
+    assert mixed["noise_lines"] == 1
+    assert normaliser.contract_text("[10:15:36] WARNING: could not number RCODE\n" + owned[0], drop_noise=True) == (
+        "rph-c: Warning: contract file not found: obligations.json"
+    )
+
+
+def test_stream_kind_follows_the_noise_filtered_text() -> None:
+    """Review-cli finding F3 (R-3): ``kind`` and ``sha256`` describe the same text.
+
+    ``kind`` used to be read from the raw stream and the digest from the filtered
+    text, so a dependency warning on an otherwise empty stderr was reported as
+    ``kind empty -> text`` although both digests were identical.
+    """
+
+    normaliser = engine.Normaliser({})
+    noise_only = normaliser.stream("[10:15:36] WARNING: could not number RCODE\n")
+    assert noise_only["kind"] == "empty"
+    assert noise_only["sha256"] == engine.EMPTY_SHA256
+    assert noise_only["strict_sha256"] != engine.EMPTY_SHA256  # the strict form keeps the noise
+    assert noise_only["tokens"] == [] and noise_only["noise_lines"] == 1
+    assert engine.encode_stream(noise_only) == "-"
+    assert engine.compare(engine.decode_stream("-"), noise_only) == []
+    whitespace = normaliser.stream("  \r\n\x0c\n")
+    assert whitespace["kind"] == "empty" and whitespace["sha256"] == engine.EMPTY_SHA256
+    assert normaliser.stream('{"a": 1}')["kind"] == "json"
+
+
+def test_normaliser_masks_the_per_process_run_id() -> None:
+    """Review-cli finding 2 (R-2): ``rph-c run`` echoes a run id that is unique per process."""
+
+    normaliser = _normaliser()
+    assert normaliser.string('"run_id": "v5-20261211T140953Z-916ad6"') == '"run_id": "<RUN_ID>"'
+    assert normaliser.string("run v5-20261210T165238Z-867d7d done") == "run <RUN_ID> done"
+    # identities that merely look similar stay part of the contract
+    assert normaliser.string("v5-20261211T140953Z-916ad") == "v5-20261211T140953Z-916ad"
+    assert normaliser.string("rg_v5_planning_fixture v5_L2_r2scan3c_irc_v1") == "rg_v5_planning_fixture v5_L2_r2scan3c_irc_v1"
+    first = normaliser.stream('{"run_id": "v5-20261211T140953Z-916ad6", "status": "complete"}')
+    second = normaliser.stream('{"run_id": "v5-20261210T165238Z-867d7d", "status": "complete"}')
+    assert first["kind"] == second["kind"] == "json"
+    assert first["sha256"] == second["sha256"]
+    # like a PID, the run id is an identity in both forms: the strict digest (the
+    # A/B digest of a freeze) does not see it either
+    assert first["strict_sha256"] == second["strict_sha256"]
 
 
 def test_json_is_compared_as_data_not_as_text() -> None:

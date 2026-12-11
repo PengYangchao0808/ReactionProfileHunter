@@ -489,22 +489,36 @@ def _check_isolation(python: Path, absent: list[str], *, cwd: Path) -> dict[str,
     return {"absent": absent, "ok": True}
 
 
-def _check_installed_from_wheel(python: Path, *, cwd: Path, wheel: Path) -> dict[str, Any]:
+def _check_installed_from_wheel(python: Path, *, cwd: Path, venv: Path) -> dict[str, Any]:
+    """``rph_core`` must be imported from *venv*, the environment that received the wheel.
+
+    The venv is passed in explicitly (absolute): a wheel file carries no
+    information about where it was installed.  Deriving the root from the
+    wheel's directory (``wheel.parent.parent``) made the "inside the venv" half
+    of this isolation proof true only for the author's directory layout and
+    reported ``wheel import check failed`` for every profile as soon as
+    ``--wheel`` pointed somewhere else (review-cli finding F4).
+    """
+
     script = (
-        "import json, pathlib, sys\n"
+        "import json, os, pathlib, sys, sysconfig\n"
         "import rph_core, rph_service\n"
         "import rph_core.utils.write_guard as guard\n"
         "from importlib.metadata import version\n"
-        "root = pathlib.Path(sys.argv[1]).resolve()\n"
+        "venv = pathlib.Path(sys.argv[1]).resolve()\n"
         "checkout = pathlib.Path(sys.argv[2]).resolve()\n"
+        "purelib = pathlib.Path(sysconfig.get_paths()['purelib']).resolve()\n"
         "module_path = pathlib.Path(rph_core.__file__).resolve()\n"
-        "assert checkout not in module_path.parents, module_path\n"
-        "assert root in module_path.parents, (root, module_path)\n"
+        "assert checkout not in module_path.parents, ('imported from the source checkout', module_path)\n"
+        "assert venv in module_path.parents, ('imported from outside the venv', venv, module_path)\n"
+        "assert module_path.parent == purelib / 'rph_core', ('not installed in site-packages', purelib, module_path)\n"
+        "same = lambda a, b: os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(os.path.normpath(str(b)))\n"
+        "assert same(sys.prefix, venv), ('interpreter is not the venv', sys.prefix, venv)\n"
         "print(json.dumps({'version': version('reaction-profile-hunter'),\n"
         "                  'module': str(module_path),\n"
         "                  'guard': str(pathlib.Path(guard.__file__).resolve())}))\n"
     )
-    result = _run([str(python), "-c", script, str(wheel.parent.parent), str(ROOT)], cwd=cwd)
+    result = _run([str(python), "-c", script, str(venv.resolve()), str(ROOT)], cwd=cwd)
     _require(result.returncode == 0, f"wheel import check failed: {_tail(result.stderr)}")
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     _require(payload["guard"].endswith("write_guard.py"), payload["guard"])
@@ -792,7 +806,7 @@ def _profile_report(
     cwd = work / "run" / name
     cwd.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {"extras": extras, "venv": str(venv)}
-    report["installed"] = _check_installed_from_wheel(python, cwd=cwd, wheel=wheel)
+    report["installed"] = _check_installed_from_wheel(python, cwd=cwd, venv=venv)
     report["isolation"] = _check_isolation(python, list(spec["absent_modules"]), cwd=cwd)
     domain_tools = [tool for tool in spec["tools"] if tool in DOMAIN_TOOLS]
     report["samples"] = _run_samples(venv, domain_tools, stage, cwd=cwd)
@@ -865,7 +879,7 @@ def _full_profile_report(
     _require(all(code == 0 for code in help_results.values()), help_results)
     report["help_exit_codes"] = help_results
     report["samples"] = _run_samples(venv, ["rph-p", "rph-c", "rph-f", "rph-t"], stage, cwd=cwd)
-    report["installed"] = _check_installed_from_wheel(python, cwd=cwd, wheel=wheel)
+    report["installed"] = _check_installed_from_wheel(python, cwd=cwd, venv=venv)
     if contract is not None:
         engine, table = contract
         try:
