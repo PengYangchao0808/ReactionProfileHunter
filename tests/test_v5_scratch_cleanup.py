@@ -69,6 +69,23 @@ def test_orca_scratch_is_dropped_but_output_and_xyz_survive(tmp_path: Path) -> N
     assert (job / "opt.xyz").is_file()
 
 
+def test_prune_run_infers_search_when_accepted_xyz_is_present(tmp_path: Path) -> None:
+    # The search job consumes accepted.xyz, so its job dir contains both the
+    # seed bank and opt/conf_*; the inference must not classify it as
+    # conformer_generate (which would leave the per-conformer tree behind).
+    run = tmp_path / "run"
+    search = run / "work/jobs/ob_search"
+    _touch(search / "accepted.xyz")
+    _touch(search / "conformers.xyz")
+    _touch(search / "opt/conf_0000/xtbopt.xyz")
+
+    summary = scratch_cleanup.prune_run_scratch(run)
+
+    assert not (search / "opt/conf_0000").exists()
+    assert (search / "conformers.xyz").is_file()
+    assert summary["removed_bytes"] > 0
+
+
 def test_prune_run_scratch_infers_job_types(tmp_path: Path) -> None:
     run = tmp_path / "run"
     generate = run / "work/jobs/ob_generate"

@@ -83,14 +83,17 @@ def prune_job_scratch(job_dir: Path, job_type: str) -> dict[str, Any]:
 
 
 def _infer_job_type(job_dir: Path) -> str:
+    # Order matters: the conformer_search job also carries ``accepted.xyz``
+    # (it is the seed bank it consumes), so the search markers must be checked
+    # before the generation marker or its ``opt/conf_*`` tree would survive.
+    if (job_dir / "opt").is_dir() or (job_dir / "conformers.xyz").is_file():
+        return "conformer_search"
     if (
         (job_dir / "gfnff").is_dir()
         or (job_dir / "generation_manifest.json").is_file()
-        or (job_dir / "accepted.xyz").is_file()
+        or (job_dir / "stereo.jsonl").is_file()
     ):
         return "conformer_generate"
-    if (job_dir / "opt").is_dir() or (job_dir / "conformers.xyz").is_file():
-        return "conformer_search"
     if (job_dir / "gsm").is_dir() or (job_dir / "ts_seed.xyz").is_file():
         return "path_scan"
     return "orca"
