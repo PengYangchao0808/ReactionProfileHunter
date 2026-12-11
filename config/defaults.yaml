@@ -1114,6 +1114,11 @@ v5:
               min_accepted: 200
               low_yield_ceiling: 512
             relaxation:
+              # Frame-optimization backend.  ``xtb`` = one 1-thread xtb process
+              # per frame (the historical path); ``crest`` = one CREST
+              # ``-mdopt`` process using per-frame OpenMP threads.  Default
+              # stays xtb; a campaign opts into crest explicitly.
+              engine: xtb
               # GFN-FF geometries are pre-optimised, so ``tight`` (6.1 s wall
               # vs 8.5 s vtight on the 68-atom pilot) is enough: the electronic
               # minimum is already within 0.012 kcal/mol of the vtight one.

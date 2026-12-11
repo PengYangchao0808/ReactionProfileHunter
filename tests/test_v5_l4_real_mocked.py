@@ -369,3 +369,65 @@ def test_run_xtb_ensemble_uses_one_work_dir_per_frame_and_retries(
     assert any(attempt_retry for _conf, attempt_retry in calls)
     assert (tmp_path / "opt" / "conf_0000" / "in.xyz").is_file()
     assert (tmp_path / "opt" / "conf_0001" / "in.xyz").is_file()
+
+
+def test_run_crest_ensemble_maps_optimized_frames_back_to_conf_ids(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    specs = [
+        {"conf_id": "conf_0000", "symbols": ("C", "H"), "coords": np.zeros((2, 3))},
+        {"conf_id": "conf_0001", "symbols": ("C", "H"), "coords": np.ones((2, 3))},
+    ]
+
+    def fake_exec(config, name, **kwargs):
+        return {"path": f"/fake/{name}"}
+
+    def fake_run(cmd, cwd, **kwargs):
+        out = Path(cwd) / "crest_ensemble.xyz"
+        out.write_text(
+            "2\n-10.000100\nC 0 0 0\nH 1 0 0\n"
+            "2\n-9.999900\nC 0 0 1\nH 1 0 1\n",
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(qc_jobs, "resolve_executable_config", fake_exec)
+    monkeypatch.setattr(qc_jobs.subprocess, "run", fake_run)
+    batch = qc_jobs.run_crest_ensemble(
+        specs, directory=tmp_path, config={}, charge=0, multiplicity=1, threads=4
+    )
+
+    assert batch["engine"] == "crest_mdopt"
+    assert batch["n_ok"] == 2 and batch["n_failed"] == 0 and batch["ok"] is True
+    assert [row["conf_id"] for row in batch["results"]] == ["conf_0000", "conf_0001"]
+    assert batch["results"][0]["energy_hartree"] == pytest.approx(-10.0001)
+    assert batch["results"][1]["energy_hartree"] == pytest.approx(-9.9999)
+
+
+def test_refine_relaxation_dispatches_to_crest_with_job_threads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    captured: dict[str, object] = {}
+
+    def fake_crest(specs, **kwargs):
+        captured.update(kwargs)
+        return {"results": [], "n_ok": 0, "n_failed": 0, "failure_fraction": 0.0, "ok": False,
+                "wall_s": 0.0, "engine": "crest_mdopt", "threads": kwargs.get("threads")}
+
+    monkeypatch.setattr(qc_jobs, "run_crest_ensemble", fake_crest)
+    accepted = [SimpleNamespace(symbols=("C",), coords=np.zeros((1, 3)), frame_index=0)]
+    refine._run_relaxation(
+        accepted,
+        directory=tmp_path,
+        options={"parameters": {"relaxation": {"engine": "crest", "opt_level": "tight"}}},
+        config={},
+        resources={"cores_per_worker": 10, "timeout_seconds": 86400},
+        charge=0,
+        multiplicity=1,
+    )
+    assert captured["threads"] == 10
+    assert captured["opt_level"] == "tight"

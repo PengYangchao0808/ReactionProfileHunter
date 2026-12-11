@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **L4 frame optimization can run through CREST `-mdopt`.**  With
+  `v5.levels.L4.jobs.conformer_search.parameters.relaxation.engine: crest`,
+  `refine.py` sends the accepted ensemble to one CREST `-mdopt -gfn2 -opt tight
+  -T <cores>` process and maps `crest_ensemble.xyz` back to `conf_%04d`; the
+  existing stereo/dedup/6 kcal/ranking stages are unchanged.  A 50-frame
+  benchmark (108 atoms, 4 cores) was 11.7% faster than four 1-thread xtb
+  processes (398 s vs 451 s); at 10 cores the gain was ~5%.  Default stays
+  `engine: xtb`; the current test-set campaign opts into crest.
 - **ORCA XTB2 OptTS is no longer silently serial.**  Root cause: `XTB2` was
   not a `MethodRegistry` key, so the interface fell back to `hybrid_gga`; its
   runtime env then capped every rank's OpenMP threads at 1

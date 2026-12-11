@@ -199,6 +199,13 @@ Rules specific to V5:
   `SurfaceScanSpec` so `%pal` matches the LSF allocation (it previously inherited
   V4's 20-rank default and oversubscribed a 10-core job).  External xTB ensemble
   jobs stay one thread per frame with `workers = total_cores`.
+- **L4 frame optimization has a CREST `-mdopt` backend.**  Set
+  `v5.levels.L4.jobs.conformer_search.parameters.relaxation.engine: crest` to
+  optimize the accepted ensemble in one CREST process
+  (`-mdopt -gfn2 -opt tight -T <cores>`); the output is mapped back in input
+  order and the V5 stereo/dedup/6 kcal/ranking stages still run.  The default is
+  `xtb` (one 1-thread process per frame); the 50-frame, 4-core benchmark showed
+  11.7% faster wall time for CREST vs four xtb workers, ~5% at 10 cores.
 - **Both OptTS levels default to a calculated starting Hessian.**
   `v5.levels.{L3,L2}.jobs.ts_opt.initial_hessian: calculate` renders
   `%geom Calc_Hess true` through `QCJobSpec.initial_hessian`.  The 2026-12

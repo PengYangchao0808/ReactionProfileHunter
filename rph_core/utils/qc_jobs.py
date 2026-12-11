@@ -7,6 +7,7 @@ logic.  All external execution remains behind existing QC interfaces.
 from __future__ import annotations
 
 from dataclasses import replace
+import os
 import re
 import subprocess
 import time
@@ -20,6 +21,7 @@ from rph_core.utils.file_io import read_xyz, write_xyz
 from rph_core.utils.keyword_translator import KeywordTranslator
 from rph_core.utils.qc_interface import GaussianInterface, XTBInterface
 from rph_core.utils.orca_interface import ORCAInterface, extract_orca_version_from_output
+from rph_core.utils.resource_utils import resolve_executable_config
 from rph_core.utils.qc_models import (
     GsmSearchSpec,
     IRCJobSpec,
@@ -662,6 +664,174 @@ def run_xtb_ensemble(
         "failure_fraction": failure_fraction,
         "ok": ok,
         "wall_s": round(time.monotonic() - started, 1),
+    }
+
+
+def _read_multixyz_frames(path: Path) -> list[dict[str, Any]]:
+    """Read a multi-frame XYZ and keep the comment line (CREST stores E there)."""
+    frames: list[dict[str, Any]] = []
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return frames
+    index = 0
+    while index < len(lines):
+        raw = lines[index].strip()
+        if not raw:
+            index += 1
+            continue
+        try:
+            natoms = int(raw)
+        except ValueError:
+            index += 1
+            continue
+        comment = lines[index + 1] if index + 1 < len(lines) else ""
+        coords = lines[index + 2: index + 2 + natoms]
+        if len(coords) != natoms:
+            break
+        symbols: list[str] = []
+        xyz: list[list[float]] = []
+        ok = True
+        for row in coords:
+            parts = row.split()
+            if len(parts) < 4:
+                ok = False
+                break
+            symbols.append(parts[0])
+            try:
+                xyz.append([float(parts[1]), float(parts[2]), float(parts[3])])
+            except ValueError:
+                ok = False
+                break
+        if ok:
+            frames.append({"symbols": tuple(symbols), "coords": np.asarray(xyz, dtype=float), "comment": comment})
+        index += natoms + 2
+    return frames
+
+
+def _crest_comment_energy(comment: str) -> float | None:
+    matches = re.findall(r"[-+]?\d+\.\d+", str(comment))
+    return float(matches[-1]) if matches else None
+
+
+def run_crest_ensemble(
+    conformers: Sequence[Mapping[str, Any]],
+    *,
+    directory: Path,
+    config: Mapping[str, Any],
+    charge: int = 0,
+    multiplicity: int = 1,
+    solvent: Optional[str] = None,
+    threads: int = 1,
+    opt_level: str = "tight",
+    timeout: float | None = None,
+    max_failure_fraction: float = 0.05,
+) -> Dict[str, Any]:
+    """Optimize an existing conformer ensemble with CREST ``-mdopt``.
+
+    CREST writes the optimized frames in input order to ``crest_ensemble.xyz``
+    (the energies in ``ensemble_energies.log`` are sorted, so the xyz comments
+    are the authoritative per-frame value).  The output is mapped back onto the
+    caller's ``conf_%04d`` ids; the downstream dedup/stereo/ranking stages are
+    unchanged.
+    """
+    base = Path(directory)
+    base.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    specs = list(conformers)
+    if not specs:
+        return {"results": [], "n_total": 0, "n_ok": 0, "n_failed": 0,
+                "failure_fraction": 0.0, "ok": False, "wall_s": 0.0,
+                "engine": "crest_mdopt"}
+
+    input_xyz = base / "input.xyz"
+    with input_xyz.open("w", encoding="utf-8") as handle:
+        for index, spec in enumerate(specs):
+            symbols = [str(item) for item in spec.get("symbols") or ()]
+            coords = np.asarray(spec.get("coords"), dtype=float)
+            handle.write(f"{len(symbols)}\n")
+            handle.write(f"conf_{index:04d}\n")
+            for symbol, xyz in zip(symbols, coords):
+                handle.write(f"{symbol:2s} {xyz[0]: .8f} {xyz[1]: .8f} {xyz[2]: .8f}\n")
+
+    crest_cfg = resolve_executable_config(dict(config), "crest", env_vars=["CREST_PATH", "CREST_BIN"])
+    crest_bin = crest_cfg.get("path")
+    if not crest_bin:
+        raise RuntimeError("CREST executable not found (set executables.crest.path / CREST_PATH)")
+    env = os.environ.copy()
+    xtb_cfg = resolve_executable_config(dict(config), "xtb", env_vars=["XTB_PATH", "XTB_BIN"])
+    xtb_path = xtb_cfg.get("path")
+    if xtb_path:
+        xtb_bin = str(Path(xtb_path).parent)
+        env["PATH"] = xtb_bin + os.pathsep + env.get("PATH", "")
+    nthreads = max(1, int(threads or 1))
+    env["OMP_NUM_THREADS"] = str(nthreads)
+    env["MKL_NUM_THREADS"] = str(nthreads)
+    env["OPENBLAS_NUM_THREADS"] = str(nthreads)
+
+    cmd = [str(crest_bin), "-mdopt", "input.xyz", "-gfn2", "-opt", str(opt_level or "tight"),
+           "-T", str(nthreads), "-chrg", str(int(charge))]
+    if int(multiplicity) > 1:
+        cmd.extend(["-uhf", str(int(multiplicity) - 1)])
+    if solvent:
+        cmd.extend(["-alpb", str(solvent)])
+    run_timeout = timeout if timeout is not None else 86400.0
+    try:
+        process = subprocess.run(
+            cmd, cwd=base, capture_output=True, text=True, env=env,
+            timeout=run_timeout,
+        )
+        stdout, stderr, returncode = process.stdout, process.stderr, process.returncode
+    except subprocess.TimeoutExpired as exc:
+        stdout = str(exc.stdout or "")
+        stderr = str(exc.stderr or "")
+        returncode = -9
+    (base / "crest.out").write_text(stdout + "\n---STDERR---\n" + stderr, encoding="utf-8")
+
+    output_xyz = base / "crest_ensemble.xyz"
+    frames = _read_multixyz_frames(output_xyz)
+    results: list[dict[str, Any]] = []
+    for index, spec in enumerate(specs):
+        conf_id = str(spec.get("conf_id") or f"conf_{index:04d}")
+        symbols = tuple(str(item) for item in spec.get("symbols") or ())
+        if index < len(frames):
+            frame = frames[index]
+            energy = _crest_comment_energy(frame.get("comment") or "")
+            ok = energy is not None and abs(float(energy) - 1.0) > 1e-6
+            results.append({
+                "conf_id": conf_id,
+                "status": "ok" if ok else "failed",
+                "energy_hartree": float(energy) if energy is not None else None,
+                "coords": np.asarray(frame["coords"], dtype=float) if ok else None,
+                "symbols": tuple(frame.get("symbols") or symbols),
+                "converged": bool(ok),
+                "attempts": 1,
+                "error": None if ok else "crest_frame_failed",
+                "output_file": str(output_xyz),
+            })
+        else:
+            results.append({
+                "conf_id": conf_id, "status": "failed", "energy_hartree": None,
+                "coords": None, "symbols": symbols, "converged": False,
+                "attempts": 1, "error": "crest_output_missing", "output_file": None,
+            })
+    n_ok = sum(1 for item in results if item["status"] == "ok")
+    n_failed = len(results) - n_ok
+    fraction = (n_failed / len(results)) if results else 0.0
+    ok = bool(results) and n_ok > 0 and fraction <= float(max_failure_fraction)
+    if returncode != 0 and n_ok == 0:
+        ok = False
+    return {
+        "results": results,
+        "n_total": len(results),
+        "n_ok": n_ok,
+        "n_failed": n_failed,
+        "failure_fraction": fraction,
+        "ok": ok,
+        "wall_s": round(time.monotonic() - started, 1),
+        "engine": "crest_mdopt",
+        "threads": nthreads,
+        "returncode": returncode,
     }
 
 

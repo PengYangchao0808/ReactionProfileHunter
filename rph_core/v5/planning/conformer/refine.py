@@ -293,6 +293,29 @@ def _run_relaxation(
     ]
     workers = _int(params.get("workers"), _int(resources.get("total_cores"), 1))
     solvent = str(options.get("solvent") or "").strip() or None
+    engine = str(params.get("engine") or "xtb").strip().lower()
+    if engine in {"crest", "crest_mdopt", "mdopt"}:
+        # CREST -mdopt optimises the whole ensemble in one process, using
+        # per-frame OpenMP threads.  Use the job's core allocation, not the
+        # number of independent workers.
+        threads = _int(params.get("threads"), 0)
+        if threads <= 0:
+            threads = _int(resources.get("cores_per_worker"), _int(resources.get("total_cores"), 1))
+        per_frame = _float(params.get("per_conformer_timeout_seconds"), 600.0)
+        resource_cap = _float(resources.get("timeout_seconds"), 0.0)
+        batch_timeout = min(resource_cap, max(600.0, per_frame * max(1, len(specs)))) if resource_cap > 0 else max(600.0, per_frame * max(1, len(specs)))
+        return qc_jobs.run_crest_ensemble(
+            specs,
+            directory=Path(directory),
+            config=dict(config),
+            charge=int(charge),
+            multiplicity=int(multiplicity),
+            solvent=solvent,
+            threads=max(1, threads),
+            opt_level=str(params.get("opt_level") or "tight"),
+            timeout=batch_timeout,
+            max_failure_fraction=_float(params.get("max_failure_fraction"), 0.05),
+        )
     batch = qc_jobs.run_xtb_ensemble(
         specs,
         directory=Path(directory),
@@ -756,17 +779,21 @@ def run_conformer_refinement(
     )
     n_optimized = int(relaxation.get("n_ok") or 0)
     failure_fraction = float(relaxation.get("failure_fraction") or 0.0)
+    relaxation_cfg = _mapping(params.get("relaxation"))
+    relax_engine = str(relaxation.get("engine") or relaxation_cfg.get("engine") or "xtb")
     relaxation_evidence = {
-        "method": "GFN2-xTB",
-        "opt_level": str(_mapping(params.get("relaxation")).get("opt_level") or "normal"),
+        "engine": relax_engine,
+        "method": "GFN2-xTB (CREST -mdopt)" if relax_engine.startswith("crest") else "GFN2-xTB",
+        "opt_level": str(relaxation_cfg.get("opt_level") or "normal"),
         "n_optimized": n_optimized,
         "n_failed": int(relaxation.get("n_failed") or 0),
         "failure_fraction": failure_fraction,
         "wall_s": float(relaxation.get("wall_s") or 0.0),
         "workers": _int(
-            _mapping(params.get("relaxation")).get("workers"),
+            relaxation_cfg.get("workers"),
             _int(resources.get("total_cores"), 1),
         ),
+        "threads": int(relaxation.get("threads") or 0) if relax_engine.startswith("crest") else None,
     }
     if not relaxation.get("ok"):
         raise RefinementError(
