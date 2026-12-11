@@ -228,6 +228,23 @@ _GEOMETRY_PRODUCING_JOB_TYPES = frozenset(
 )
 
 
+def _gsm_threads(parameters: Mapping[str, Any], resources: Mapping[str, Any]) -> int:
+    """Resolve pyGSM node threads from the job's requested core count.
+
+    ``v5.pathway.gsm.threads: 0`` means "use the cores the job asked for"
+    (``resources.cores_per_worker``, i.e. the LSF ``-n`` value).  A positive
+    value is honoured but capped at the requested cores so a stale plan cannot
+    oversubscribe the node.  The value is the OMP/xTB thread count for each
+    serial node calculation; pyGSM's coordinate pool is ``mp_cores``.
+    """
+
+    cores = max(1, _as_int(resources.get("cores_per_worker"), 1))
+    configured = _as_int(parameters.get("threads"), 0)
+    if configured <= 0:
+        return cores
+    return max(1, min(configured, cores))
+
+
 def _solvent_options(
     obligation: Mapping[str, Any],
 ) -> tuple[str | None, str | None]:
@@ -2325,13 +2342,8 @@ class RealExecutor:
             max_gsm_iters=max(1, _as_int(parameters.get("max_gsm_iters"), 20)),
             max_opt_steps=max(1, _as_int(parameters.get("max_opt_steps"), 8)),
             only_climb=bool(parameters.get("only_climb", True)),
-            threads=max(
-                1,
-                _as_int(
-                    parameters.get("threads"),
-                    _as_int(self.resources.get("cores_per_worker"), 1),
-                ),
-            ),
+            threads=_gsm_threads(parameters, self.resources),
+            mp_cores=max(1, _as_int(parameters.get("mp_cores"), 1)),
             timeout=max(
                 1,
                 _as_int(parameters.get("timeout_seconds"), 1800),

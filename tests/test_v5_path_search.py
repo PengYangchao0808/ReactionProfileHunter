@@ -895,3 +895,22 @@ def test_ts_retry_is_skipped_when_the_path_seed_was_already_a_peb_fallback(
 
     assert outcome.status == "failed"
     assert not any(call["seed_source"] == "peb_scan_calcall" for call in calls)
+
+
+def test_gsm_command_keeps_node_threads_and_pool_cores_separate() -> None:
+    from rph_core.utils.gsm_interface import GsmSearchSpec, _command
+
+    command = _command("/bin/gsm", GsmSearchSpec(threads=10, mp_cores=1))
+    assert command[command.index("-nproc") + 1] == "10"
+    assert command[command.index("-mp_cores") + 1] == "1"
+
+
+def test_gsm_zero_threads_resolves_to_the_requested_core_count() -> None:
+    from rph_core.v5.planning.executor import _gsm_threads
+
+    assert _gsm_threads({"threads": 0}, {"cores_per_worker": 10}) == 10
+    assert _gsm_threads({}, {"cores_per_worker": 10}) == 10
+    # A stale plan cannot oversubscribe the node.
+    assert _gsm_threads({"threads": 20}, {"cores_per_worker": 10}) == 10
+    # An explicit positive value below the allocation is honoured.
+    assert _gsm_threads({"threads": 4}, {"cores_per_worker": 10}) == 4

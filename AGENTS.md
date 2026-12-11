@@ -169,7 +169,13 @@ Rules specific to V5:
   `gsm_unsupported_spin` / its reason and falls back to PEB, never disguised as
   "GSM failed"; fallback assets record `engine_actual: peb` and the run
   summary reports `path_search.fallbacks`, and `rph-c plan` warns when pyGSM
-  cannot resolve. The returned `TSnode_0.xyz` is a candidate (`validated_ts:
+  cannot resolve. pyGSM node work is serial (string growth and node
+  optimisation run one node at a time), so its xTB threads follow the job's
+  requested core count: `v5.pathway.gsm.threads: 0` resolves to
+  `resources.cores_per_worker` (10 for the LSF `-n 10` batch) and sets both
+  `OMP_NUM_THREADS` and pyGSM's `-nproc`; `mp_cores` is the separate
+  coordinate-basis pool knob and stays at 1. A positive `threads` value is
+  honoured but capped at the allocation. The returned `TSnode_0.xyz` is a candidate (`validated_ts:
   false`) until OptTS/Freq accepts it. pyGSM resolves through
   `executables.gsm` / `GSM_PATH` / PATH; the host-local install lives in
   `.v5_local/tools/pygsm-venv` (numpy<2, setuptools<81, `-xyz_output_format

@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **pyGSM node calculations now use the cores the job actually requests.**
+  `v5.pathway.gsm.threads: 0` resolves to `resources.cores_per_worker` (10 for
+  the LSF `-n 10` batch) and is written to both `OMP_NUM_THREADS` and pyGSM's
+  `-nproc`; the value is capped at the allocation.  pyGSM grows/optimises
+  nodes serially, so the xTB single points dominate and this is where the
+  wall time goes; `-mp_cores` is a separate coordinate-basis pool knob
+  (`v5.pathway.gsm.mp_cores`, default 1).  Before this the wrapper hardcoded
+  `threads: 1`, so a 10-core path_scan left 9 cores idle (and the 1800 s GSM
+  budget was spent on a single-threaded search).
 - **Disposable QC scratch is pruned by the workflow, and the ETKDG generator
   keeps only the condensed record.**  The new
   `rph_core/v5/planning/scratch_cleanup.py` runs from the V5 runner after a

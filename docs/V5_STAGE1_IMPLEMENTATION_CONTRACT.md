@@ -286,7 +286,11 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   必须再由 OptTS/Freq 验证。
   可执行文件由 `executables.gsm` / `GSM_PATH` / PATH 解析；缺失是
   `gsm_unavailable` 并走回退，回退资产记 `engine_actual: peb`，运行摘要报
-  `path_search.fallbacks`，`rph-c plan` 在 pyGSM 不可解析时给出警告。整条边
+  `path_search.fallbacks`，`rph-c plan` 在 pyGSM 不可解析时给出警告。pyGSM 的
+  string growth / 节点优化是串行的，节点 xTB 计算的线程数按 job 申请的核心数解析：
+  `v5.pathway.gsm.threads: 0` → `resources.cores_per_worker`（LSF `-n 10` 时为 10），
+  同时写入 `OMP_NUM_THREADS` 与 `-nproc`；`mp_cores` 是独立的坐标基 multiprocessing
+  池，保持 1。整条边
   （反应物与产物）都必须是闭壳层；回退 PEB 使用产物侧 charge/multiplicity。
   装好 pyGSM 后可用 `rph-c plan --recompute search` 只重键路径边及其 TS 链。
   **层级默认**：L3 默认走 `path_scan`；**L2 默认仍为 `peb_scan`**，需要时在

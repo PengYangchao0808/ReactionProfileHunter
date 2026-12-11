@@ -905,7 +905,14 @@ v5:
       max_gsm_iters: 20
       max_opt_steps: 8
       only_climb: true
-      threads: 1
+      # OMP/xTB threads for each serial node calculation.  0 means "use the
+      # cores this job requested" (LSF -n / resources.cores_per_worker), so a
+      # 10-slot row searches with 10 threads instead of leaving 9 cores idle.
+      threads: 0
+      # pyGSM's coordinate-basis multiprocessing pool.  Kept at 1: the
+      # expensive part is the serial node xTB work, which ``threads`` covers,
+      # and a fork+OpenMP pool on every coordinate update buys little.
+      mp_cores: 1
       timeout_seconds: 1800
       # pyGSM's max_gsm_iters also covers string relaxation and is NOT a hard
       # gradient-call bound; this value is recorded for the future budget

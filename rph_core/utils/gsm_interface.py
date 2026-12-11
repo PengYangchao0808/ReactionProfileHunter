@@ -209,7 +209,7 @@ def _command(
         "-nproc",
         str(int(spec.threads)),
         "-mp_cores",
-        str(int(spec.threads)),
+        str(int(spec.mp_cores)),
         "-reactant_geom_fixed",
         # pyGSM defaults the path writer to Molden even for ``*.xyz``; ask for
         # the standard multi-frame XYZ that every downstream parser expects.
@@ -417,6 +417,7 @@ def run_reverse_se_gsm(
         "only_climb": bool(spec.only_climb),
         "max_gradient_calls": spec.max_gradient_calls,
         "threads": int(spec.threads),
+        "mp_cores": int(spec.mp_cores),
         "timeout_seconds": timeout,
         "driving_coordinates": [
             {"op": op, "indices_1based": [int(first), int(second)]}

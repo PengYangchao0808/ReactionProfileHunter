@@ -184,7 +184,13 @@ class GsmSearchSpec:
     max_gsm_iters: int = 20
     max_opt_steps: int = 8
     only_climb: bool = True
+    #: OpenMP/xTB threads for each serial node calculation (pyGSM grows and
+    #: optimises nodes one at a time, so this is where the wall time is spent).
     threads: int = 1
+    #: pyGSM's ``mp_cores`` coordinate-basis pool.  Separate from ``threads``:
+    #: the pool only parallelises cheap DLC/cartesian updates, while the xTB
+    #: single points are threaded through ``OMP_NUM_THREADS=threads``.
+    mp_cores: int = 1
     timeout: Optional[int] = None
     #: Explicit executable override (path or PATH name); empty means resolve
     #: through ``executables.gsm`` / ``GSM_PATH`` / PATH.
