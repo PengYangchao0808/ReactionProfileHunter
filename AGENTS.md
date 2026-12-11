@@ -155,6 +155,15 @@ Rules specific to V5:
   config only. `rph-c run --class gpu|cpu` executes one node's share (the
   default L4 share is all CPU); the other class stays pending. A dry-run
   `conformer_generate` is `skipped`, never a fabricated `done`.
+- **L3 can reuse the L4 reactant/product single points.**  The L4 r2SCAN-3c
+  SPs for the active species and product already ran on the same geometry and
+  protocol that L3 would use; `v5.levels.L3.minimum_jobs: []` trims those two
+  duplicate obligations and keeps only the TS SP.  The TS barrier gate then
+  falls back to the prior-level single-point energy
+  (`executor._ts_barrier_ok` reads the prior `qc_asset.v1.json`), and packaging
+  falls back to the L4 SPs for the reaction/barrier reference.  The shipped
+  default keeps the three L3 SPs for standalone runs; the test-set campaign
+  opts into the trimmed plan.
 - **L3's default edge seed is `path_scan`, a product-driven reverse SE-GSM**
   (`qc_jobs.run_gsm_search` -> `rph_core/utils/gsm_interface.py`, pyGSM/GFN2-xTB,
   closed-shell singlet). The planner emits it only when

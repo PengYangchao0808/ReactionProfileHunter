@@ -2397,3 +2397,58 @@ def test_dry_run_after_real_keeps_real_evidence(
     for asset in assets:
         if asset["synthetic"] is True:
             assert asset["status"] in {"superseded", "failed"}
+
+
+def test_l3_minimum_single_points_can_be_removed_via_config() -> None:
+    """L3 may reuse the L4 reactant/product SPs instead of recomputing them."""
+    baseline = job_type_counts(api.plan_jobs(_graph(), _profile("L3")))
+    assert baseline["single_point"] == 9  # 3 pathways x (R, P, TS)
+
+    config = load_config()
+    config["v5"]["levels"]["L3"]["minimum_jobs"] = []
+    profile = _profile("L3", config=config)
+    trimmed = job_type_counts(api.plan_jobs(_graph(), profile))
+    assert trimmed["single_point"] == 3  # TS only, one per pathway
+    assert "path_scan" in trimmed
+
+
+def test_ts_barrier_gate_uses_prior_level_reference_energy(tmp_path: Path) -> None:
+    graph = {
+        "species": [{"species_id": "sp_x", "mapped_smiles": "[CH4:1]"}],
+        "steps": [{"step_id": "st_x", "reactants": ["sp_x"], "products": []}],
+        "pathways": [],
+    }
+    prior = tmp_path / "prior"
+    prior.mkdir()
+    (prior / "geometry_index.json").write_text(
+        json.dumps({"schema_version": "v5_geometry_index.v1", "entries": []}),
+        encoding="utf-8",
+    )
+    (prior / "qc_asset.v1.json").write_text(
+        json.dumps(
+            {
+                "assets": [
+                    {
+                        "job_type": "single_point",
+                        "status": "done",
+                        "species_id": "sp_x",
+                        "energy": {"hartree": -10.0},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    executor = RealExecutor(
+        graph=graph,
+        config={"v5": {}},
+        run_dir=tmp_path / "run",
+        prior_dirs=[prior],
+    )
+    obligation = {"level": "L3", "step_id": "st_x"}
+    ok, note = executor._ts_barrier_ok(obligation, -9.99)
+    assert ok is True
+    assert note.startswith("barrier:")
+    below, below_note = executor._ts_barrier_ok(obligation, -10.5)
+    assert below is False
+    assert below_note.startswith("ts_below_reactant")

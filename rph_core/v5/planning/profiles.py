@@ -532,6 +532,28 @@ class V5TheoryProfile:
             path_job["parameters"] = path_parameters
 
         plan = job_plan(normalized)
+        # A level may trim its minimum-job chain.  L3 uses this to drop the
+        # reactant/product single points that would exactly repeat L4 (same
+        # geometry, same r2SCAN-3c protocol); the TS barrier gate then falls
+        # back to the prior-level energies (executor._ts_barrier_ok).
+        configured_minimum_jobs = level_cfg.get("minimum_jobs")
+        if configured_minimum_jobs is not None:
+            if isinstance(configured_minimum_jobs, (str, bytes)) or not isinstance(
+                configured_minimum_jobs, Sequence
+            ):
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.minimum_jobs must be a list of job names"
+                )
+            minimum_names = tuple(
+                str(item).strip() for item in configured_minimum_jobs if str(item).strip()
+            )
+            unknown_minimum = [name for name in minimum_names if name not in jobs]
+            if unknown_minimum:
+                raise contracts.ContractError(
+                    f"config v5.levels.{normalized}.minimum_jobs references job specs "
+                    f"that are not declared: {unknown_minimum}"
+                )
+            plan["minimum_jobs"] = minimum_names
         # A level may override its planned edge seed job.  ``[path_scan]``
         # selects the product-driven reverse SE-GSM, ``[peb_scan]`` (or an
         # absent key, which is what every pre-V5.1 run config has) keeps the

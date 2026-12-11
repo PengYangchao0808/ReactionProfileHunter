@@ -496,6 +496,10 @@ class RealExecutor:
         self.scan_frames: dict[str, list[Path]] = {}
         self.scan_evidence: dict[str, dict[str, Any]] = {}
         self.prior: dict[tuple[str, str], Path] = {}
+        #: done single-point energies from prior levels, keyed by species_id.
+        #: L3 drops its duplicate minimum SP jobs and falls back to these for the
+        #: TS barrier gate (same geometry and same r2SCAN-3c protocol).
+        self.prior_energies: dict[str, float] = {}
         if (self.run_dir / "geometry_index.json").is_file():
             self._load_prior(self.run_dir)
         for prior in prior_dirs:
@@ -529,6 +533,22 @@ class RealExecutor:
                 path = index_path.parent / path
             if path.is_file():
                 self.prior[key] = path
+        asset_path = directory / "qc_asset.v1.json"
+        if asset_path.is_file():
+            try:
+                payload = contracts.read_json_mapping(asset_path)
+            except Exception as exc:  # pragma: no cover - corrupt asset
+                logger.warning("could not read prior asset %s: %s", asset_path, exc)
+            else:
+                for asset in payload.get("assets") or []:
+                    if not isinstance(asset, Mapping):
+                        continue
+                    if asset.get("job_type") != "single_point" or asset.get("status") != "done":
+                        continue
+                    species_id = str(asset.get("species_id") or "")
+                    energy = (asset.get("energy") or {}).get("hartree") if isinstance(asset.get("energy"), Mapping) else None
+                    if species_id and energy is not None:
+                        self.prior_energies[species_id] = float(energy)
 
     def write_geometry_index(self) -> Path:
         entries = []
@@ -1295,6 +1315,15 @@ class RealExecutor:
         for reactant_id in reactant_ids:
             for job_type in ("geometry_opt", "single_point"):
                 value = self.level_energies.get((level, job_type, reactant_id))
+                if value is not None:
+                    references.append(float(value))
+                    break
+        if not references:
+            # L3 no longer recomputes the L4 minimum single points: use the
+            # prior-level reference energy when the same species was already
+            # calculated at the same r2SCAN-3c protocol.
+            for reactant_id in reactant_ids:
+                value = self.prior_energies.get(reactant_id)
                 if value is not None:
                     references.append(float(value))
                     break

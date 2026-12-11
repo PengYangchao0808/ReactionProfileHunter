@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **L3 no longer has to recompute the L4 reactant/product single points.**
+  `v5.levels.L3.minimum_jobs: []` drops the two minimum single-point obligations;
+  they were exact duplicates of the L4 r2SCAN-3c jobs (same geometry hash and
+  protocol).  The TS barrier gate falls back to the prior-level single-point
+  energy (`RealExecutor` now loads prior `qc_asset.v1.json` SP energies) and the
+  package/report layer falls back to L4 for the reaction/barrier reference.
+  Only the TS single point remains at L3.  The shipped default keeps the three
+  L3 SPs for standalone runs, so this is an explicit per-run opt-in (the current
+  test-set campaign uses it).
 - **pyGSM node calculations now use the cores the job actually requests.**
   `v5.pathway.gsm.threads: 0` resolves to `resources.cores_per_worker` (10 for
   the LSF `-n 10` batch) and is written to both `OMP_NUM_THREADS` and pyGSM's
