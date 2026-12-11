@@ -2023,8 +2023,20 @@ class ORCAInterface:
         # benchmarks.
         resources = dict((self.config or {}).get("resources", {}) or {})
         math_threads = max(1, int(resources.get("orca_math_threads_per_rank", 1)))
+        # ORCA's XTB2/XTB1 run the embedded xtb library with OpenMP.  Capping
+        # every rank at one OpenMP thread (the safe DFT default) made OptTS
+        # serial even though %pal requested 10 processes: the ORCA log showed
+        # ``omp threads: 1`` and cpu-time == wall-time.  For the semiempirical
+        # family let the embedded xtb use up to the requested rank count; the
+        # DFT path keeps one math thread per rank to avoid rank x thread
+        # oversubscription.
+        xtb_family = getattr(getattr(self, "method_spec", None), "family", "") == "semiempirical_xtb"
+        if xtb_family:
+            math_threads = max(1, int(self.nprocs))
+            env["OMP_NUM_THREADS"] = "1"
+        else:
+            env["OMP_NUM_THREADS"] = str(math_threads)
         for key in (
-            "OMP_NUM_THREADS",
             "MKL_NUM_THREADS",
             "OPENBLAS_NUM_THREADS",
             "NUMEXPR_NUM_THREADS",

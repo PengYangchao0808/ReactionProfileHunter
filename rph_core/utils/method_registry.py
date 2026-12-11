@@ -218,6 +218,32 @@ class MethodRegistry:
             self_contained=True,
             gradients_supported=True,
         ),
+        "XTB1": MethodProfile(
+            # ORCA's XTB1 keyword; the embedded xtb library runs the GFN1
+            # Hamiltonian.  Keep the family explicit so the ORCA runtime env can
+            # grant the embedded xtb its OpenMP threads instead of capping them
+            # at one per MPI rank.
+            family="semiempirical_xtb",
+            base_method="XTB1",
+            scf_default=SCFSpec(accel="none", aux_j=None),
+            correlation_default=CorrelationSpec(model="none", aux_c=None),
+            dispersion_default=DispersionSpec(mode="forbidden", keyword=None),
+            self_contained=True,
+            gradients_supported=True,
+        ),
+        "XTB2": MethodProfile(
+            # V5 executor maps ``gfn2-xtb`` to the ORCA keyword XTB2; without
+            # this alias MethodRegistry fell back to hybrid_gga, so the runtime
+            # env capped the embedded xtb at OMP_THREAD_LIMIT=1 and OptTS ran
+            # serial even with %pal nprocs 10.
+            family="semiempirical_xtb",
+            base_method="XTB2",
+            scf_default=SCFSpec(accel="none", aux_j=None),
+            correlation_default=CorrelationSpec(model="none", aux_c=None),
+            dispersion_default=DispersionSpec(mode="forbidden", keyword=None),
+            self_contained=True,
+            gradients_supported=True,
+        ),
         "GFN2-XTB": MethodProfile(
             family="semiempirical_xtb",
             base_method="GFN2-xTB",

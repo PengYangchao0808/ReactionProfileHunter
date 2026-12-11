@@ -190,6 +190,13 @@ Rules specific to V5:
   `.v5_local/tools/pygsm-venv` (numpy<2, setuptools<81, `-xyz_output_format
   multixyz`; see `docs/V5_GSM_INSTALL.md`). After installing it,
   `rph-c plan --recompute search` re-keys only the path edge and its TS chain.
+- **ORCA XTB2 OptTS uses the embedded xtb's OpenMP threads.**  `XTB1`/`XTB2`
+  are explicit `semiempirical_xtb` profiles in `MethodRegistry` (the executor
+  maps `gfn2-xtb` to `XTB2`).  The ORCA runtime env caps DFT ranks at one math
+  thread but lets the semiempirical family use `OMP_THREAD_LIMIT = nprocs`;
+  without this the embedded xtb reported `omp threads: 1` and OptTS ran serial
+  despite `%pal nprocs 10`.  External xTB ensemble jobs stay one thread per
+  frame with `workers = total_cores`.
 - **Both OptTS levels default to a calculated starting Hessian.**
   `v5.levels.{L3,L2}.jobs.ts_opt.initial_hessian: calculate` renders
   `%geom Calc_Hess true` through `QCJobSpec.initial_hessian`.  The 2026-12

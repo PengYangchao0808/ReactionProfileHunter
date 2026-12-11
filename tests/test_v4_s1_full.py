@@ -646,6 +646,23 @@ def test_orca_runtime_environment_prevents_hidden_thread_oversubscription(
     assert env["OMP_MAX_ACTIVE_LEVELS"] == "1"
 
 
+def test_orca_xtb_runtime_environment_allows_embedded_xtb_threads():
+    """XTB2 runs xtb through OpenMP; OMP_THREAD_LIMIT=1 made OptTS serial."""
+    from rph_core.utils.method_registry import MethodRegistry
+
+    assert MethodRegistry.get_profile("XTB2").family == "semiempirical_xtb"
+    interface = ORCAInterface.__new__(ORCAInterface)
+    interface.config = {"resources": {}}
+    interface.orca_binary = None
+    interface.nprocs = 10
+    interface.method_spec = SimpleNamespace(family="semiempirical_xtb")
+
+    env = interface._build_orca_runtime_env()
+
+    assert env["OMP_NUM_THREADS"] == "1"
+    assert env["OMP_THREAD_LIMIT"] == "10"
+
+
 def test_b97_legacy_tail_is_ignored_in_throughput_mode(tmp_path: Path):
     engine = CensoLiteEngine(
         {
