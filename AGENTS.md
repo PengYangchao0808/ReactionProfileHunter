@@ -195,8 +195,10 @@ Rules specific to V5:
   maps `gfn2-xtb` to `XTB2`).  The ORCA runtime env caps DFT ranks at one math
   thread but lets the semiempirical family use `OMP_THREAD_LIMIT = nprocs`;
   without this the embedded xtb reported `omp threads: 1` and OptTS ran serial
-  despite `%pal nprocs 10`.  External xTB ensemble jobs stay one thread per
-  frame with `workers = total_cores`.
+  despite `%pal nprocs 10`.  PEB scan passes `cores_per_worker` into its
+  `SurfaceScanSpec` so `%pal` matches the LSF allocation (it previously inherited
+  V4's 20-rank default and oversubscribed a 10-core job).  External xTB ensemble
+  jobs stay one thread per frame with `workers = total_cores`.
 - **Both OptTS levels default to a calculated starting Hessian.**
   `v5.levels.{L3,L2}.jobs.ts_opt.initial_hessian: calculate` renders
   `%geom Calc_Hess true` through `QCJobSpec.initial_hessian`.  The 2026-12

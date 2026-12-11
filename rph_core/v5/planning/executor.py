@@ -1830,6 +1830,11 @@ class RealExecutor:
             solvent_model = str(options.get("solvent_model") or "").strip() or None
         if method.upper() in _XTB_METHODS and solvent_model and str(solvent_model).upper() != "ALPB":
             solvent_model = "ALPB"
+        # PEB is a V5 job: it must use the V5 core budget, not the V4
+        # ``resources.nproc`` default.  Without this the 10-core LSF job wrote
+        # ``%pal nprocs 20`` (oversubscribing the node) and the embedded xtb was
+        # additionally capped to one OpenMP thread.
+        cores = max(1, int(self.resources.get("cores_per_worker") or 1))
         spec = SurfaceScanSpec(
             method=method,
             basis=str(options.get("basis") or ""),
@@ -1838,6 +1843,7 @@ class RealExecutor:
             solvent_model=solvent_model,
             charge=int(obligation.get("charge") or 0),
             multiplicity=int(obligation.get("multiplicity") or 1),
+            nproc=cores,
             max_cycles=int(options.get("max_cycles") or 100),
             timeout=self.default_timeout,
             coordinates=tuple(

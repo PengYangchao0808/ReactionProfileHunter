@@ -11,8 +11,10 @@
   though `%pal nprocs 10` was present (cpu-time == wall-time).  `XTB1`/`XTB2`
   are now explicit `semiempirical_xtb` profiles, and XTB jobs allow
   `OMP_THREAD_LIMIT = nprocs` while DFT jobs keep one math thread per MPI rank
-  to avoid rank x thread oversubscription.  Existing serial L3 assets remain
-  valid; subsequent L3 jobs use the full allocation.
+  to avoid rank x thread oversubscription.  PEB scan now also passes the V5
+  `cores_per_worker` into `SurfaceScanSpec`, so its `%pal` matches the 10-core
+  allocation instead of inheriting V4's 20-rank default.  Existing serial L3
+  assets remain valid; subsequent L3 jobs use the full allocation.
 - **L3 no longer has to recompute the L4 reactant/product single points.**
   `v5.levels.L3.minimum_jobs: []` drops the two minimum single-point obligations;
   they were exact duplicates of the L4 r2SCAN-3c jobs (same geometry hash and
