@@ -1,6 +1,15 @@
 # RPH-C V5.1 开发方案
 ## 整体提速与计算流程重构：CREST/GFN-FF + GFN2-xTB + Reverse SE-GSM + Multi-fidelity DFT
 
+> **2026-12-11 修订注记**：本档 §2.6 的「生产默认引擎改为 CREST/GFN-FF」已被实测推翻——
+> CREST iMTD-GC 在 138–139 原子硅保护底物上 23.4 h 未完成（中间系综 4.4–5.1 万帧，
+> `crest_search_incomplete`），L4 生产默认因此改为 **ETKDGv3 + GFN-FF**
+> （profile `v5_L4_etkdg_gfnff_gfn2_r2scan3c_v1`）；CREST 保留为 `engine: crest`
+> 可选引擎。其余计算协议（GFN2 tight 全窗精修、电子能排序、r²SCAN-3c 单点、取消
+> HF-3c/mRRHO）不变。当前口径以
+> [`V5_L4_ELECTRONIC_ENERGY_CALIBER.md`](V5_L4_ELECTRONIC_ENERGY_CALIBER.md) 为准；
+> 本档保留为 2026-12-08 的历史决策记录，不再逐条改写。
+
 - **文档性质**：RPH-C 模块开发方案与计算协议冻结；不是实现报告，也不是 Benchmark 报告
 - **版本**：v1.0（2026-12-08）
 - **适用模块**：RPH-C（`rph_core/v5/planning/`、`bin/rph-c`），以及它向 RPH-F 交付的资产与描述符

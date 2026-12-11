@@ -14,7 +14,7 @@
 >    row_039 与 row_051 的 L4/L3/L2 全部 `complete`（各 14/6/4 个义务，0 failed）。
 >    §0「非目标」中「真实 QC 作业执行」一条不再成立，保留作为历史。
 > 2. **四档协议已由项目负责人确认为标准口径**（取代计划表里的 r²SCAN-3c 全表设想）：
->    L4 = AvgFlow 64M GPU 生成 + GFN2-xTB 精修 + HF-3c/GFN2-mRRHO 自由能（**2026-12-08 起默认改为 CREST GFN-FF 生成 + GFN2 tight 精修 + 电子能排序 + r²SCAN-3c 单点，见 §3.2 L4 行与 `docs/V5_L4_ELECTRONIC_ENERGY_CALIBER.md`；AvgFlow 路径保留**）；L3 = XTB2 PEB + OptTS/NumFreq + r²SCAN-3c SP；
+>    L4 = AvgFlow 64M GPU 生成 + GFN2-xTB 精修 + HF-3c/GFN2-mRRHO 自由能（**2026-12-11 起默认改为 ETKDGv3 + GFN-FF 生成 + GFN2 tight 精修 + 电子能排序 + r²SCAN-3c 单点，见 §3.2 L4 行与 `docs/V5_L4_ELECTRONIC_ENERGY_CALIBER.md`；CREST GFN-FF 曾于 2026-12-08 为默认，因 138–139 原子底物 23 h 未完成而切换为可选引擎；AvgFlow 路径保留**）；L3 = XTB2 PEB + OptTS/NumFreq + r²SCAN-3c SP；
 >    L2 = B97-3c Opt/OptTS/Freq/IRC + r²SCAN-3c 主单点 + wB97M-V/def2-TZVPP 桥接单点；
 >    L1 = ωB97X-D4/def2-SVP + revDSD-PBEP86-D4/2021（仅锚点）。全部气相。
 >    正文 §3.2 的方法说明以下表为准。
@@ -217,7 +217,8 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
 ```
 
 - `plan_jobs` 展开顺序：先物种（L4：每个 active species **和每个 product** 各一条
-  `conformer_generate`（默认 CPU/CREST GFN-FF；`engine: avgflow` 时是 GPU，只产 raw 帧）
+  `conformer_generate`（默认 CPU/ETKDGv3 + GFN-FF；`engine: crest` 为 CREST GFN-FF 全搜索，
+  `engine: avgflow` 时是 GPU 且只产 raw 帧）
   + 一条 `conformer_search`（CPU，依赖前者，产最终构象系综）+ 一条 `single_point`
   （依赖 search，默认 ORCA r²SCAN-3c）——反应物系综给 F2 的预组织
   描述符，产物系综让产物能量是「构象最低点」而不是一次嵌段猜测；L2/L1：R/INT/P 的 geometry_opt+freq；TS 的
@@ -231,9 +232,11 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
   为 `skipped`、`files=[]`、`evidence.not_executed=true`，绝不伪造帧数；`files` 为相对路径，
   `evidence` 带合成证据），并写 SQLite 台账实现幂等/租约/重试；`executor` 可注入
   `{"kind": "dry_run"}` 或 `{"kind": "qc"}`（真实执行，经 `executor.py` 路由到
-  `qc_jobs`）。**当前 L4 状态**：`conformer_generate` 支持两个引擎——默认 CREST GFN-FF
-  （CPU，一次搜索 + stereo gate + 6 kcal 预选，写四文件契约）与 AvgFlow 64M（GPU 子进程
-  边界、逐轮自适应 stereo gate、checkpoint/resume）；CPU `conformer_search`
+  `qc_jobs`）。**当前 L4 状态**：`conformer_generate` 支持三个引擎——默认 ETKDGv3 +
+  GFN-FF（CPU，2000 seeds 逐 seed 松弛 + 6 kcal 预选，写四文件契约；不跑 raw/post-opt
+  stereo gate，靠 `enforceChirality`）、CREST GFN-FF（CPU，一次搜索 + stereo gate +
+  6 kcal 预选）与 AvgFlow 64M（GPU 子进程边界、逐轮自适应 stereo gate、
+  checkpoint/resume）；CPU `conformer_search`
   （`qc_jobs.run_conformer_search` → GFN2 tight/post-opt/dedup/6 kcal →
   `electronic_energy_only` 或 `free_energy_only` 口径）均已实现，无 `NotImplementedError`；
   产率不足时失败，绝不回退到另一种生成引擎。
@@ -246,7 +249,7 @@ def validate_assets(asset_file: Mapping[str, Any], graph: Mapping[str, Any] | No
 
   | 等级 | 几何/频率 | 单点 | 备注 |
   |---|---|---|---|
-  | L4 | **CREST GFN-FF** 生成（6 kcal 预选）+ GFN2-xTB **tight** 精修 | **r²SCAN-3c** 单点（最低电子能构象） | 产物也做构象系综；`retention_rule: electronic_energy_only`；AvgFlow 64M GPU 生成保留为 `engine: avgflow` 备选 |
+  | L4 | **ETKDGv3 + GFN-FF** 生成（6 kcal 预选）+ GFN2-xTB **tight** 精修 | **r²SCAN-3c** 单点（最低电子能构象） | 产物也做构象系综；`retention_rule: electronic_energy_only`；默认关闭 raw/post-opt stereo gate（信任 `enforceChirality`）；CREST GFN-FF（`engine: crest`）与 AvgFlow 64M（`engine: avgflow`）保留 |
   | L3 | XTB2 PEB 扫描 + OptTS/NumFreq | **r²SCAN-3c** | 快速通路，不当结论用 |
   | L2 | **B97-3c** Opt/OptTS/Freq + 双向 IRC；TS 初猜为**逆向 SE-GSM**（pyGSM/GFN2-xTB，PEB 回退） | **r²SCAN-3c** 主 + **wB97M-V/def2-TZVPP** 桥 | wB97M-V 只作相对值 |
   | L1 | ωB97X-D4/def2-SVP Opt/OptTS/Freq | revDSD-PBEP86-D4/2021 + def2-TZVPP/C | 仅预登记锚点 |
@@ -405,6 +408,7 @@ rph-p compile --candidates <structure_candidates.v1.json> --edits <approved_edit
 rph-c plan    --graph <reaction_graph.v1.json> --level L2 --out <dir> [--json]
 rph-c run     --graph <file> --obligations <obligations.json> --out <dir> \
               [--dry-run] [--resume] [--resources <json>] [--json]
+rph-c cleanup --run <dir> [--json]
 rph-f extract --graph <file> --assets <qc_asset.v1.json> --out <dir> [--json]
 rph-t import-workbook --workbook <xlsx> --out <dir> [--json]
 rph-t fit     --observations <parquet> --features <dir> --out <dir> [--target yield] [--json]
@@ -414,6 +418,10 @@ rph-t coverage --observations <parquet> --graph <graph.json> --out <dir> [--json
 
 - 每个命令显式传入上一模块的版本化文件/协议/输出目录；`--json` 打印机器可读
   摘要到 stdout，人类摘要写日志/stderr。
+- `rph-c cleanup --run <dir>` 按同一套存储策略清理一个已完成 run 的临时文件
+  （per-seed `gfnff/conf_*`、GFN2 `opt/conf_*`、ORCA `*.gbw`/`*.densities`），
+  不动资产、manifest、输入/输出 `.xyz`/`.out`；失败 job 的 scratch 保留用于诊断。
+  新 run 在 runner 里每个 job 成功落资产后自动执行同样的清理。
 - 退出码：0 成功、2 契约/输入错误、3 部分失败（如若干 obligation failed）。
 - `bin/rph-p`、`bin/rph-c`、`bin/rph-f`、`bin/rph-t` 是薄壳（加 `sys.path` 后调
   `python -m rph_core.v5.mechanism.cli` 等模块）。

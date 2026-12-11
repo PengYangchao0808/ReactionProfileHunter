@@ -1,4 +1,10 @@
 # V5 L4 × AvgFlow 64M 资产档案（保留 / 审计 / 复原）
+> **2026-12-11 storage note**：本机 scratch/probe 目录（`.ds_scratch/bench/`、
+> `.ds_scratch/avgflow_wf_probe/`、`pipcache/` 等）已在计算目录清理中删除；小体积报告
+> 保留在 `.v5_local/_archive/ds_scratch_docs/`。AvgFlow 代码/checkpoint/venv
+> （`.ds_scratch/avgflow/`、`.ds_scratch/envs/avgflow/`）保留，`engine: avgflow` 仍可运行。
+> 下文的 `.ds_scratch/...` 路径记录的是 2026-12-05 的原始状态。
+
 
 > **性质**：只读归档文档，不是当前默认口径的 runbook。它把「AvgFlow 64M 驱动的 V5 L4 构象生成」这一整套代码、配置、数据契约、实测产物与基准证据冻结下来，供以后恢复、审计与复现。
 >
