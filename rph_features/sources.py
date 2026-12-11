@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -37,8 +37,25 @@ F1_CHANNEL_JOB_TYPES = frozenset(
     {"single_point", "geometry_opt", "frequency", "ts_opt", "irc"}
 )
 
+#: Job types whose optimisation convergence is a precondition for using their
+#: energy or geometry as feature evidence (rule A5 / negative case A-1).
+OPTIMIZATION_JOB_TYPES = frozenset(
+    {"geometry_opt", "ts_opt", "irc", "peb_scan", "path_scan"}
+)
+
 #: Valid ``energy.reference`` values kept when resolving reference energies.
 ENERGY_REFERENCES = frozenset({"gas", "vacuum", "solvent", "implicit", "explicit", ""})
+
+#: Integrity statuses of ``integrity_report.v1`` (see planning/integrity.py).
+INTEGRITY_VERIFIED = "verified"
+INTEGRITY_FAILED = "failed"
+INTEGRITY_LEGACY = "legacy_unverified"
+INTEGRITY_NOT_REAL = "not_real"
+
+#: Execution modes of one asset (contract vocabulary + the legacy adapter value).
+ASSET_EXECUTION_MODES = ("real", "dry_run", "skeleton", "unknown")
+#: Aggregated execution modes of a set of inputs (design section 8.4).
+AGGREGATE_EXECUTION_MODES = ("real", "dry_run", "mixed", "unknown")
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +75,10 @@ class AssetContext:
     run_id: str | None
     schema_version: str | None
     manifest_hints: tuple[Mapping[str, Any], ...] = ()
+    #: ``asset_id -> integrity report entry`` from ``integrity_report.v1``
+    #: (rule A7).  Empty when the caller supplied no integrity evidence; the
+    #: gate then re-checks the asset's declared files itself.
+    integrity: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def asset_by_id(self, asset_id: Any) -> Mapping[str, Any] | None:
         text = str(asset_id or "")
@@ -87,7 +108,12 @@ def species_precursor_ids(species: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(str(item) for item in values if str(item or "").strip())
 
 
-def normalize_asset_index(asset_index: Any, *, work_dir: Path | str | None = None) -> AssetContext:
+def normalize_asset_index(
+    asset_index: Any,
+    *,
+    work_dir: Path | str | None = None,
+    integrity: Any = None,
+) -> AssetContext:
     """Normalize the many accepted ``asset_index`` shapes into a context.
 
     Accepted inputs:
@@ -96,6 +122,11 @@ def normalize_asset_index(asset_index: Any, *, work_dir: Path | str | None = Non
     * a mapping ``{asset_id: asset_entry}``,
     * a sequence of asset entries,
     * a path to one of the JSON files above.
+
+    ``integrity`` optionally supplies the rule-A7 evidence: an
+    ``integrity_report.v1`` payload, an ``asset_id -> entry`` mapping, or a path
+    to either.  When nothing is supplied the gate re-checks each real asset's
+    declared files directly (see :func:`asset_integrity_status`).
     """
 
     resolved_work_dir = Path(work_dir) if work_dir is not None else Path.cwd()
@@ -171,6 +202,57 @@ def normalize_asset_index(asset_index: Any, *, work_dir: Path | str | None = Non
         run_id=str(payload.get("run_id")) if payload.get("run_id") else None,
         schema_version=str(payload.get("schema_version")) if payload.get("schema_version") else None,
         manifest_hints=tuple(hints),
+        integrity=_normalize_integrity(
+            integrity if integrity is not None else payload.get("integrity")
+        ),
+    )
+
+
+def _normalize_integrity(payload: Any) -> dict[str, Mapping[str, Any]]:
+    """Normalize integrity evidence to ``{asset_id: entry}``.
+
+    Accepts an ``integrity_report.v1`` mapping (``{"assets": [...]}``), a
+    ``{asset_id: entry|status}`` mapping, a sequence of entries, or a path to
+    one of the JSON documents.
+    """
+
+    if payload in (None, "", ()):
+        return {}
+    if isinstance(payload, (str, Path)):
+        path = Path(payload)
+        if not path.is_file():
+            raise contracts.ContractError(f"integrity report file not found: {path}")
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise contracts.ContractError(
+                f"invalid integrity report JSON in {path}: {exc}"
+            ) from exc
+    if isinstance(payload, Mapping):
+        entries = payload.get("assets")
+        if isinstance(entries, Sequence) and not isinstance(entries, (str, bytes)):
+            normalized: dict[str, Mapping[str, Any]] = {}
+            for entry in entries:
+                if isinstance(entry, Mapping) and entry.get("asset_id"):
+                    normalized[str(entry["asset_id"])] = entry
+            return normalized
+        normalized = {}
+        for asset_id, entry in payload.items():
+            key = str(asset_id)
+            if isinstance(entry, Mapping):
+                normalized[key] = entry
+            elif isinstance(entry, str):
+                normalized[key] = {"asset_id": key, "integrity_status": entry}
+        return normalized
+    if isinstance(payload, Sequence):
+        normalized = {}
+        for entry in payload:
+            if isinstance(entry, Mapping) and entry.get("asset_id"):
+                normalized[str(entry["asset_id"])] = entry
+        return normalized
+    raise contracts.ContractError(
+        "integrity evidence must be an integrity_report.v1 payload, an "
+        "asset_id mapping, a sequence of entries or a JSON path"
     )
 
 
@@ -209,9 +291,354 @@ def asset_status(asset: Mapping[str, Any]) -> str:
 
 
 def asset_is_usable(asset: Mapping[str, Any]) -> bool:
-    """An asset is usable when its lifecycle status is ``done``."""
+    """An asset is usable when its lifecycle status is ``done``.
+
+    This is the *C lifecycle* predicate (done/failed/...): it says nothing about
+    whether the asset may back a real feature value.  Every feature extraction
+    path must use :func:`asset_feature_usable` instead (rule A5).
+    """
 
     return asset_status(asset) == "done"
+
+
+# ---------------------------------------------------------------------------
+# Round-3 execution-mode / integrity / engine-reported accessors (rule A5)
+# ---------------------------------------------------------------------------
+
+
+def asset_execution_mode(asset: Mapping[str, Any]) -> str:
+    """Return the authoritative execution mode of an asset (D-015).
+
+    Historical assets written before the field existed adapt to ``unknown``
+    (D-016); they stay readable but can never back real-data features (A8).
+    """
+
+    return contracts.execution_mode_of(asset)
+
+
+def asset_synthetic(asset: Mapping[str, Any]) -> bool:
+    """``synthetic`` derived from ``execution_mode`` (D-015 read-only compat)."""
+
+    return contracts.synthetic_flag(asset)
+
+
+def asset_observed_engine_version(asset: Mapping[str, Any]) -> str | None:
+    """Return the *observed* engine version; ``None`` means never observed."""
+
+    for key in ("observed_engine_version", "engine_version"):
+        try:
+            value = asset.get(key)
+        except AttributeError:  # pragma: no cover - defensive
+            return None
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
+
+
+def asset_engine_reported(asset: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the engine's reported completion record (``engine_reported``)."""
+
+    return _as_mapping(asset.get("engine_reported"))
+
+
+def asset_terminated_normally(asset: Mapping[str, Any]) -> bool | None:
+    """Return ``engine_reported.terminated_normally`` (``None`` when absent)."""
+
+    value = asset_engine_reported(asset).get("terminated_normally")
+    return value if isinstance(value, bool) else None
+
+
+def asset_optimization_converged(asset: Mapping[str, Any]) -> bool | None:
+    """Return ``engine_reported.optimization_converged`` (``None`` when absent)."""
+
+    value = asset_engine_reported(asset).get("optimization_converged")
+    return value if isinstance(value, bool) else None
+
+
+def asset_energy_kind(asset: Mapping[str, Any]) -> str | None:
+    """Return the energy kind of a real asset (``energy.kind``)."""
+
+    energy = asset_energy_entry(asset)
+    for value in (energy.get("kind"), asset_evidence(asset).get("energy_kind")):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
+
+
+def asset_ensemble_scope(asset: Mapping[str, Any]) -> str | None:
+    """Return the ensemble scope of a real asset's energy (``energy.ensemble_scope``)."""
+
+    energy = asset_energy_entry(asset)
+    for value in (energy.get("ensemble_scope"), asset_evidence(asset).get("ensemble_scope")):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
+
+
+def asset_derivation(asset: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the asset's ``derivation`` block (B2), if one is recorded."""
+
+    derivation = asset.get("derivation")
+    return derivation if isinstance(derivation, Mapping) else None
+
+
+def asset_derivation_mode(asset: Mapping[str, Any]) -> str | None:
+    derivation = asset_derivation(asset)
+    if not derivation:
+        return None
+    text = str(derivation.get("research_mode") or "").strip()
+    return text if text in ("predict", "explain") else None
+
+
+def graph_derivation(graph: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the graph-level ``derivation`` block written by RPH-P (B2)."""
+
+    if not isinstance(graph, Mapping):
+        return None
+    derivation = graph.get("derivation")
+    return derivation if isinstance(derivation, Mapping) else None
+
+
+def graph_derivation_mode(graph: Mapping[str, Any]) -> str | None:
+    derivation = graph_derivation(graph) or {}
+    text = str(derivation.get("research_mode") or "").strip()
+    return text if text in ("predict", "explain") else None
+
+
+def _integrity_entry(
+    ctx: AssetContext, asset: Mapping[str, Any]
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Return ``(explicit_entry, source)`` for one asset's integrity evidence."""
+
+    identifier = asset_id(asset)
+    entry = (ctx.integrity or {}).get(identifier)
+    if isinstance(entry, Mapping):
+        return entry, "asset_index"
+    for key in ("integrity", "integrity_report"):
+        value = asset.get(key)
+        if isinstance(value, Mapping):
+            return value, f"asset.{key}"
+    evidence = asset_evidence(asset)
+    for key in ("integrity", "integrity_report"):
+        value = evidence.get(key)
+        if isinstance(value, Mapping):
+            return value, f"evidence.{key}"
+    return None, None
+
+
+def _integrity_status_text(entry: Mapping[str, Any]) -> str:
+    for key in ("integrity_status", "status", "detail"):
+        text = str(entry.get(key) or "").strip().lower()
+        if text:
+            return text
+    return ""
+
+
+def asset_integrity_status(
+    ctx: AssetContext, asset: Mapping[str, Any]
+) -> tuple[str, Mapping[str, Any]]:
+    """Return the rule-A7 integrity status of one asset plus its detail.
+
+    Status vocabulary: ``verified`` / ``failed`` / ``legacy_unverified`` /
+    ``not_real`` / ``unverified`` (no evidence could be established).  An
+    explicit ``integrity_report.v1`` entry always wins.  Without one, the
+    declared ``files[]`` are re-hashed: a missing file, a missing digest (D-016
+    ``missing_hash``) or a hash mismatch fails the check; a real asset with no
+    declared file at all cannot prove integrity either.
+    """
+
+    entry, source = _integrity_entry(ctx, asset)
+    if entry is not None:
+        status = _integrity_status_text(entry)
+        if status in (
+            INTEGRITY_VERIFIED,
+            INTEGRITY_FAILED,
+            INTEGRITY_LEGACY,
+            INTEGRITY_NOT_REAL,
+        ):
+            return status, {"source": source, "entry": dict(entry)}
+        errors = entry.get("errors")
+        if errors:
+            return INTEGRITY_FAILED, {"source": source, "entry": dict(entry)}
+        return INTEGRITY_FAILED, {
+            "source": source,
+            "entry": dict(entry),
+            "reason": "unknown_integrity_status",
+        }
+
+    mode = asset_execution_mode(asset)
+    if mode != "real":
+        return INTEGRITY_NOT_REAL, {"source": "execution_mode", "execution_mode": mode}
+    files = [item for item in asset.get("files") or () if isinstance(item, Mapping)]
+    if not files:
+        return "unverified", {"source": "self_check", "reason": "no_declared_files"}
+    problems: list[dict[str, Any]] = []
+    base_dirs = asset_work_dirs(ctx, asset)
+    for file_entry in files:
+        raw = str(file_entry.get("path") or "").strip()
+        if not raw:
+            problems.append({"code": "missing_file", "path": None, "message": "file entry has no path"})
+            continue
+        relative = Path(raw)
+        resolved: Path | None = None
+        if relative.is_absolute():
+            resolved = relative if relative.is_file() else None
+        else:
+            for base in base_dirs:
+                candidate = base / relative
+                if candidate.is_file():
+                    resolved = candidate
+                    break
+        if resolved is None:
+            problems.append({"code": "missing_file", "path": raw, "message": "declared file does not exist"})
+            continue
+        declared = file_entry.get("sha256")
+        if not declared:
+            problems.append({"code": "missing_hash", "path": raw, "message": "file entry has no sha256"})
+            continue
+        try:
+            actual = contracts.sha256_file(resolved)
+        except OSError as exc:  # pragma: no cover - unreadable file
+            problems.append({"code": "missing_file", "path": raw, "message": str(exc)})
+            continue
+        if str(declared).replace("sha256:", "").strip().lower() != actual:
+            problems.append({"code": "hash_mismatch", "path": raw, "message": "file sha256 does not match"})
+    if problems:
+        return INTEGRITY_FAILED, {"source": "self_check", "errors": problems}
+    return INTEGRITY_VERIFIED, {"source": "self_check", "errors": []}
+
+
+def asset_integrity_ok(ctx: AssetContext, asset: Mapping[str, Any]) -> bool:
+    """Return whether the asset passed its rule-A7 integrity re-check."""
+
+    status, _detail = asset_integrity_status(ctx, asset)
+    return status == INTEGRITY_VERIFIED
+
+
+def feature_gate_reason(ctx: AssetContext, asset: Mapping[str, Any]) -> str | None:
+    """Return the rule-A5 reason that keeps *asset* from backing a feature.
+
+    ``None`` means the asset is admitted: ``status=done``, ``execution_mode`` is
+    ``real``, the integrity re-check passed, the engine reported a normal
+    termination and (for optimisation jobs) a converged optimisation.  Every
+    check has its own missing-value reason code so a consumer can tell *why* a
+    feature is unavailable instead of seeing one generic ``asset_not_usable``.
+    """
+
+    if asset_status(asset) != "done":
+        return "asset_not_usable"
+    mode = asset_execution_mode(asset)
+    if mode == "unknown":
+        return "legacy_unverified"
+    if mode != "real":
+        return "execution_mode_not_real"
+    status, _detail = asset_integrity_status(ctx, asset)
+    if status != INTEGRITY_VERIFIED:
+        if status == INTEGRITY_LEGACY:
+            return "legacy_unverified"
+        if status == INTEGRITY_NOT_REAL:
+            return "execution_mode_not_real"
+        return "integrity_failed"
+    reported = asset_engine_reported(asset)
+    if not reported:
+        return "engine_reported_missing"
+    if reported.get("terminated_normally") is not True:
+        return "asset_not_usable"
+    job_type = asset_job_type(asset)
+    converged = asset_optimization_converged(asset)
+    if job_type in OPTIMIZATION_JOB_TYPES:
+        if converged is False or converged is None:
+            return "not_converged"
+    return None
+
+
+def asset_feature_usable(ctx: AssetContext, asset: Mapping[str, Any]) -> bool:
+    """Single rule-A5 gate used by every feature candidate selection."""
+
+    return feature_gate_reason(ctx, asset) is None
+
+
+def first_gate_reason(ctx: AssetContext, assets: Sequence[Mapping[str, Any]]) -> str | None:
+    """Return the most informative gate reason over ``assets`` (deterministic).
+
+    Priority follows the admission pipeline: a lifecycle failure first, then
+    non-real execution, then legacy/unknown provenance, then integrity and
+    engine-reported failures.
+    """
+
+    order = (
+        "asset_not_usable",
+        "execution_mode_not_real",
+        "legacy_unverified",
+        "integrity_failed",
+        "engine_reported_missing",
+        "not_converged",
+    )
+    reasons = {
+        reason
+        for reason in (feature_gate_reason(ctx, asset) for asset in assets)
+        if reason is not None
+    }
+    for reason in order:
+        if reason in reasons:
+            return reason
+    return None
+
+
+def aggregate_execution_mode(modes: Iterable[Any]) -> str:
+    """Aggregate execution modes with the design-section 8.4 rules.
+
+    * all inputs ``real`` -> ``real``;
+    * all inputs ``dry_run`` -> ``dry_run``;
+    * any ``unknown`` -> ``unknown``;
+    * everything else (for example real + dry_run, or skeleton) -> ``mixed``.
+    """
+
+    values = [str(mode or "unknown") for mode in modes]
+    if not values:
+        return "unknown"
+    if any(value == "unknown" for value in values):
+        return "unknown"
+    unique = set(values)
+    if unique == {"real"}:
+        return "real"
+    if unique == {"dry_run"}:
+        return "dry_run"
+    return "mixed"
+
+
+def summarize_execution_modes(assets: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Return the ``execution_modes`` summary of a bundle (design section 8.4).
+
+    The counts are per *asset* (including the D-016 legacy adapter value
+    ``unknown``); ``overall`` aggregates them with
+    :func:`aggregate_execution_mode`.  ``synthetic_assets`` is the D-015
+    read-only derivation ``real -> False, everything else -> True``.
+    """
+
+    counts = {"real": 0, "dry_run": 0, "skeleton": 0, "unknown": 0}
+    for asset in assets:
+        counts[asset_execution_mode(asset)] = counts.get(asset_execution_mode(asset), 0) + 1
+    return {
+        **counts,
+        "overall": aggregate_execution_mode(asset_execution_mode(asset) for asset in assets),
+        "synthetic_assets": sum(1 for asset in assets if asset_synthetic(asset)),
+        "total": int(len(assets)),
+    }
+
+
+def asset_energy_profile_ref(asset: Mapping[str, Any]) -> str | None:
+    """Return the ``energy.model_profile_ref`` of a real asset."""
+
+    energy = asset_energy_entry(asset)
+    for value in (energy.get("model_profile_ref"), asset.get("profile_id")):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
 
 
 def asset_level(asset: Mapping[str, Any]) -> str:
@@ -1158,12 +1585,12 @@ def species_energy_assets(
     job_types: Iterable[str] = (),
     method: str | None = None,
 ) -> tuple[Mapping[str, Any], ...]:
-    """Usable assets of a species that carry a finite energy, best first."""
+    """Feature-usable assets of a species that carry a finite energy, best first."""
 
     allowed = {str(job_type) for job_type in job_types}
     result: list[Mapping[str, Any]] = []
     for asset in assets_for_species(ctx, species_id):
-        if not asset_is_usable(asset):
+        if not asset_feature_usable(ctx, asset):
             continue
         job_type = asset_job_type(asset)
         if allowed and job_type not in allowed:
@@ -1185,8 +1612,8 @@ def species_energy_assets(
 class ReferenceResolution:
     """Result of matching one reference method/level across several species."""
 
-    #: ``species_id -> (hartree, method, level, job_type, asset_id, reference)``
-    entries: Mapping[str, tuple[float, str | None, str, str, str, str | None]] = None  # type: ignore[assignment]
+    #: ``species_id -> (hartree, method, level, job_type, asset_id, reference, energy_kind)``
+    entries: Mapping[str, tuple[float, str | None, str, str, str, str | None, str | None]] = None  # type: ignore[assignment]
     method: str | None = None
     level: str | None = None
     reason: str | None = None
@@ -1206,6 +1633,17 @@ class ReferenceResolution:
         }
         return sorted(values)[0] if values else None
 
+    @property
+    def energy_kind(self) -> str | None:
+        """The common ``energy.kind`` of the resolved entries (rule A-4)."""
+
+        values = {
+            entry[6]
+            for entry in (self.entries or {}).values()
+            if entry[6] not in (None, "")
+        }
+        return sorted(values)[0] if values else None
+
     def energy(self, species_id: str) -> float | None:
         entry = (self.entries or {}).get(species_id)
         return entry[0] if entry else None
@@ -1218,6 +1656,25 @@ class ReferenceResolution:
         return tuple(sorted({entry[4] for entry in (self.entries or {}).values()}))
 
 
+def _energy_kind_reason(candidates: Sequence[tuple[str | None, str, str, float, str, str | None, str | None]]) -> str | None:
+    """Return why a candidate energy may not be used in a difference (A-4/A-6).
+
+    Only single-molecule *electronic* energies may be subtracted: a conformer
+    ensemble energy (``ensemble_scope != single_conformer``) or a non-electronic
+    energy kind is structurally ineligible.  This is the F-side implementation
+    of negative case A-6 (a CREST single-point energy must never be presented as
+    a free energy / ensemble quantity).
+    """
+
+    for candidate in candidates:
+        kind = candidate[6]
+        if kind is None:
+            return "energy_kind_mismatch"
+        if kind != "electronic_energy":
+            return "energy_kind_mismatch"
+    return None
+
+
 def resolve_reference_energies(
     ctx: AssetContext,
     species_ids: Sequence[Any],
@@ -1225,15 +1682,24 @@ def resolve_reference_energies(
     job_types: Iterable[str] = (),
     preferred_method: str | None = None,
     preferred_level: str | None = None,
+    require_reference: bool = True,
+    require_single_conformer: bool = True,
 ) -> ReferenceResolution:
-    """Resolve one common ``(method, level)`` energy reference for ``species_ids``.
+    """Resolve one common ``(method, level, reference, kind)`` energy reference.
 
-    The plan requires F3/F4 differences to share the same reference: the same
-    electronic-structure method, the same fidelity level and the same unit
-    (hartree).  This function returns the deterministic best match or a reason:
+    The plan requires F3/F4 differences to share the same reference (rule A-4):
 
-    * ``no_asset`` -- one species has no usable energy asset at all,
-    * ``reference_mismatch`` -- no common method/level across the species.
+    * the same electronic-structure method and fidelity level;
+    * the same ``energy.kind`` (only single-molecule ``electronic_energy`` values
+      may be subtracted; conformer-ensemble energies never are, rule A-6);
+    * the same, explicitly declared energy reference (``gas``/``solvent``/...):
+      an *undefined* reference does not participate in a subtraction
+      (``energy_reference_undeclared``).
+
+    Every candidate must pass the rule-A5 feature gate first (:func:`asset_feature_usable`).
+
+    Reasons: ``no_asset``, ``reference_mismatch``, ``energy_kind_mismatch``,
+    ``energy_reference_undeclared``, ``ensemble_scope_mismatch``.
     """
 
     ordered_ids: list[str] = []
@@ -1245,13 +1711,19 @@ def resolve_reference_energies(
         return ReferenceResolution(reason="no_asset")
 
     # ``method`` may be unrecorded on some assets; those act as wildcards so a
-    # partially annotated dry-run asset file does not poison the whole table.
-    records: dict[str, list[tuple[str | None, str, str, float, str, str | None]]] = {}
+    # partially annotated asset file does not poison the whole table.
+    records: dict[
+        str, list[tuple[str | None, str, str, float, str, str | None, str | None]]
+    ] = {}
     job_filter = {str(job_type) for job_type in job_types}
     for species_id in ordered_ids:
-        candidates: list[tuple[str | None, str, str, float, str, str | None]] = []
+        candidates: list[
+            tuple[str | None, str, str, float, str, str | None, str | None]
+        ] = []
+        gated_out: list[Mapping[str, Any]] = []
         for asset in assets_for_species(ctx, species_id):
-            if not asset_is_usable(asset):
+            if not asset_feature_usable(ctx, asset):
+                gated_out.append(asset)
                 continue
             job_type = asset_job_type(asset)
             if job_filter and job_type not in job_filter:
@@ -1259,6 +1731,16 @@ def resolve_reference_energies(
             energy = asset_energy_hartree(asset)
             if energy is None:
                 continue
+            if require_single_conformer:
+                scope = asset_ensemble_scope(asset)
+                if scope != "single_conformer":
+                    logger.debug(
+                        "asset %s of %s has ensemble_scope %r; not an absolute energy source",
+                        asset_id(asset),
+                        species_id,
+                        scope,
+                    )
+                    continue
             candidates.append(
                 (
                     asset_energy_method(asset),
@@ -1267,10 +1749,17 @@ def resolve_reference_energies(
                     energy,
                     asset_id(asset),
                     asset_energy_reference(asset),
+                    asset_energy_kind(asset),
                 )
             )
         if not candidates:
+            if gated_out:
+                reason = first_gate_reason(ctx, gated_out)
+                return ReferenceResolution(reason=reason or "no_asset")
             return ReferenceResolution(reason="no_asset")
+        kind_reason = _energy_kind_reason(candidates)
+        if kind_reason:
+            return ReferenceResolution(reason=kind_reason)
         records[species_id] = candidates
 
     method_sets = [
@@ -1311,7 +1800,9 @@ def resolve_reference_energies(
             ),
         )
         for level in level_order:
-            entries: dict[str, tuple[float, str | None, str, str, str, str | None]] = {}
+            entries: dict[
+                str, tuple[float, str | None, str, str, str, str | None, str | None]
+            ] = {}
             for species_id, candidates in records.items():
                 matching = [
                     record
@@ -1337,6 +1828,7 @@ def resolve_reference_energies(
                     record[2],
                     record[4],
                     record[5],
+                    record[6],
                 )
             else:
                 references = {
@@ -1346,6 +1838,13 @@ def resolve_reference_energies(
                 }
                 if len(references) > 1:
                     continue
+                if require_reference:
+                    if len(references) != 1 or any(
+                        entry[5] in (None, "") for entry in entries.values()
+                    ):
+                        return ReferenceResolution(
+                            reason="energy_reference_undeclared"
+                        )
                 return ReferenceResolution(
                     entries=entries,
                     method=method,
@@ -1462,12 +1961,12 @@ def infer_reference_method(
     *,
     exclude_job_types: Iterable[str] = specs.F1_REFERENCE_JOB_EXCLUDE,
 ) -> str | None:
-    """Infer the dominant F1 electronic-structure method across usable assets."""
+    """Infer the dominant F1 electronic-structure method across feature-usable assets."""
 
     excluded = {str(job_type) for job_type in exclude_job_types}
     methods: list[str] = []
     for asset in ctx.assets:
-        if not asset_is_usable(asset):
+        if not asset_feature_usable(ctx, asset):
             continue
         if asset_job_type(asset) in excluded:
             continue
@@ -1478,7 +1977,9 @@ def infer_reference_method(
 
 
 def infer_reference_level(ctx: AssetContext) -> str:
-    levels = [asset_level(asset) for asset in ctx.assets if asset_is_usable(asset)]
+    levels = [
+        asset_level(asset) for asset in ctx.assets if asset_feature_usable(ctx, asset)
+    ]
     return _most_common(levels) or specs.DEFAULT_LEVEL
 
 
@@ -1502,31 +2003,59 @@ def energy_unit_is_hartree(asset: Mapping[str, Any]) -> bool:
 
 
 __all__ = [
+    "AGGREGATE_EXECUTION_MODES",
+    "ASSET_EXECUTION_MODES",
     "AssetContext",
     "F1_CHANNEL_JOB_TYPES",
+    "INTEGRITY_FAILED",
+    "INTEGRITY_LEGACY",
+    "INTEGRITY_NOT_REAL",
+    "INTEGRITY_VERIFIED",
     "ManifestReference",
+    "OPTIMIZATION_JOB_TYPES",
     "ReferenceResolution",
     "XyzGeometry",
+    "aggregate_execution_mode",
+    "asset_derivation",
+    "asset_derivation_mode",
+    "asset_energy_entry",
     "asset_energy_hartree",
+    "asset_energy_kind",
     "asset_energy_method",
+    "asset_energy_profile_ref",
+    "asset_ensemble_scope",
+    "asset_engine_reported",
     "asset_evidence",
+    "asset_execution_mode",
+    "asset_feature_usable",
     "asset_geometry",
     "asset_geometry_hash",
     "asset_id",
+    "asset_integrity_ok",
+    "asset_integrity_status",
     "asset_is_usable",
     "asset_job_type",
     "asset_level",
     "asset_multiplicity",
+    "asset_observed_engine_version",
+    "asset_optimization_converged",
     "asset_profile_id",
     "asset_role",
     "asset_species_id",
+    "asset_status",
     "asset_step_id",
+    "asset_synthetic",
+    "asset_terminated_normally",
     "asset_units",
     "asset_work_dirs",
     "assets_for_species",
     "assets_for_step",
     "energy_unit_is_hartree",
+    "feature_gate_reason",
     "find_asset_file",
+    "first_gate_reason",
+    "graph_derivation",
+    "graph_derivation_mode",
     "graph_pathways",
     "graph_species",
     "graph_steps",
@@ -1551,5 +2080,6 @@ __all__ = [
     "step_by_id",
     "step_forming_pairs",
     "step_forming_pairs_status",
+    "summarize_execution_modes",
     "usable_assets",
 ]

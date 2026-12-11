@@ -1,0 +1,684 @@
+{
+  "project_id": "proj_synthetic",
+  "paper_id": "paper_quant_yields",
+  "schema_version": "2.0.0",
+  "seq": 1,
+  "reactions": [
+    {
+      "project_id": "proj_synthetic",
+      "paper_id": "paper_quant_yields",
+      "reaction_id": "rx.proj_synthetic.paper_quant_yields.SYN%2Drun%2DQUANT.exp_quant_lt10",
+      "schema_version": "2.0.0",
+      "version": 1,
+      "entry_label": "Q1",
+      "scheme_label": null,
+      "template_ref": null,
+      "legacy": null,
+      "description": {
+        "state": "reported",
+        "value": "Qualified-yield golden sample Q1.",
+        "evidence_ids": [
+          "ev_quant_Q1"
+        ],
+        "origin": "experiment"
+      },
+      "reactants": [
+        {
+          "participant_id": "pt_quant_Q1_substrate",
+          "role": "substrate",
+          "label": "nitrone 3+2 substrate (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "reagents": [],
+      "products": [
+        {
+          "participant_id": "pt_quant_Q1_product",
+          "role": "product",
+          "label": "isoxazolidine product (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "conditions": {
+        "temperature": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "time": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "concentration": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "atmosphere": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "scale": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "solvents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "equivalents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "catalysts": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "additives": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        },
+        "other": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q1"
+          ],
+          "origin": "experiment"
+        }
+      },
+      "outcomes": [
+        {
+          "outcome_id": "out_quant_Q1",
+          "product_id": "pt_quant_Q1_product",
+          "role": "desired",
+          "yield": {
+            "state": "reported",
+            "value": {
+              "measure": {
+                "raw": "<10%",
+                "operator": "<",
+                "value": 10,
+                "range": null,
+                "unit": "%"
+              },
+              "basis": "nmr",
+              "scope": "single_step"
+            },
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "experiment"
+          },
+          "selectivity": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q1"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_quant_Q1",
+          "source_id": "src_workbook",
+          "anchor": {
+            "kind": "seed_row",
+            "sheet": "Sheet1",
+            "row": 11,
+            "cell": "I11"
+          },
+          "quote": "Sheet1!I11 = \"<10%\" (entry 8, outside the published six-entry subset): bounded yield, never 10.",
+          "entry_label": "Q1"
+        }
+      ],
+      "source_crops": [],
+      "auto_flags": [],
+      "checks": {
+        "structures": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "conditions": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "outcomes": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "provenance": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        }
+      },
+      "status": "pending",
+      "last_decision": null,
+      "updated_at": "2026-11-30T00:00:00Z"
+    },
+    {
+      "project_id": "proj_synthetic",
+      "paper_id": "paper_quant_yields",
+      "reaction_id": "rx.proj_synthetic.paper_quant_yields.SYN%2Drun%2DQUANT.exp_quant_dr",
+      "schema_version": "2.0.0",
+      "version": 1,
+      "entry_label": "Q2",
+      "scheme_label": null,
+      "template_ref": null,
+      "legacy": null,
+      "description": {
+        "state": "reported",
+        "value": "Qualified-yield golden sample Q2.",
+        "evidence_ids": [
+          "ev_quant_Q2"
+        ],
+        "origin": "experiment"
+      },
+      "reactants": [
+        {
+          "participant_id": "pt_quant_Q2_substrate",
+          "role": "substrate",
+          "label": "nitrone 3+2 substrate (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "reagents": [],
+      "products": [
+        {
+          "participant_id": "pt_quant_Q2_product",
+          "role": "product",
+          "label": "isoxazolidine product (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "conditions": {
+        "temperature": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "time": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "concentration": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "atmosphere": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "scale": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "solvents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "equivalents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "catalysts": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "additives": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        },
+        "other": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q2"
+          ],
+          "origin": "experiment"
+        }
+      },
+      "outcomes": [
+        {
+          "outcome_id": "out_quant_Q2",
+          "product_id": "pt_quant_Q2_product",
+          "role": "desired",
+          "yield": {
+            "state": "reported",
+            "value": {
+              "measure": {
+                "raw": "42% (dr 3:1)",
+                "operator": "=",
+                "value": 42,
+                "range": null,
+                "unit": "%"
+              },
+              "basis": "isolated",
+              "scope": "single_step"
+            },
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "experiment"
+          },
+          "selectivity": {
+            "state": "reported",
+            "value": [
+              {
+                "kind": "dr",
+                "raw": "3:1",
+                "ratio_parts": [
+                  3,
+                  1
+                ],
+                "percent": null,
+                "assignment": null
+              }
+            ],
+            "evidence_ids": [
+              "ev_quant_Q2"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_quant_Q2",
+          "source_id": "src_synthetic",
+          "anchor": {
+            "kind": "unresolved",
+            "source_label": "synthetic quantified-yield sample"
+          },
+          "quote": "\"42% (dr 3:1)\" — synthetic sample: the number and the dr qualifier are kept separately.",
+          "entry_label": "Q2"
+        }
+      ],
+      "source_crops": [],
+      "auto_flags": [],
+      "checks": {
+        "structures": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "conditions": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "outcomes": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "provenance": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        }
+      },
+      "status": "pending",
+      "last_decision": null,
+      "updated_at": "2026-11-30T00:00:00Z"
+    },
+    {
+      "project_id": "proj_synthetic",
+      "paper_id": "paper_quant_yields",
+      "reaction_id": "rx.proj_synthetic.paper_quant_yields.SYN%2Drun%2DQUANT.exp_quant_nr",
+      "schema_version": "2.0.0",
+      "version": 1,
+      "entry_label": "Q3",
+      "scheme_label": null,
+      "template_ref": null,
+      "legacy": null,
+      "description": {
+        "state": "reported",
+        "value": "Qualified-yield golden sample Q3.",
+        "evidence_ids": [
+          "ev_quant_Q3"
+        ],
+        "origin": "experiment"
+      },
+      "reactants": [
+        {
+          "participant_id": "pt_quant_Q3_substrate",
+          "role": "substrate",
+          "label": "nitrone 3+2 substrate (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "reagents": [],
+      "products": [
+        {
+          "participant_id": "pt_quant_Q3_product",
+          "role": "product",
+          "label": "isoxazolidine product (structure not imported)",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "conditions": {
+        "temperature": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "time": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "concentration": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "atmosphere": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "scale": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "solvents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "equivalents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "catalysts": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "additives": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        },
+        "other": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_quant_Q3"
+          ],
+          "origin": "experiment"
+        }
+      },
+      "outcomes": [
+        {
+          "outcome_id": "out_quant_Q3",
+          "product_id": "pt_quant_Q3_product",
+          "role": "desired",
+          "yield": {
+            "state": "reported",
+            "value": {
+              "measure": {
+                "raw": "n.r.",
+                "operator": "not_reported",
+                "value": null,
+                "range": null,
+                "unit": null
+              },
+              "basis": "not_reported",
+              "scope": "not_reported"
+            },
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "experiment"
+          },
+          "selectivity": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_quant_Q3"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_quant_Q3",
+          "source_id": "src_workbook",
+          "anchor": {
+            "kind": "seed_row",
+            "sheet": "Sheet1",
+            "row": 13,
+            "cell": "J13"
+          },
+          "quote": "Sheet1!J13 = \"n.r.\" (entry 10): explicit non-report, raw text preserved and no value invented.",
+          "entry_label": "Q3"
+        }
+      ],
+      "source_crops": [],
+      "auto_flags": [],
+      "checks": {
+        "structures": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "conditions": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "outcomes": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "provenance": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        }
+      },
+      "status": "pending",
+      "last_decision": null,
+      "updated_at": "2026-11-30T00:00:00Z"
+    }
+  ],
+  "proposals": []
+}

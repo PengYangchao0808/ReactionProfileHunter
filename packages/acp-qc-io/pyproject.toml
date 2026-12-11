@@ -1,0 +1,43 @@
+# Packaging metadata for the acp-qc-io kernel (runbook T04-C, refactor round 2026-12-10).
+#
+# Scope: an independently buildable, read-only quantum-chemistry TEXT parsing
+# kernel.  First wave: ORCA output only.  The only third-party dependency is
+# numpy; the package never imports rph_*, rdkit or a sibling kernel, and it
+# never starts a process, reads os.environ or logs.
+#
+# Layout: this directory is the standalone *distribution project* (metadata,
+# README, tests, fixtures).  The import package lives at the REPOSITORY ROOT
+# (``../../acp_qc_io``, beside ``rph_core``) so that a plain checkout works
+# without installation; ``package-dir`` maps to it.  Consequences:
+#   * the standalone wheel is the verified artefact;
+#   * a standalone *sdist* is NOT verified (the import package sits outside
+#     this project directory);
+#   * the repository-root distribution bundles the same single source.
+#
+# This distribution is deliberately NOT wired into the repository root
+# ``pyproject.toml`` in this phase (new files only); see the migration plan in
+# ``_scratch/refactor_20261210b/reports/qc-io.md``.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acp-qc-io"
+version = "0.1.0"
+description = "Read-only quantum-chemistry text parsing kernel (first wave: ORCA output)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "ReactionProfileHunter contributors" }]
+dependencies = ["numpy"]
+
+[tool.setuptools]
+# The import package is a top-level package of the repository checkout
+# (``RPH/acp_qc_io``); ``packages.find`` cannot see it from here, so it is
+# listed explicitly.  There are no sub-packages.
+packages = ["acp_qc_io"]
+package-dir = { "" = "../.." }
+
+[tool.setuptools.package-data]
+acp_qc_io = ["py.typed"]

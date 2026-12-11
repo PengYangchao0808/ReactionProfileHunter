@@ -19,6 +19,28 @@ Projection rules
   work orders (the planner's cache key includes the step identity).
 * Peripheral/dissipation species never enter the core projection; they are
   handled by ``compute_spec`` (``DESCRIPTOR_ONLY`` / ``NO_COMPUTE``).
+* The projected graph carries the rule-B2 ``derivation`` block
+  ``{research_mode, input_digest}`` (``source_reaction_id`` for EXPLAIN).  When
+  the caller does not supply it (``run_record`` supplies the record's own
+  derivation), a deterministic fallback is derived from the graph source block.
+* The projected graph carries the top-level ``mechanism_review_status``
+  (decision D-013).  It is always ``machine_candidate`` in round 3; the
+  per-pathway/step ``review_status`` stays ``approved`` so
+  ``planning.obligations`` keeps its approved steps (risk R7).
+* Every projected elementary step carries the optional ``stoichiometry`` list of
+  decision D-023, derived from its reactants/products (positive coefficients, the
+  side implied by the participant list; repeated participants counted, species
+  listed on both sides cancelled and omitted) so that RPH-F can compute
+  ``Delta E = sum(products nu E) - sum(reactants nu E)``.  A step whose
+  participants cannot be turned into positive coefficients omits the field
+  instead of guessing.
+* A per-step ``standard_state`` declaration (decision D-022) is projected from
+  two explicit sources and never inferred: the upstream minimal step itself and
+  the ``provenance.standard_states`` carrier of the ``rph_p_record`` (D-051,
+  written by the E -> P builder).  A record declaration is attached to the
+  projected step with the same ``step_id``; a forward declaration for a step this
+  projection does not contain is skipped.  An absent declaration leaves the field
+  out (RPH-F then reports ``standard_state_undeclared`` for rule-A5 comparisons).
 """
 
 from __future__ import annotations
@@ -32,6 +54,150 @@ from rph_core.v5 import contracts
 from rph_core.v5.mechanism.minimal import models
 
 logger = logging.getLogger(__name__)
+
+#: Fields a caller-supplied derivation block may carry (rule B2).
+_DERIVATION_KEYS = ("research_mode", "input_digest", "source_reaction_id")
+
+
+def _step_stoichiometry(step: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Derive the per-step ``[{species_id, nu}]`` coefficients (decision D-023).
+
+    ``nu`` is the positive stoichiometric coefficient of the species in the
+    elementary step; the side (reactant vs product) is implied by the step's
+    ``reactants``/``products`` lists, exactly the convention
+    ``rph_features.profile`` implements when it forms
+    ``Delta E = sum(products nu E) - sum(reactants nu E)`` (D-023).  Repeated
+    occurrences are counted as coefficients; a species listed on both sides
+    cancels and is omitted (the F contract forbids zero coefficients).  The
+    result is sorted by ``species_id`` so the projection stays byte-deterministic.
+    """
+
+    reactant_counts: dict[str, int] = {}
+    product_counts: dict[str, int] = {}
+    for raw in step.get("reactants") or []:
+        species_id = str(raw)
+        reactant_counts[species_id] = reactant_counts.get(species_id, 0) + 1
+    for raw in step.get("products") or []:
+        species_id = str(raw)
+        product_counts[species_id] = product_counts.get(species_id, 0) + 1
+    coefficients: dict[str, int] = {}
+    for species_id, count in product_counts.items():
+        if species_id not in reactant_counts:
+            coefficients[species_id] = count
+    for species_id, count in reactant_counts.items():
+        if species_id not in product_counts:
+            coefficients[species_id] = count
+    return [
+        {"species_id": species_id, "nu": nu}
+        for species_id, nu in sorted(coefficients.items())
+        if nu > 0
+    ]
+
+
+def _normalized_standard_state(
+    declared: Any, *, label: str
+) -> dict[str, Any]:
+    """Validate and normalize one D-022 ``standard_state`` declaration.
+
+    The declared values are passed through unchanged (only whitespace around
+    ``state``/``declared_by`` is stripped) and the field order is fixed so the
+    projected graph is byte-deterministic.  A malformed declaration is a contract
+    error, never silently dropped.
+    """
+
+    contracts.validate_standard_state_declaration(declared, label=label)
+    block: dict[str, Any] = {"state": str(declared["state"]).strip()}
+    if declared.get("concentration_molar") is not None:
+        block["concentration_molar"] = declared["concentration_molar"]
+    if declared.get("declared_by") is not None:
+        block["declared_by"] = str(declared["declared_by"]).strip()
+    return block
+
+
+def _step_standard_state(step: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Normalize the *declared* per-step standard state of the minimal step.
+
+    ``None`` means the upstream graph declares nothing: the field is omitted (no
+    inference).
+    """
+
+    declared = step.get("standard_state")
+    if declared is None:
+        return None
+    return _normalized_standard_state(
+        declared, label=f"step {str(step.get('step_id') or '')!r}.standard_state"
+    )
+
+
+def _record_standard_states(record: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Read the D-051 step declarations carried by a P record (R3-2c carrier).
+
+    The E -> P builder stores ``record["provenance"]["standard_states"]`` as a
+    ``{forward_step_id: {state, concentration_molar?, declared_by?}}`` mapping.
+    Only declared entries are returned (an absent/empty block means "nothing
+    declared", never inference); every declaration is shape-checked with the
+    frozen contract validator.
+    """
+
+    if record is None:
+        return {}
+    contracts.require_mapping(record, "record")
+    provenance = record.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return {}
+    raw = provenance.get("standard_states")
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise contracts.ContractError(
+            "record.provenance.standard_states must be an object mapping step ids "
+            "to standard-state declarations"
+        )
+    declarations: dict[str, dict[str, Any]] = {}
+    for raw_step_id in sorted(raw, key=lambda item: str(item)):
+        step_id = str(raw_step_id or "").strip()
+        if not step_id:
+            raise contracts.ContractError(
+                "record.provenance.standard_states keys must be non-empty step ids"
+            )
+        declarations[step_id] = _normalized_standard_state(
+            raw[raw_step_id], label=f"record.provenance.standard_states[{step_id!r}]"
+        )
+    return declarations
+
+
+def _apply_record_standard_states(
+    projected_steps: list[dict[str, Any]], record: Mapping[str, Any] | None
+) -> None:
+    """Attach the record-carried D-051 declarations to the projected steps.
+
+    A declaration is attached only to the step whose ``step_id`` it names; a
+    forward declaration for a step this projection does not contain (stale
+    revision / other graph) is skipped with a warning instead of inventing a step.
+    A declaration that contradicts an already-declared minimal-step standard state
+    is a contract error.
+    """
+
+    declarations = _record_standard_states(record)
+    if not declarations:
+        return
+    steps_by_id = {str(step["step_id"]): step for step in projected_steps}
+    for step_id, declaration in declarations.items():
+        step = steps_by_id.get(step_id)
+        if step is None:
+            logger.warning(
+                "record standard_state declaration for unknown step %s is not attached "
+                "(the projection has no such step)",
+                step_id,
+            )
+            continue
+        existing = step.get("standard_state")
+        if existing is not None and existing != declaration:
+            raise contracts.ContractError(
+                f"step {step_id!r} declares conflicting standard states: "
+                f"{existing!r} (graph) vs {declaration!r} (record)"
+            )
+        step["standard_state"] = declaration
 
 
 def _mapped_smiles(species: Mapping[str, Any]) -> str | None:
@@ -59,6 +225,13 @@ def _mapped_smiles(species: Mapping[str, Any]) -> str | None:
 def _legacy_species(species: Mapping[str, Any]) -> dict[str, Any]:
     smiles = str(species["smiles"])
     mapped = _mapped_smiles(species)
+    # Identity null semantics (design section 6.5): never collapse an undeclared
+    # charge/spin into 0/1 -- the projection carries the null forward so the
+    # planning layer and the rule-A4 dispatch gate can see it.
+    charge = species.get("charge")
+    multiplicity = species.get("multiplicity")
+    charge = None if charge is None else int(charge)
+    multiplicity = None if multiplicity is None else int(multiplicity)
     return {
         "species_id": str(species["species_id"]),
         "role": str(species["role"]),
@@ -66,13 +239,13 @@ def _legacy_species(species: Mapping[str, Any]) -> dict[str, Any]:
         "mapped_smiles": mapped or "",
         "canonical_smiles": smiles,
         "formula": str(species.get("formula") or ""),
-        "charge": int(species.get("charge") or 0),
-        "multiplicity": int(species.get("multiplicity") or 1),
+        "charge": charge,
+        "multiplicity": multiplicity,
         "stereo_defined": bool(species.get("stereo_defined")),
         "identity_hash": models.species_identity_hash(
             smiles,
-            int(species.get("charge") or 0),
-            int(species.get("multiplicity") or 1),
+            charge,
+            multiplicity,
         ),
         "origin": {
             "precursor_species_ids": [str(item) for item in species.get("precursor_ids") or []]
@@ -119,6 +292,8 @@ def _legacy_step(
     step: Mapping[str, Any],
     lookup: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
+    """Project one minimal elementary step (D-022/D-023 optional fields included)."""
+
     product_species = None
     for species_id in step.get("products") or []:
         product_species = lookup.get(str(species_id)) or product_species
@@ -142,7 +317,7 @@ def _legacy_step(
         )
         if edit.op in ("form", "change_order"):
             forming.append([left_map, right_map])
-    return {
+    payload: dict[str, Any] = {
         "step_id": str(step["step_id"]),
         "pathway_id": str(step["pathway_id"]),
         "reactants": [str(item) for item in step.get("reactants") or []],
@@ -154,10 +329,107 @@ def _legacy_step(
         "step_type": "cycloaddition",
         "review_status": "approved",
     }
+    stoichiometry = _step_stoichiometry(step)
+    if stoichiometry:
+        payload["stoichiometry"] = stoichiometry
+    standard_state = _step_standard_state(step)
+    if standard_state is not None:
+        payload["standard_state"] = standard_state
+    return payload
 
 
-def project_reaction_graph(graph: Mapping[str, Any]) -> dict[str, Any]:
+def _fallback_input_digest(core: Mapping[str, Any], research_mode: str) -> str:
+    """Deterministic input digest used when the caller supplies no derivation.
+
+    Manual projections (tests, ``scripts/v5/rph_p_minimal_smoke.py``) only have
+    the graph; ``run_record`` always supplies the record's own derivation, which
+    is the authoritative value.  The fallback never reads timestamps or run ids,
+    so it stays deterministic (risk R8).
+    """
+
+    source = dict(core.get("source") or {})
+    payload = {
+        "research_mode": research_mode,
+        "source": source,
+        "core_graph_hash": str(core.get("core_graph_hash") or ""),
+    }
+    return "sha256:" + contracts.hash_json(payload)
+
+
+def _derivation_block(
+    core: Mapping[str, Any], derivation: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Return the rule-B2 ``derivation`` block of the projected graph."""
+
+    if derivation is not None:
+        contracts.require_mapping(derivation, "derivation")
+        unknown = sorted(set(derivation) - set(_DERIVATION_KEYS))
+        if unknown:
+            raise contracts.ContractError(f"derivation has unknown fields {unknown}")
+        research_mode = str(derivation.get("research_mode") or "")
+        if research_mode not in models.MODES:
+            raise contracts.ContractError(
+                f"derivation.research_mode must be one of {list(models.MODES)}, "
+                f"got {research_mode!r}"
+            )
+        core_mode = str(core.get("mode") or "")
+        if core_mode and core_mode != research_mode:
+            raise contracts.ContractError(
+                f"derivation.research_mode {research_mode!r} does not match the "
+                f"graph mode {core_mode!r}"
+            )
+        input_digest = derivation.get("input_digest")
+        if not isinstance(input_digest, str) or not input_digest.strip():
+            raise contracts.ContractError(
+                "derivation.input_digest must be a non-empty string"
+            )
+        source_reaction_id = derivation.get("source_reaction_id")
+        if source_reaction_id is not None and not isinstance(source_reaction_id, str):
+            raise contracts.ContractError(
+                "derivation.source_reaction_id must be a string when present"
+            )
+        block: dict[str, Any] = {
+            "research_mode": research_mode,
+            "input_digest": input_digest.strip(),
+        }
+        if research_mode == "explain":
+            if source_reaction_id is None:
+                raise contracts.ContractError(
+                    "an explain derivation must carry source_reaction_id (rule B2)"
+                )
+            block["source_reaction_id"] = source_reaction_id
+        return block
+    research_mode = str(core.get("mode") or "predict")
+    if research_mode not in models.MODES:
+        raise contracts.ContractError(
+            f"graph mode must be one of {list(models.MODES)}, got {research_mode!r}"
+        )
+    block = {
+        "research_mode": research_mode,
+        "input_digest": _fallback_input_digest(core, research_mode),
+    }
+    if research_mode == "explain":
+        block["source_reaction_id"] = str((core.get("source") or {}).get("reaction_id") or "")
+    return block
+
+
+def project_reaction_graph(
+    graph: Mapping[str, Any],
+    *,
+    derivation: Mapping[str, Any] | None = None,
+    record: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Project a READY minimal core/completed graph to ``reaction_graph.v1``.
+
+    ``derivation`` is the optional rule-B2 ``{research_mode, input_digest}``
+    block (``source_reaction_id`` for EXPLAIN); when omitted a deterministic
+    fallback derived from the graph source is written instead.
+
+    ``record`` is the optional ``rph_p_record`` whose
+    ``provenance.standard_states`` declarations (D-051, the R3-2c carrier) are
+    attached to the projected steps by ``step_id``.  An absent declaration leaves
+    the step without a ``standard_state`` (nothing is inferred); a malformed one
+    raises :class:`rph_core.v5.contracts.ContractError`.
 
     Raises :class:`rph_core.v5.contracts.ContractError` when the graph is not
     projectable (not READY, no approved pathway, missing atom maps, ...).
@@ -243,6 +515,12 @@ def project_reaction_graph(graph: Mapping[str, Any]) -> dict[str, Any]:
     if missing:
         raise contracts.ContractError(f"projected graph references unknown species {missing}")
 
+    # D-051: attach the step standard-state declarations carried by the P record
+    # (R3-2c carrier).  No declaration -> the field is simply absent; the shape is
+    # re-validated with the frozen contract helper.  This must happen before the
+    # content hash so the declaration is covered by it.
+    _apply_record_standard_states(projected_steps, record)
+
     reaction_type = str(core.get("reaction_type") or "")
     template_name = models.REACTION_TYPE_TO_TEMPLATE.get(reaction_type)
     if template_name is None:
@@ -287,6 +565,11 @@ def project_reaction_graph(graph: Mapping[str, Any]) -> dict[str, Any]:
             "rules": [dict(item) for item in core.get("rules") or []],
         },
     }
+    # Rule B2 derivation + D-013 mechanism review status.  Both are derived from
+    # the run inputs only (no timestamps/run ids) so the projection is byte
+    # deterministic (risk R8).  Pathway/step ``review_status`` stays "approved".
+    legacy["derivation"] = _derivation_block(core, derivation)
+    legacy["mechanism_review_status"] = models.DEFAULT_MECHANISM_REVIEW_STATUS
     legacy["content_hash"] = contracts.content_hash(legacy)
     contracts.validate_reaction_graph(legacy)
     return legacy

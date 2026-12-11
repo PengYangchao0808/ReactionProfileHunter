@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acp-contracts"
+version = "0.1.0"
+description = "Contracts kernel (Tier 0): named canonical JSON hashing, verbatim legacy hash wrappers and generated Pydantic models of RPH/contracts"
+readme = "README.md"
+requires-python = ">=3.11"
+# pydantic is the only dependency: the generated models are Pydantic v2 models.
+# canonical / legacy / crosswalk are standard-library only apart from the
+# generated models they hand their results to.  typing_extensions and
+# annotated_types arrive as pydantic's own requirements and are not imported here.
+dependencies = ["pydantic>=2.0"]
+license = "MIT"
+authors = [{ name = "QCcalc Team" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Typing :: Typed",
+]
+
+# The import package lives at the REPOSITORY ROOT (RPH/acp_contracts, next to
+# rph_core), because a plain checkout must work without installation.  This
+# project is only the distribution: it maps the root package explicitly, since
+# package discovery cannot look at "../..".  Verified artifact: the wheel.
+# A standalone sdist of this project is NOT verified (the package sits outside
+# the project directory); the repository-root distribution bundles the same
+# single source.
+[tool.setuptools]
+include-package-data = true
+package-dir = {"" = "../.."}
+packages = ["acp_contracts", "acp_contracts.legacy"]
+
+# No package data besides the typing marker: the package works from the
+# generated module alone (schemas, vectors and the crosswalk source stay in
+# RPH/contracts and are not needed at run time).
+[tool.setuptools.package-data]
+acp_contracts = ["py.typed"]

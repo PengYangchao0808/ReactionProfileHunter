@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Optional, List
 
 from rph_core.utils.constants import BOHR_TO_ANGSTROM
+from rph_core.utils.launch_guard import require_launch_permit
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +240,8 @@ def run_xtb_enso(
         XTBThermoResult with parsed thermochemical data on success,
         or error details on failure.
     """
+    # No external program may start without a qc launch permit (plan §11.1).
+    require_launch_permit("steps.conformer_search.xtb_thermo.run_xtb_enso", "qc")
     output_dir = Path(output_dir)
     coord_file = Path(coord_file)
     xtb_bin = Path(xtb_bin)

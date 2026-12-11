@@ -191,6 +191,9 @@ def write_artifact(
         "dissipation": models.FILE_DISSIPATION,
         "completed_graph": models.FILE_COMPLETED_GRAPH,
         "validation": models.FILE_VALIDATION,
+        # Automatic projection artifacts (design section 6.6).
+        "reaction_graph": models.FILE_REACTION_GRAPH,
+        "projection_receipt": models.FILE_PROJECTION_RECEIPT,
     }
     target = Path(out_dir) / (filename or names[kind])
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -240,8 +243,17 @@ def run_record(
     """Run the six tools over one record and collect the artifacts.
 
     Returns ``{"artifacts": {...}, "status": ..., "validation": ...,
-    "unresolved": [...]}``.  Unresolved items are always reported with a
-    diagnostic; the pipeline never silently drops a record.
+    "unresolved": [...], "projection": {...}}``.  Unresolved items are always
+    reported with a diagnostic; the pipeline never silently drops a record.
+
+    When the design-section-6.6 conditions hold (``status == "READY"``,
+    ``validation.valid``, ``validation.status == "READY"``,
+    ``validation.graph_id == completed.graph_id`` and
+    ``validation.graph_hash == completed.completed_graph_hash``) the completed
+    graph is automatically projected to ``reaction_graph.v1`` and a
+    deterministic ``projection_receipt.v1`` is written next to it.  Otherwise the
+    reason is reported as an unresolved item and no compatibility graph is
+    written.
     """
 
     record_payload = _coerce_payload(record, "record")
@@ -249,6 +261,7 @@ def run_record(
     record_id = str(record_payload.get("record_id") or "record")
     artifacts: dict[str, dict[str, Any]] = {}
     unresolved: list[dict[str, Any]] = []
+    projection: dict[str, Any] = {"status": "unresolved", "reason": ""}
 
     inspection = inspect_reaction(record_payload, mode=mode)
     artifacts["inspection"] = inspection
@@ -268,6 +281,9 @@ def run_record(
         # Never fabricate peripheral/compilation artifacts for chemistry that was
         # not even enumerated: downstream consumers must see the unresolved gap.
         unresolved.append(_unresolved(record_id, "identify", core_graph["status"], core_graph))
+        reason = f"core graph status {core_graph['status']!r}; no completed graph to project"
+        unresolved.append(_projection_unresolved(record_id, reason))
+        projection["reason"] = reason
         if out_dir is not None:
             _write_artifacts(artifacts, Path(out_dir), unresolved)
         return {
@@ -277,6 +293,7 @@ def run_record(
             "artifacts": artifacts,
             "validation": {},
             "unresolved": unresolved,
+            "projection": projection,
         }
 
     dissipation = enumerate_dissipation(core_graph, inspection, candidates)
@@ -294,6 +311,23 @@ def run_record(
     if not validation.get("valid"):
         status = "INVALID"
 
+    # -- design section 6.6: automatic projection ---------------------------
+    projected, projection_unresolved = _auto_project(
+        record_payload, completed, validation, status=status, mode=mode
+    )
+    if projected is not None:
+        artifacts["reaction_graph"] = projected["reaction_graph"]
+        artifacts["projection_receipt"] = projected["projection_receipt"]
+        projection = {
+            "status": "projected",
+            "reason": "",
+            "graph_id": projected["reaction_graph"]["graph_id"],
+            "receipt": projected["projection_receipt"],
+        }
+    else:
+        unresolved.append(projection_unresolved)
+        projection = {"status": "unresolved", "reason": projection_unresolved["reason"]}
+
     if out_dir is not None:
         _write_artifacts(artifacts, Path(out_dir), unresolved)
 
@@ -304,6 +338,7 @@ def run_record(
         "artifacts": artifacts,
         "validation": validation,
         "unresolved": unresolved,
+        "projection": projection,
     }
 
 
@@ -331,6 +366,130 @@ def _unresolved(
         "status": status,
         "diagnostics": [dict(item) for item in payload.get("diagnostics") or []],
     }
+
+
+# ---------------------------------------------------------------------------
+# Automatic projection (design section 6.6, rule B2)
+# ---------------------------------------------------------------------------
+
+PROJECTOR = "rph_p_minimal"
+
+
+def _projection_blocker(
+    status: str,
+    completed: Mapping[str, Any],
+    validation: Mapping[str, Any],
+) -> str | None:
+    """Return the first unmet section-6.6 condition, or ``None`` when it holds."""
+
+    if status != "READY":
+        return f"result status {status!r} is not READY"
+    if not validation.get("valid"):
+        return "validation.valid is false"
+    if str(validation.get("status")) != "READY":
+        return f"validation status {validation.get('status')!r} is not READY"
+    if str(validation.get("graph_id")) != str(completed.get("graph_id")):
+        return "validation.graph_id does not match the completed graph id"
+    if str(validation.get("graph_hash")) != str(completed.get("completed_graph_hash")):
+        return "validation.graph_hash does not match the completed_graph_hash"
+    return None
+
+
+def _projection_unresolved(record_id: str, reason: str) -> dict[str, Any]:
+    return {
+        "record_id": record_id,
+        "tool": "projection",
+        "status": "UNRESOLVED",
+        "reason": reason,
+        "diagnostics": [
+            {
+                "code": "PROJECTION_UNRESOLVED",
+                "severity": "warning",
+                "message": reason,
+                "scope": "projection",
+                "evidence": {},
+            }
+        ],
+    }
+
+
+def _record_derivation(record: Mapping[str, Any], mode: str) -> dict[str, Any]:
+    """Rule-B2 derivation of one run: the record's own block or a fallback digest."""
+
+    existing = record.get("derivation")
+    if isinstance(existing, Mapping):
+        return dict(existing)
+    block: dict[str, Any] = {
+        "research_mode": mode,
+        "input_digest": models.record_input_digest(record, mode=mode),
+    }
+    if mode == "explain":
+        provenance = record.get("provenance")
+        block["source_reaction_id"] = str(
+            (provenance.get("reaction_id") if isinstance(provenance, Mapping) else "") or ""
+        )
+    return block
+
+
+def _projection_receipt(
+    record: Mapping[str, Any],
+    completed: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    graph: Mapping[str, Any],
+    *,
+    mode: str,
+    derivation: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Deterministic ``projection_receipt.v1``: no timestamp, no run id (R8)."""
+
+    receipt = {
+        "schema_version": models.SCHEMA_PROJECTION_RECEIPT,
+        "record_id": str(record.get("record_id") or ""),
+        "research_mode": mode,
+        "input_digest": str(derivation.get("input_digest") or ""),
+        "reaction_graph_id": str(graph.get("graph_id") or ""),
+        "reaction_graph_content_hash": str(graph.get("content_hash") or ""),
+        "reaction_graph_file": models.FILE_REACTION_GRAPH,
+        "completed_graph_id": str(completed.get("graph_id") or ""),
+        "completed_graph_hash": str(completed.get("completed_graph_hash") or ""),
+        "validation_report_id": str(validation.get("report_id") or ""),
+        "validation_graph_id": str(validation.get("graph_id") or ""),
+        "validation_graph_hash": str(validation.get("graph_hash") or ""),
+        "mechanism_review_status": str(
+            graph.get("mechanism_review_status") or models.DEFAULT_MECHANISM_REVIEW_STATUS
+        ),
+        "projector": PROJECTOR,
+        "rule_set_version": models.RULE_SET_VERSION,
+    }
+    models.validate_projection_receipt(receipt)
+    return receipt
+
+
+def _auto_project(
+    record: Mapping[str, Any],
+    completed: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    *,
+    status: str,
+    mode: str,
+) -> tuple[dict[str, dict[str, Any]] | None, dict[str, Any]]:
+    """Project the completed graph when section 6.6 holds; else report the reason."""
+
+    record_id = str(record.get("record_id") or "")
+    blocker = _projection_blocker(status, completed, validation)
+    if blocker is not None:
+        return None, _projection_unresolved(record_id, blocker)
+    try:
+        from rph_core.v5.mechanism.minimal import compat
+
+        derivation = _record_derivation(record, mode)
+        graph = compat.project_reaction_graph(completed, derivation=derivation, record=record)
+        receipt = _projection_receipt(
+            record, completed, validation, graph, mode=mode, derivation=derivation
+        )
+    except contracts.ContractError as exc:
+        return None, _projection_unresolved(record_id, f"projection failed: {exc}")
+    return {"reaction_graph": graph, "projection_receipt": receipt}, {}
 
 
 __all__ = [

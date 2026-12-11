@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
 from collections.abc import Mapping
 
 from rph_core.utils.molecule_utils import canonicalize_smiles
+
+# thin re-export of acp_chem_core.identity (single implementation since 2026-12-10)
+from acp_chem_core.identity import reaction_identity as _reaction_identity
 
 
 _ID_SANITIZE_RE = re.compile(r"[^A-Za-z0-9_-]+")
@@ -27,13 +29,13 @@ def generate_reaction_id(
     reaction_type: str,
     cyclo_mode: str,
 ) -> str:
-    payload = (
-        f"{reactant_smiles_canon}>>{product_smiles_canon}"
-        f"|{reaction_type.strip()}"
-        f"|{cyclo_mode.strip()}"
-    )
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
-    return f"RXN_{digest}"
+    # thin re-export of acp_chem_core.identity (single implementation since 2026-12-10)
+    return _reaction_identity(
+        reactant_smiles_canon=reactant_smiles_canon,
+        product_smiles_canon=product_smiles_canon,
+        reaction_type=reaction_type,
+        cyclo_mode=cyclo_mode,
+    ).id()
 
 
 def generate_reaction_cache_key(
@@ -44,14 +46,13 @@ def generate_reaction_cache_key(
     cyclo_mode: str,
     theory_signature: str,
 ) -> str:
-    payload = (
-        f"{reactant_smiles_canon}>>{product_smiles_canon}"
-        f"|{reaction_type.strip()}"
-        f"|{cyclo_mode.strip()}"
-        f"|{theory_signature}"
-    )
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-    return f"RCACHE_{digest}"
+    # thin re-export of acp_chem_core.identity (single implementation since 2026-12-10)
+    return _reaction_identity(
+        reactant_smiles_canon=reactant_smiles_canon,
+        product_smiles_canon=product_smiles_canon,
+        reaction_type=reaction_type,
+        cyclo_mode=cyclo_mode,
+    ).cache_key(theory_signature=theory_signature)
 
 
 def _first_str(data: Mapping[str, object], *keys: str) -> str | None:

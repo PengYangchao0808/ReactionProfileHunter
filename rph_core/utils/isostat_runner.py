@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from rph_core.utils.launch_guard import require_launch_permit
+
 
 @dataclass
 class IsostatResult:
@@ -113,6 +115,8 @@ def run_isostat(
     threads: int,
     energy_window: float
 ) -> IsostatResult:
+    # Post-processing launch: needs a postprocess permit (plan §11.1).
+    require_launch_permit("utils.isostat_runner.run_isostat", "postprocess")
     output_dir.mkdir(parents=True, exist_ok=True)
     log_file = output_dir / "isostat.log"
     resolved_bin = _resolve_isostat_path(isostat_bin)

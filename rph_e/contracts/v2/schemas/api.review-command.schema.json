@@ -1,0 +1,1943 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/api.review-command.schema.json",
+  "title": "ChemEx v2 ReviewCommand",
+  "description": "POST X/review request body: claim_id, expected_version, client_op_id and one frozen operation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_id",
+    "paper_id",
+    "reaction_id",
+    "client_op_id",
+    "claim_id",
+    "expected_version",
+    "operation"
+  ],
+  "properties": {
+    "project_id": {
+      "$ref": "#/$defs/id"
+    },
+    "paper_id": {
+      "$ref": "#/$defs/id"
+    },
+    "reaction_id": {
+      "$ref": "#/$defs/id"
+    },
+    "client_op_id": {
+      "$ref": "#/$defs/id"
+    },
+    "claim_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "operation": {
+      "$ref": "#/$defs/operation"
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "evidence_ids",
+        "reason"
+      ],
+      "properties": {
+        "result": {
+          "enum": [
+            "unchecked",
+            "matched",
+            "not_reported",
+            "needs_fix"
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "structures",
+        "conditions",
+        "outcomes",
+        "provenance"
+      ],
+      "properties": {
+        "structures": {
+          "$ref": "#/$defs/check"
+        },
+        "conditions": {
+          "$ref": "#/$defs/check"
+        },
+        "outcomes": {
+          "$ref": "#/$defs/check"
+        },
+        "provenance": {
+          "$ref": "#/$defs/check"
+        }
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "temperature",
+        "time",
+        "concentration",
+        "atmosphere",
+        "scale",
+        "solvents",
+        "equivalents",
+        "catalysts",
+        "additives",
+        "other"
+      ],
+      "properties": {
+        "temperature": {
+          "$ref": "#/$defs/fieldQty"
+        },
+        "time": {
+          "$ref": "#/$defs/fieldQty"
+        },
+        "concentration": {
+          "$ref": "#/$defs/fieldQty"
+        },
+        "atmosphere": {
+          "$ref": "#/$defs/fieldString"
+        },
+        "scale": {
+          "$ref": "#/$defs/fieldQty"
+        },
+        "solvents": {
+          "$ref": "#/$defs/fieldSolvents"
+        },
+        "equivalents": {
+          "$ref": "#/$defs/fieldEquivalents"
+        },
+        "catalysts": {
+          "$ref": "#/$defs/fieldStringList"
+        },
+        "additives": {
+          "$ref": "#/$defs/fieldStringList"
+        },
+        "other": {
+          "$ref": "#/$defs/fieldOther"
+        }
+      }
+    },
+    "depiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "template_id",
+        "template_revision",
+        "aligned_molblock_v3000",
+        "rotate_quarters",
+        "flip_x",
+        "flip_y"
+      ],
+      "properties": {
+        "basis": {
+          "enum": [
+            "native",
+            "template",
+            "generated"
+          ]
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aligned_molblock_v3000": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/molblockV3000"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotate_quarters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "flip_x": {
+          "type": "boolean"
+        },
+        "flip_y": {
+          "type": "boolean"
+        }
+      }
+    },
+    "edit": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "description"
+            },
+            "value": {
+              "$ref": "#/$defs/fieldString"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "conditions"
+            },
+            "value": {
+              "$ref": "#/$defs/conditions"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "outcomes"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/outcome"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reactants",
+            "reagents",
+            "products"
+          ],
+          "properties": {
+            "kind": {
+              "const": "participants"
+            },
+            "reactants": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/participant"
+              }
+            },
+            "reagents": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/participant"
+              }
+            },
+            "products": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/participant"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "participant_id",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "structure"
+            },
+            "participant_id": {
+              "$ref": "#/$defs/id"
+            },
+            "value": {
+              "$ref": "#/$defs/fieldMol"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "participant_id",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "pose"
+            },
+            "participant_id": {
+              "$ref": "#/$defs/id"
+            },
+            "value": {
+              "$ref": "#/$defs/depiction"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "checks"
+            },
+            "value": {
+              "$ref": "#/$defs/checks"
+            }
+          }
+        }
+      ]
+    },
+    "equivalent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "participant_id",
+        "label",
+        "amount"
+      ],
+      "properties": {
+        "participant_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/qty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "fieldEquivalents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/equivalent"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/equivalent"
+                }
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldMol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/mol"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/mol"
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldOther": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/otherEntry"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/otherEntry"
+                }
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldQty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/qty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/qty"
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldSelectivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/selectivityEntry"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/selectivityEntry"
+                }
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldSolvents": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/solvent"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/solvent"
+                }
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldString": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldStringList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fieldYield": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "value",
+        "evidence_ids",
+        "origin"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "reported",
+            "not_reported",
+            "unresolved"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/yieldValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "origin": {
+          "enum": [
+            "experiment",
+            "template",
+            "human",
+            "unknown"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "reported"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/yieldValue"
+              },
+              "evidence_ids": {
+                "minItems": 1
+              },
+              "origin": {
+                "enum": [
+                  "experiment",
+                  "template",
+                  "human"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "not_reported",
+                  "unresolved"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    },
+    "mol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_smiles",
+        "molblock_v3000",
+        "coordinate_origin",
+        "source_crop_id",
+        "depiction"
+      ],
+      "properties": {
+        "canonical_smiles": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "molblock_v3000": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/molblockV3000"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coordinate_origin": {
+          "enum": [
+            "none",
+            "document",
+            "chemdraw",
+            "ocsr",
+            "editor",
+            "generated"
+          ]
+        },
+        "source_crop_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "depiction": {
+          "$ref": "#/$defs/depiction"
+        }
+      },
+      "not": {
+        "properties": {
+          "canonical_smiles": {
+            "type": "null"
+          },
+          "molblock_v3000": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_smiles",
+          "molblock_v3000"
+        ]
+      },
+      "$comment": "a Mol must carry canonical_smiles and/or molblock_v3000"
+    },
+    "molblockV3000": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "V3000[\\s\\S]*M  END\\s*$"
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "changes",
+            "note"
+          ],
+          "properties": {
+            "kind": {
+              "const": "edit"
+            },
+            "changes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/edit"
+              }
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "checks"
+          ],
+          "properties": {
+            "kind": {
+              "const": "verify"
+            },
+            "checks": {
+              "$ref": "#/$defs/checks"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tag",
+            "note"
+          ],
+          "properties": {
+            "kind": {
+              "const": "flag"
+            },
+            "tag": {
+              "enum": [
+                "structure",
+                "conditions",
+                "outcome",
+                "evidence",
+                "out_of_scope",
+                "other"
+              ]
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "tag",
+            "note"
+          ],
+          "properties": {
+            "kind": {
+              "const": "reject"
+            },
+            "tag": {
+              "enum": [
+                "structure",
+                "conditions",
+                "outcome",
+                "evidence",
+                "out_of_scope",
+                "other"
+              ]
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target_event_id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "undo"
+            },
+            "target_event_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "proposal_id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "adopt_proposal"
+            },
+            "proposal_id": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "participant_id",
+            "crop_id",
+            "scope_label"
+          ],
+          "properties": {
+            "kind": {
+              "const": "set_template"
+            },
+            "participant_id": {
+              "$ref": "#/$defs/id"
+            },
+            "crop_id": {
+              "$ref": "#/$defs/id"
+            },
+            "scope_label": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "otherEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "reported_text"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reported_text": {
+          "type": "string"
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome_id",
+        "product_id",
+        "role",
+        "yield",
+        "selectivity"
+      ],
+      "properties": {
+        "outcome_id": {
+          "$ref": "#/$defs/id"
+        },
+        "product_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "enum": [
+            "desired",
+            "competing",
+            "side",
+            "unassigned"
+          ]
+        },
+        "yield": {
+          "$ref": "#/$defs/fieldYield"
+        },
+        "selectivity": {
+          "$ref": "#/$defs/fieldSelectivity"
+        }
+      }
+    },
+    "participant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "participant_id",
+        "role",
+        "label",
+        "structure",
+        "equivalents"
+      ],
+      "properties": {
+        "participant_id": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "enum": [
+            "substrate",
+            "reagent",
+            "catalyst",
+            "additive",
+            "product",
+            "byproduct",
+            "other"
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "structure": {
+          "$ref": "#/$defs/fieldMol"
+        },
+        "equivalents": {
+          "$ref": "#/$defs/fieldQty"
+        }
+      }
+    },
+    "qty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw",
+        "operator",
+        "value",
+        "range",
+        "unit"
+      ],
+      "properties": {
+        "raw": {
+          "type": "string"
+        },
+        "operator": {
+          "anyOf": [
+            {
+              "enum": [
+                "=",
+                "<",
+                ">",
+                "<=",
+                ">=",
+                "~",
+                "range",
+                "not_reported"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "range": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "min",
+                "max"
+              ],
+              "properties": {
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "enum": [
+                  "=",
+                  "<",
+                  ">",
+                  "<=",
+                  ">=",
+                  "~"
+                ]
+              }
+            },
+            "required": [
+              "operator"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "number"
+              },
+              "range": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "const": "range"
+              }
+            },
+            "required": [
+              "operator"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "range": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "const": "not_reported"
+              }
+            },
+            "required": [
+              "operator"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "range": {
+                "type": "null"
+              },
+              "unit": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "operator": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "operator"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "null"
+              },
+              "range": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "selectivityEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "raw",
+        "ratio_parts",
+        "percent",
+        "assignment"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "dr",
+            "ee",
+            "rr",
+            "er",
+            "other"
+          ]
+        },
+        "raw": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ratio_parts": {
+          "anyOf": [
+            {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "percent": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "solvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "ratio",
+        "volume"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "volume": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/qty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "yieldValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measure",
+        "basis",
+        "scope"
+      ],
+      "properties": {
+        "measure": {
+          "$ref": "#/$defs/qty"
+        },
+        "basis": {
+          "enum": [
+            "isolated",
+            "nmr",
+            "crude",
+            "lcms",
+            "unknown",
+            "not_reported"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "single_step",
+            "sequence",
+            "global",
+            "not_reported"
+          ]
+        }
+      }
+    }
+  }
+}

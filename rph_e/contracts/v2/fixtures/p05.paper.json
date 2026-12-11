@@ -1,0 +1,21 @@
+{
+  "project_id": "proj_public_demo",
+  "paper_id": "p05",
+  "schema_version": "2.0.0",
+  "title": "Nitrone [3+2] cycloaddition condition screen — public six-entry demo subset",
+  "doi": null,
+  "journal": null,
+  "year": null,
+  "corresponding_authors": [],
+  "sources": [
+    {
+      "source_id": "src_workbook",
+      "kind": "workbook",
+      "label": "data/[3+2]dataset-20261130.xlsx",
+      "sha256": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf",
+      "media_id": null,
+      "page_count": 1
+    }
+  ],
+  "templates": []
+}

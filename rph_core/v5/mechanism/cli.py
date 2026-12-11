@@ -15,6 +15,7 @@ RPH-P Minimal V1.0 adds six deterministic tool subcommands plus a batch
     rph-p compile   --minimal bundle.json [--out <dir>]
     rph-p validate  reaction_graph.json [--out <dir>]
     rph-p run       dataset.json --mode explain --output <dir>
+    rph-p export-acp --batch <run-dir> [--predict-batch <run-dir>] [--geometry-root <dir>] --out <dir>
 
 Exit codes: ``0`` success, ``2`` contract/input error, ``3`` partial batch
 (with per-record artifacts still written).  Library code never prints; only
@@ -34,6 +35,7 @@ from rph_core.v5 import contracts
 from rph_core.v5.mechanism import api
 from rph_core.v5.mechanism.minimal import api as minimal_api
 from rph_core.v5.mechanism.minimal import models as minimal_models
+from rph_core.utils.write_guard import WriteForbidden, guard_cli_writes, guard_write_path
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +166,23 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--output", required=True, help="output directory")
     run_parser.add_argument("--json", action="store_true")
     run_parser.set_defaults(handler=_run_minimal_batch)
+
+    acp_parser = subparsers.add_parser(
+        "export-acp",
+        help="export a neutral rphp.acp-snapshot.v1 for the ACP molecule workspace",
+    )
+    acp_parser.add_argument("--batch", required=True, type=Path, help="EXPLAIN batch run directory")
+    acp_parser.add_argument(
+        "--predict-batch", type=Path, default=None, help="optional PREDICT batch run directory"
+    )
+    acp_parser.add_argument(
+        "--geometry-root",
+        type=Path,
+        default=None,
+        help="optional directory holding <record>/work/geometry/species/<id>/start.xyz assets",
+    )
+    acp_parser.add_argument("--out", required=True, type=Path, help="snapshot output directory")
+    acp_parser.set_defaults(handler=_run_export_acp)
     return parser
 
 
@@ -328,7 +347,11 @@ def _minimal_out(args: argparse.Namespace, kind: str, source: Path) -> Path:
         "completed_graph": models_name("FILE_COMPLETED_GRAPH"),
         "validation": models_name("FILE_VALIDATION"),
     }
-    return source.parent / names[kind]
+    target = source.parent / names[kind]
+    # Rule C-3: even a defaulted output (next to the input record) must not land
+    # inside a data root owned by a running rph-serve.
+    guard_write_path(target, tool="rph-p", what="default output")
+    return target
 
 
 def models_name(attribute: str) -> str:
@@ -576,6 +599,7 @@ def _run_minimal_batch(args: argparse.Namespace) -> int:
             continue
         if result["status"] != "READY":
             failures += 1
+        projection = result.get("projection") or {}
         summary_rows.append(
             {
                 "record_id": record_id,
@@ -583,6 +607,8 @@ def _run_minimal_batch(args: argparse.Namespace) -> int:
                 "paths": len((result["artifacts"].get("core_graph") or {}).get("pathways") or []),
                 "valid": bool(result["validation"].get("valid")),
                 "unresolved": len(result["unresolved"]),
+                "projection": str(projection.get("status") or "unresolved"),
+                "reaction_graph_id": projection.get("graph_id"),
             }
         )
     summary = {
@@ -590,6 +616,9 @@ def _run_minimal_batch(args: argparse.Namespace) -> int:
         "mode": args.mode,
         "records": len(records),
         "ready": sum(1 for row in summary_rows if row["status"] == "READY"),
+        "projections": sum(
+            1 for row in summary_rows if row.get("projection") == "projected"
+        ),
         "failures": failures,
         "output": str(output),
         "rows": summary_rows,
@@ -601,12 +630,46 @@ def _run_minimal_batch(args: argparse.Namespace) -> int:
     else:
         print(
             f"run ({args.mode}): {summary['records']} records -> "
-            f"{summary['ready']} READY / {sum(1 for row in summary_rows if row['status'] != 'READY')} not READY"
+            f"{summary['ready']} READY / {sum(1 for row in summary_rows if row['status'] != 'READY')} not READY / "
+            f"{summary['projections']} projected"
         )
         for row in summary_rows:
             print(f"  {row['record_id']}: {row['status']} {row.get('error') or ''}".rstrip())
         print(f"  output: {output}")
     return 0 if failures == 0 else 3
+
+
+# ---------------------------------------------------------------------------
+# ACP snapshot export
+# ---------------------------------------------------------------------------
+
+
+def _run_export_acp(args: argparse.Namespace) -> int:
+    from rph_core.v5.mechanism.minimal.acp_snapshot import export_snapshot, export_summary
+
+    try:
+        snapshot = export_snapshot(
+            args.batch,
+            args.out,
+            predict_batch=args.predict_batch,
+            geometry_root=args.geometry_root,
+        )
+    except (OSError, ValueError, contracts.ContractError) as exc:
+        print(f"rph-p export-acp: {exc}", file=sys.stderr)
+        return 2
+    summary = export_summary(snapshot)
+    counts = summary["status_counts"]
+    print(
+        f"export-acp ({snapshot['source']['mode']}): {summary['records']} records -> "
+        f"{summary['systems']} systems, {summary['geometries']} geometries"
+    )
+    print(
+        "  status: "
+        + " | ".join(f"{status} {counts.get(status, 0)}" for status in ("READY", "REVIEW_REQUIRED", "UNSUPPORTED"))
+    )
+    print("  families: " + ", ".join(f"{key} {value}" for key, value in summary["families"].items()))
+    print(f"  snapshot: {(Path(args.out) / 'snapshot.json').resolve()}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -621,7 +684,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     handler = getattr(args, "handler", None)
     if handler is not None:
-        return int(handler(args))
+        try:
+            # Rule C-3: refuse to write a data root owned by a live rph-serve.
+            guard_cli_writes(args, tool="rph-p")
+            return int(handler(args))
+        except WriteForbidden as exc:
+            print(f"rph-p: {exc}", file=sys.stderr)
+            return 2
     parser.print_help(sys.stderr)
     return 2
 

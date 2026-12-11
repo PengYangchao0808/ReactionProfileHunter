@@ -491,3 +491,258 @@ def test_validation_report_consistency_rules() -> None:
     inconsistent["valid"] = False
     with pytest.raises(contracts.ContractError):
         models.validate_validation_report(inconsistent)
+
+
+# ---------------------------------------------------------------------------
+# identity null work (R3-3): frozen goldens unchanged + a separate null fixture
+# ---------------------------------------------------------------------------
+
+
+def test_frozen_goldens_are_unchanged_by_identity_null_work() -> None:
+    goldens = manifest()["goldens"]
+    core = load("core_graph_direct_nitrone.json")
+    completed = load("completed_graph_direct_nitrone.json")
+    # Non-null chemistry hashes must not move: null identity is additive only.
+    assert models.core_graph_hash(core) == goldens["direct_core_graph_hash"]
+    assert models.completed_graph_hash(completed) == goldens["direct_completed_graph_hash"]
+    product = next(item for item in core["species"] if item["role"] == "product")
+    assert product["species_id"] == goldens["direct_product_species_id"]
+    assert product["charge"] == 0 and product["multiplicity"] == 1
+    assert models.species_id_for(product["smiles"], product["charge"], product["multiplicity"]) == product["species_id"]
+
+
+def test_pinned_non_null_identity_values_are_stable() -> None:
+    # Literal values pinned at HEAD 0689c7c: a deterministic re-check of the
+    # *frozen* non-null identity rule (charge 0 / multiplicity 1).
+    active = next(
+        item for item in load("core_graph_direct_nitrone.json")["species"]
+        if item["role"] == "active_species"
+    )
+    assert active["species_id"] == "sp_6f30ccc74518"
+    assert (
+        models.species_identity_hash(active["smiles"], 0, 1)
+        == "sha256:6f30ccc74518ec4de891c6c178ff3cde23fe5cac4f79133a12ce1d9cebc97e7f"
+    )
+    assert models.species_id_for(active["smiles"], 0, 1) == active["species_id"]
+    # An explicit null is a different identity, never the same as 0/1.
+    assert models.species_id_for(active["smiles"], None, None) != active["species_id"]
+
+
+def test_null_identity_fixture_is_outside_the_frozen_manifest() -> None:
+    null_dir = FIXTURES / "null_identity"
+    assert null_dir.is_dir()
+    assert {path.name for path in null_dir.glob("*.json")} == {
+        "record_predict_null_identity.json"
+    }
+    # The frozen Wave-0 manifest and its top-level fixture set are untouched.
+    on_disk = {path.name for path in FIXTURES.glob("*.json")} - {"fixtures.json"}
+    assert set(manifest()["fixtures"]) == on_disk
+
+
+def test_null_identity_fixture_validates_and_inspects_ready() -> None:
+    path = FIXTURES / "null_identity" / "record_predict_null_identity.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    models.validate_record(record)
+    payload = api.inspect_reaction(record, mode="predict")
+    models.validate_inspection(payload)
+    assert payload["status"] == "READY"
+    assert {component["charge"] for component in payload["components"]} == {None}
+    assert {component["multiplicity"] for component in payload["components"]} == {None}
+    codes = [item["code"] for item in payload["diagnostics"]]
+    assert codes.count(models.DIAG_IDENTITY_UNRESOLVED) == len(record["compounds"])
+
+
+# ---------------------------------------------------------------------------
+# rule B1 white list (R3-2 S2-2 / negative case B-2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "outcome",
+        "outcomes",
+        "yield",
+        "selectivity",
+        "evidence",
+        "source_crops",
+        "template",
+        "template_ref",
+        "proposal",
+        "proposals",
+        "review",
+        "review_notes",
+        "atom_maps",
+        "products",
+        "byproducts",
+    ],
+)
+def test_predict_record_rejects_every_non_whitelisted_field(key: str) -> None:
+    record = load("record_direct_predict.json")
+    record[key] = {"leak": True}
+    with pytest.raises(models.PredictInputLeakage) as error:
+        models.validate_record(record)
+    assert error.value.code == "predict_input_leakage"
+    assert isinstance(error.value, contracts.ContractError)
+
+
+def test_predict_record_rejects_product_participants() -> None:
+    record = load("record_direct_predict.json")
+    record["compounds"].append({"role": "product", "smiles": "CN1OCCC1c1ccccc1"})
+    with pytest.raises(models.PredictInputLeakage) as error:
+        models.validate_record(record)
+    assert error.value.code == "predict_input_leakage"
+
+
+def test_predict_record_rejects_observed_atom_maps() -> None:
+    record = load("record_direct_predict.json")
+    record["compounds"][0]["atom_maps"] = [1, 2, 3]
+    with pytest.raises(models.PredictInputLeakage):
+        models.validate_record(record)
+
+
+def test_explain_record_may_carry_the_observed_answer() -> None:
+    # EXPLAIN is the only mode allowed to read the answer.
+    models.validate_record(load("record_direct_explain.json"))
+    models.validate_record(load("record_condensation_explain.json"))
+
+
+def test_predict_artifacts_never_contain_the_observed_block() -> None:
+    record = load("record_direct_predict.json")
+    inspection = api.inspect_reaction(record, mode="predict")
+    assert inspection["record"]["observed"] == {}
+    candidates = api.transform_species(record, mode="predict")
+    assert candidates["observed"] == {}
+    # EXPLAIN keeps the observed endpoint for the centre matcher.
+    explain = load("record_direct_explain.json")
+    explain_inspection = api.inspect_reaction(explain, mode="explain")
+    assert explain_inspection["record"]["observed"]["product_smiles"]
+    explain_candidates = api.transform_species(explain, mode="explain")
+    assert explain_candidates["observed"]["product_smiles"] == "CN1OCCC1c1ccccc1"
+
+
+def test_record_input_digest_uses_only_whitelisted_predict_fields() -> None:
+    record = load("record_direct_predict.json")
+    digest = models.record_input_digest(record)
+    edited = load("record_direct_predict.json")
+    edited["conditions"] = {"temperature_c": 80.0, "solvent": "toluene"}
+    edited["notes"] = "edited provenance text"
+    edited["source_rows"] = ["another-row"]
+    edited["activation_mode"] = "CONDENSATION"
+    assert models.record_input_digest(edited) == digest
+    changed = load("record_direct_predict.json")
+    changed["compounds"][0]["smiles"] = "C[N+]([O-])=Cc1ccc(F)cc1"
+    assert models.record_input_digest(changed) != digest
+
+
+# ---------------------------------------------------------------------------
+# projection derivation + mechanism review status (R3-2 S2-4, D-013)
+# ---------------------------------------------------------------------------
+
+
+def test_projection_carries_derivation_and_machine_review_status() -> None:
+    legacy = compat.project_reaction_graph(load("core_graph_direct_nitrone.json"))
+    contracts.validate_reaction_graph(legacy)
+    assert legacy["mechanism_review_status"] == models.DEFAULT_MECHANISM_REVIEW_STATUS
+    assert legacy["mechanism_review_status"] in models.MECHANISM_REVIEW_STATUSES
+    derivation = legacy["derivation"]
+    assert derivation["research_mode"] == "predict"
+    assert isinstance(derivation["input_digest"], str) and derivation["input_digest"]
+    # R7: pathway review_status stays approved so the planner keeps its steps.
+    assert all(pathway["review_status"] == "approved" for pathway in legacy["pathways"])
+
+
+def test_projection_derivation_is_deterministic() -> None:
+    first = compat.project_reaction_graph(load("completed_graph_direct_nitrone.json"))
+    second = compat.project_reaction_graph(load("completed_graph_direct_nitrone.json"))
+    assert first == second
+
+
+def test_projection_accepts_an_explicit_derivation() -> None:
+    digest = "a" * 64
+    legacy = compat.project_reaction_graph(
+        load("core_graph_direct_nitrone.json"),
+        derivation={"research_mode": "predict", "input_digest": digest},
+    )
+    assert legacy["derivation"] == {"research_mode": "predict", "input_digest": digest}
+    contracts.validate_reaction_graph(legacy)
+
+
+def test_projection_explain_derivation_requires_a_source_reaction() -> None:
+    graph = load("core_graph_direct_nitrone.json")
+    graph["mode"] = "explain"
+    graph["core_graph_hash"] = models.core_graph_hash(graph)
+    with pytest.raises(contracts.ContractError):
+        compat.project_reaction_graph(
+            graph, derivation={"research_mode": "explain", "input_digest": "a" * 64}
+        )
+    legacy = compat.project_reaction_graph(
+        graph,
+        derivation={
+            "research_mode": "explain",
+            "input_digest": "a" * 64,
+            "source_reaction_id": "rx_1",
+        },
+    )
+    assert legacy["derivation"]["source_reaction_id"] == "rx_1"
+    contracts.validate_reaction_graph(legacy)
+
+
+def test_projection_derivation_research_mode_must_match_the_graph() -> None:
+    with pytest.raises(contracts.ContractError):
+        compat.project_reaction_graph(
+            load("core_graph_direct_nitrone.json"),
+            derivation={
+                "research_mode": "explain",
+                "input_digest": "a" * 64,
+                "source_reaction_id": "rx_1",
+            },
+        )
+    with pytest.raises(contracts.ContractError):
+        compat.project_reaction_graph(
+            load("core_graph_direct_nitrone.json"),
+            derivation={"research_mode": "predict", "input_digest": ""},
+        )
+
+
+# ---------------------------------------------------------------------------
+# projection receipt contract (design section 6.6, risk R8)
+# ---------------------------------------------------------------------------
+
+
+def projection_receipt() -> dict:
+    return {
+        "schema_version": models.SCHEMA_PROJECTION_RECEIPT,
+        "record_id": "record_1",
+        "research_mode": "predict",
+        "input_digest": "a" * 64,
+        "reaction_graph_id": "rg_1",
+        "reaction_graph_content_hash": "b" * 64,
+        "reaction_graph_file": models.FILE_REACTION_GRAPH,
+        "completed_graph_id": "crg_1",
+        "completed_graph_hash": "sha256:" + "c" * 64,
+        "validation_report_id": "vr_1",
+        "validation_graph_id": "crg_1",
+        "validation_graph_hash": "sha256:" + "c" * 64,
+        "mechanism_review_status": "machine_candidate",
+        "projector": "rph_p_minimal",
+        "rule_set_version": models.RULE_SET_VERSION,
+    }
+
+
+def test_projection_receipt_contract_accepts_the_deterministic_shape() -> None:
+    models.validate_projection_receipt(projection_receipt())
+    models.validate_payload("projection_receipt", projection_receipt())
+
+
+def test_projection_receipt_rejects_unknown_review_status_and_missing_fields() -> None:
+    receipt = projection_receipt()
+    receipt["mechanism_review_status"] = "human_approved"
+    models.validate_projection_receipt(receipt)  # human_approved is legal later
+    receipt["mechanism_review_status"] = "approved"
+    with pytest.raises(contracts.ContractError):
+        models.validate_projection_receipt(receipt)
+    broken = projection_receipt()
+    broken.pop("input_digest")
+    with pytest.raises(contracts.ContractError):
+        models.validate_projection_receipt(broken)

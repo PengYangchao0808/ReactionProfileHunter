@@ -36,6 +36,8 @@ from rph_core.v5.contracts import (
     write_json,
 )
 from rph_ml.labels import (
+    FILE_LABEL_CONVERSIONS,
+    SCHEMA_LABEL_CONVERSIONS,
     classify_dr,
     classify_yield,
     normalize_label_text,
@@ -154,7 +156,10 @@ def _row_observation(row: WorkbookRow, *, source_sheet: str) -> dict[str, Any]:
 
     yield_cell = row.cell("yield")
     number_format = None if yield_cell is None else yield_cell.number_format
-    label = classify_yield(row.value("yield"), number_format)
+    # Legacy workbook import path (J-4): the only place where a 0-1 Excel cell may
+    # be multiplied by 100 -- and the authoritative E-layer conversion record is
+    # kept next to the observation.
+    label = classify_yield(row.value("yield"), number_format, legacy_import=True)
     dr = classify_dr(row.value("dr"))
 
     substrate_raw = row.value("substrate_smiles")
@@ -442,16 +447,77 @@ def build_condition_features(table: WorkbookTable, observations: pd.DataFrame) -
     return frame
 
 
+# ---------------------------------------------------------------------------
+# legacy label conversions (J-3/J-4 sidecar, D-007)
+# ---------------------------------------------------------------------------
+
+
+def label_conversion_payload(table: WorkbookTable) -> dict[str, Any]:
+    """Build the ``label_conversions.v1`` sidecar of a workbook import.
+
+    Every yield cell re-runs the authoritative E-layer conversion and records
+    its ``qty_conversion.v1`` record, so a legacy x100 / range-preservation
+    decision is auditable per source row (J-3/J-4, D-007).  The observation
+    ledger itself keeps the frozen column contract; this additive artifact is
+    where the conversion records live.
+    """
+
+    records: list[dict[str, Any]] = []
+    for row in table.rows:
+        source_row = int(row.source_row)
+        yield_cell = row.cell("yield")
+        number_format = None if yield_cell is None else yield_cell.number_format
+        label = classify_yield(row.value("yield"), number_format, legacy_import=True)
+        conversion = dict(label.conversion or {})
+        records.append(
+            {
+                "observation_id": f"obs_{source_row:03d}",
+                "source_row_id": f"row_{source_row:03d}",
+                "source_cell": None if yield_cell is None else yield_cell.source_cell,
+                "raw_text": label.raw_text,
+                "value_kind": label.value_kind,
+                "label": {
+                    "value": label.value,
+                    "lower": label.lower,
+                    "upper": label.upper,
+                    "units": label.units,
+                    "value_kind": label.value_kind,
+                },
+                "conversion": conversion,
+            }
+        )
+    payload: dict[str, Any] = {
+        "schema_version": SCHEMA_LABEL_CONVERSIONS,
+        "created_utc": utc_now_iso(),
+        "source": {"sheet": table.sheet, "rows": len(table.rows)},
+        "records": records,
+    }
+    return payload
+
+
+def write_label_conversions(table: WorkbookTable, out_dir: Path) -> Path:
+    """Write ``label_conversions.v1.json`` to ``out_dir``."""
+
+    path = Path(out_dir) / FILE_LABEL_CONVERSIONS
+    payload = label_conversion_payload(table)
+    write_json(path, payload)
+    return path
+
+
 __all__ = [
     "CONDITION_HASH_DIM",
+    "FILE_LABEL_CONVERSIONS",
+    "SCHEMA_LABEL_CONVERSIONS",
     "build_condition_features",
     "build_observations",
     "canonicalize_smiles",
+    "label_conversion_payload",
     "load_observations",
     "structure_candidates_payload",
     "substrate_components",
     "substrate_identity",
     "validate_observations",
+    "write_label_conversions",
     "write_observations",
     "write_structure_candidates",
 ]

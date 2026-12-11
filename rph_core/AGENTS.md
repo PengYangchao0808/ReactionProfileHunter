@@ -1,7 +1,9 @@
 # rph_core/AGENTS.md
 
 ## OVERVIEW
-Core package: `v4_orchestrator.py` wires S0→S4; `steps/` holds per-step business logic; `utils/` provides the QC/IO/logging/checkpoint infrastructure shared by all steps. The only supported runtime is `S0 mechanism → S1 CENSO-LITE → S2 PEB → S3 low-level → S4 high-level`.
+Core package: `v4_orchestrator.py` wires S0→S4; `steps/` holds per-step business logic; `utils/` provides the QC/IO/logging/checkpoint infrastructure shared by all steps. The V4 S0→S1→S2→S3→S4 runtime is frozen for new work (root `AGENTS.md`, plan §14.6); `bin/rph_run` and `scripts/run_*.sh` must not be extended (`bin/rph` was retired 2026-12-10, see `bin/AGENTS.md`). New compute runs through V5/RPH-C and the launch-permit brake in `utils/launch_guard.py`.
+
+The runtime layer under `utils/` is also shared with the local service: `utils/service_lock.py` (the `service.lock` OS-lock protocol) and `utils/write_guard.py` (rule C-3 write guard) are the only home of that logic, and `rph_core` **must not import `rph_service`** (dependency direction: service -> domain/runtime). `rph_core` may import the Tier-0 kernels (`acp_chem_core`, `acp_qc_io`, `acp_contracts`) but never the reverse (enforced by `tests/test_kernel_layering.py`); a kernel module must still fit the install profile of the entry point that reaches it (the generated Pydantic models of `acp_contracts` are not part of the base profile).
 
 ## WHERE TO LOOK
 | Task | Location | Notes |
@@ -11,6 +13,7 @@ Core package: `v4_orchestrator.py` wires S0→S4; `steps/` holds per-step busine
 | Module run | `__main__.py` | `python -m rph_core` → calls `v4_orchestrator.main()` |
 | S0 mechanism record | `steps/mechanism_classifier/s0_record.py` | `S0ReactionRecord` loaded from trusted dataset CSV |
 | S0 mechanism graph/models | `steps/mechanism_classifier/models.py`, `graph_builder.py`, `dr_completion.py` | `MechanismGraph`, `DRBranchPlan` (V3-era, not yet wired into V4 orchestrator — see P1 in master plan) |
+| S0 SMARTS matcher | `steps/step2_retro/smarts_matcher.py` | (not imported by any entry point as of 2026-12-10 — redundancy ledger DEAD-06; decision pending) |
 | S1 CENSO-LITE | `steps/conformer_search/censo_lite.py`, `censo_lite_runtime.py` | CREST/GFN2 + B97-3c SP + xTB mRRHO; no DFT OPT/FREQ |
 | S1 torsion dedup | `steps/conformer_search/torsion_signature.py`, `deduplicator.py` | Torsion-aware conformer deduplication |
 | S2 PEB | `steps/step2_retro/peb_scanner.py` → `peb_engine.py` | `PEBScanner` is a 10-LOC facade over `PEBScanEngine` (4,341 LOC); xTB PEB backward scan from S1 selected product |
@@ -50,7 +53,7 @@ pipeline.result.json
 - `--stop-after {s0,s1,s2,s3,s4}` allows partial pipeline runs.
 - Forming bonds are authoritative in the S0 manifest and use 0-based XYZ indices.
 - Each S3/S4 structure record retains input, optimized geometry, output files, energies, status and `usable_for_ml`.
-- Feature extraction and ML training are external — handled by `RPH_Postprocess`.
+- Feature extraction and ML training are first-class packages of this repository (`rph_features/` with `bin/rph-f`, `rph_ml/` with `bin/rph-t`; see the root `AGENTS.md`, Scope). The V4-era external companion `RPH_Postprocess` is historical and is not a dependency of `rph_core`.
 
 ## CONVENTIONS
 - Absolute `rph_core...` imports only (no multi-dot relative imports).

@@ -1,0 +1,318 @@
+{
+ "schema": "rph.cli_contract.v1",
+ "frozen_on": "2026-12-10",
+ "purpose": "Frozen old CLI contract of ReactionProfileHunter: arguments, exit codes, stdout/stderr shape and failure paths of every ruled entry, including forbidden_writer exit 2. Each expectation was produced by running the frozen preimage tree and the live tree and asserting the two records are equal.",
+ "repo": {
+  "head": "0689c7ca858481d96133ca8ff60326c7680d222b",
+  "branch": "rph-p/minimal-v1",
+  "working_tree": "uncommitted WIP on top of HEAD; every file in cli_files was byte-identical to the preimage"
+ },
+ "preimage": {
+  "git_head": "0689c7ca858481d96133ca8ff60326c7680d222b",
+  "manifest": "SHA256SUMS.txt",
+  "manifest_sha256": "9475d26e95c9da07faaeca9cec2391344bd48fc61d89983aadffb7b8e14b0354",
+  "manifest_entries": 557
+ },
+ "cli_files": {
+  "bin/AGENTS.md": "c49d30d36162f57004fcf7277f80902f357b8e56c5b4472dfa66a84f68c9d802",
+  "bin/rph-c": "ae96584fef72f6801fb01b873557f5fe82007cb364d84d4aeeeaf7d3d3e74361",
+  "bin/rph-f": "d10cd7e8618e03a5186fdaafbea00c128477e21f104e4a1b2fded3438639d709",
+  "bin/rph-flow": "16c0caf705b364916b9df67d3310c9554c05508e75dc787e9697901707248fcf",
+  "bin/rph-p": "83254d1b5e0ccb92630e4ef6547475ee711f3d4cd3a41c230d0cbc37359cde05",
+  "bin/rph-serve": "fd304a98e042f2895cec9fdbcf5b1cadb12db741d263556d8f68d03ffde069a6",
+  "bin/rph-t": "0b1e8116af5eb7d9037dbd1a414ff17dce488b0e9ba2f475196393b096673f9b",
+  "bin/rph_run": "b9364d41131005db676239f42ded36688397df8da086720d036aa172aa45a2b5",
+  "bin/rph_watch": "4493aed4b236095da1ceccc857c9e653b15af999ef671d465c6d957460e51d30",
+  "rph_core/v5/mechanism/cli.py": "5a0530141ecdb0392670232430648477adc35e51b157a09abc7cf62cbb02ff9e",
+  "rph_core/v5/planning/cli.py": "671523725fa741841ab57e2f862184ac3443d2834e85a8a1e80c680c57bb87e0",
+  "rph_features/cli.py": "7b68b0bb7471c894d819fdb2c2672d5e6720232a10657df33844fb408fbf4554",
+  "rph_ml/cli.py": "40bb8f38cf90fee23b295f35c7a04fa7d78d421d34b0853aadaae710ec9b8775",
+  "rph_service/cli.py": "5fc58119fe544c987e79577d94f0f2817f2ea20bf7a9cd5b8bbc543d11080893"
+ },
+ "cli_files_identical_to_preimage": true,
+ "frozen_with": {
+  "python": "3.12.7",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "dependencies": {
+   "numpy": "2.5.5",
+   "rdkit": "2026.9.3",
+   "pandas": "3.1.1",
+   "pyarrow": "26.0.1",
+   "scikit-learn": "1.9.1",
+   "openpyxl": "3.1.5",
+   "fastapi": "0.165.2",
+   "pydantic": "2.14.4",
+   "rich": "15.0.0"
+  }
+ },
+ "wrapper_sys_path": "verified for all 8 entries in both trees: sys.path[0] is the tree holding bin/<entry> and every rph_* module resolves below it (full evidence: _scratch/refactor_20261210b/cli-closure/freeze/origins.json)",
+ "inputs": {
+  "record": "903b859448cfc73b0f2b203ee266fb43cf22e8054b21ca8ec4b454ec90669069",
+  "graph": "8e317d5fe4fd40b30b5e0de991e6cec6a575f79db5bc3a9b3422497299f6f0a8",
+  "defaults": "bd112cb3772ed4d2bf3d0e01e077a22e73da49de2d791fbc6dbfedf5c09f1dc3",
+  "workbook": "ced8ace9e41036ca226d9260c11d91633ba10ad4af1ec3466bfc81c7e6b0ade0"
+ },
+ "encoding": {
+  "case": "one JSON object per line: id (<entry>/<kind>), args (argv without the program name), applies (checkout = bin/ script, wheel = installed console script), exit, stdout, stderr, creates",
+  "stream": "\"-\" for a stream without output; otherwise {\"sha256\", \"kind\" (only \"json\" is written), \"tokens\" (only when non-empty), \"head\" (first excerpt of the normalised text)}",
+  "creates": "created files below {RUN}/{STAGE}/{LOCKED}, plus created *empty* directories (trailing /); an empty list means the case wrote nothing at all",
+  "seed": "a seeded case gets these files below {RUN} written before the CLI starts (a previous run); seed_unchanged freezes that every one of them still exists with the same sha256"
+ },
+ "normalisation": {
+  "paths": "any path below {RUN}, {STAGE}, {LOCKED} or below a repository/interpreter/home root -> placeholder + '/'-separated rest",
+  "stdout_json": "parsed and compared as data; sha256/byte size of a synthetic input -> <sha256:file>/<bytes:file>",
+  "stdout_text": "line endings unified, all whitespace collapsed (terminal width cannot change it)",
+  "stderr": "tracebacks reduced to their final exception line; dependency warnings and clock/date stamped lines dropped",
+  "environment": "PYTHONIOENCODING=utf-8 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 COLUMNS=100 LC_ALL=C; PYTHONPATH/TEMP/TMP passed through"
+ },
+ "ab": {
+  "cases": 102,
+  "equal": true,
+  "differing": [],
+  "determinism_repeat_equal": true,
+  "determinism_differing": [],
+  "absolute_path_leaks": {},
+  "timeouts": [],
+  "preimage_unchanged": true,
+  "preimage_manifest_entries_verified": 557,
+  "copied_inputs_identical_in_both_trees": {
+   "record": true,
+   "graph": true,
+   "defaults": true
+  },
+  "default_config_equals_explicit_config": true
+ },
+ "excluded": [
+  {
+   "id": "rph-c/run-dry-run-sample",
+   "reason": "not deterministic: the dry-run summary echoes run_id = 'v5-<UTC timestamp>-<random hex>', unique per process, so two runs of the same tree differ; the assertion was not loosened",
+   "observed": {
+    "plan_exit": 0,
+    "both_runs": {
+     "exit": [
+      0,
+      0
+     ],
+     "status": [
+      "complete",
+      "complete"
+     ],
+     "dry_run": [
+      true,
+      true
+     ],
+     "executor": [
+      "dry_run",
+      "dry_run"
+     ],
+     "obligations_done": [
+      42,
+      42
+     ],
+     "top_level_entries_of_out": [
+      "assets",
+      "job_state.sqlite",
+      "qc_asset.v1.json",
+      "run_manifest.v1.json"
+     ]
+    },
+    "fields_that_differ_between_two_runs": [
+     "run_id"
+    ],
+    "run_id_examples": [
+     "v5-20261210T165237Z-42c12e",
+     "v5-20261210T165238Z-867d7d"
+    ]
+   },
+   "covered_by": "tests/test_v5_planning.py, tests/test_v5_executor.py (in-process)"
+  }
+ ],
+ "deliberate_changes": [
+  {
+   "date": "2026-12-10",
+   "kind": "case",
+   "case_ids": [
+    "rph-flow/missing-file"
+   ],
+   "old": {
+    "exit": 2,
+    "creates": [
+     "{RUN}/flow/"
+    ]
+   },
+   "new": {
+    "exit": 2,
+    "creates": []
+   },
+   "reason": "review-cli finding 1: inputs are validated before the output directory is prepared"
+  },
+  {
+   "date": "2026-12-10",
+   "kind": "case",
+   "case_ids": [
+    "rph-flow/malformed-input"
+   ],
+   "old": {
+    "exit": 2,
+    "creates": [
+     "{RUN}/real-check/"
+    ]
+   },
+   "new": {
+    "exit": 2,
+    "creates": []
+   },
+   "reason": "review-cli finding 1: inputs are validated before the output directory is prepared"
+  },
+  {
+   "date": "2026-12-10",
+   "kind": "case",
+   "case_ids": [
+    "rph-flow/force-missing-file"
+   ],
+   "old": null,
+   "new": {
+    "exit": 2,
+    "creates": [],
+    "seed_unchanged": true
+   },
+   "reason": "review-cli finding 1: inputs are validated before the output directory is prepared; new --force case: a non-empty previous run is seeded and must stay byte-identical"
+  },
+  {
+   "date": "2026-12-10",
+   "kind": "case",
+   "case_ids": [
+    "rph-flow/force-malformed-input"
+   ],
+   "old": null,
+   "new": {
+    "exit": 2,
+    "creates": [],
+    "seed_unchanged": true
+   },
+   "reason": "review-cli finding 1: inputs are validated before the output directory is prepared; new --force case: malformed graph, seeded previous run must stay byte-identical"
+  },
+  {
+   "date": "2026-12-10",
+   "kind": "metadata",
+   "case_ids": [],
+   "old": {
+    "cases": 102,
+    "cli_files.bin/rph-flow": "16c0caf705b364916b9df67d3310c9554c05508e75dc787e9697901707248fcf",
+    "encoding": "no seed/seed_unchanged field"
+   },
+   "new": {
+    "cases": 104,
+    "cli_files.bin/rph-flow": "fbec30827ee30bbf3245637394a6e5f44b5953b935103fee956bf2411a5bac9c",
+    "encoding": "seed/seed_unchanged documented"
+   },
+   "reason": "review-cli finding 1: inputs are validated before the output directory is prepared; the frozen CLI script itself implements the ordering fix; the ab/preimage block keeps recording the original 102-case freeze"
+  }
+ ],
+ "cases": [
+  {"id":"rph-p/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"aa842d7e6f7681f4d280b4d0c01c44886e806ea93d602424c48b2ce3597f32ee","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-p [-h] {map,compile,inspect,transform,identify,dissipation,va"},"creates":[]},
+  {"id":"rph-p/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"052f78ff6277fa3fb49e53ac14955d55305d1c8b0c9076bb941050f2a3a67af8","tokens":["usage"],"head":"usage: rph-p [-h] {map,compile,inspect,transform,identify,dissipation,va"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-map","args":["map","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"b6227fc4d28aa9205e04a0369fde9ebc86420d8b6b547cd7e980edb547c9e93a","tokens":["usage"],"head":"usage: rph-p map [-h] --candidates CANDIDATES [--template TEMPLATE] --ou"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-compile","args":["compile","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"86a31bf80742db9d4e0a9f97cb37b57d212d8a25288b4429d79d9aff2dc83c07","tokens":["usage"],"head":"usage: rph-p compile [-h] [--candidates CANDIDATES] [--edits EDITS] [--t"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-inspect","args":["inspect","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"64cee62580d8fe34ccc86d560afe9bc0b8bfd8f063084f592b3bb729c846d8f1","tokens":["usage"],"head":"usage: rph-p inspect [-h] [--mode {predict,explain}] [--out OUT] [--json"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-transform","args":["transform","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"aa70d568c867294ee8a82ade529be9dd231b6f6d8218dcd8e0ff7c862dfd8b03","tokens":["usage"],"head":"usage: rph-p transform [-h] [--mode {predict,explain}] [--rule RULE] [--"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-identify","args":["identify","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"500fd48fd786a75493fe3d6ea683217d1fb4e1c9fb0288bfc3baed5ebea916c0","tokens":["usage"],"head":"usage: rph-p identify [-h] [--mode {predict,explain}] [--out OUT] [--jso"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-dissipation","args":["dissipation","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f83aabe7a20d719de75f047522a270063b5dc7903c60741a6220c14659339153","tokens":["usage"],"head":"usage: rph-p dissipation [-h] [--out OUT] [--json] bundle positional arg"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-validate","args":["validate","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"b03fb4e0cb8c1a53b15ef215a58419230ad80316a350b47d426149d63f96a0f0","tokens":["usage"],"head":"usage: rph-p validate [-h] [--out OUT] [--json] graph positional argumen"},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-run","args":["run","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"3752ebb0af5cda61280c59d1a476d2b0cb8fab08fee8cd9555da5859b79086db","tokens":["usage"],"head":"usage: rph-p run [-h] [--mode {predict,explain}] [--rule RULE] --output "},"stderr":"-","creates":[]},
+  {"id":"rph-p/help-export-acp","args":["export-acp","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"8a3c3adc9d0e5518dbc494343cfbafae7fb03a4b3bd26aaad960fda75d3e382c","tokens":["usage"],"head":"usage: rph-p export-acp [-h] --batch BATCH [--predict-batch PREDICT_BATC"},"stderr":"-","creates":[]},
+  {"id":"rph-p/inspect-sample","args":["inspect","{STAGE}/record_direct_predict.json","--mode","predict","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"4b45911931258e2d727c76cc77eb875a930c043df9827e68ec7f940879f8abd8","kind":"json","head":"{ \"command\": \"inspect\", \"status\": \"READY\", \"missing\": [], \"candidate_rul"},"stderr":"-","creates":["{RUN}/out/inspection.json"]},
+  {"id":"rph-p/missing-arg","args":["map","--candidates","{STAGE}/does-not-exist.json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"4cd7db04df597b2933ae2d866cc01fabfdd8722fdc2b1a4b00a2c6cec1cb9e5a","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-p map [-h] --candidates CANDIDATES [--template TEMPLATE] --ou"},"creates":[]},
+  {"id":"rph-p/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"d7437b8fba9f928bcdcc8a3b1a014610803931655b723caae365bd0104669677","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-p [-h] {map,compile,inspect,transform,identify,dissipation,va"},"creates":[]},
+  {"id":"rph-p/missing-file","args":["inspect","{STAGE}/does-not-exist.json","--mode","predict","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"f29eb79fcaf8fd20f0127237ebb43b7e285d9f1d555a0b12947a5ef9e4d6c3e6","tokens":["contract_error"],"head":"rph-p inspect: contract error: contract file not found: {STAGE}/does-not"},"creates":[]},
+  {"id":"rph-p/malformed-input","args":["inspect","{STAGE}/malformed.json","--mode","predict","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"5d00edaac9eb37c1ec727d1243cd901b889c79e0a91dbc86d917aca7a920854b","tokens":["contract_error"],"head":"rph-p inspect: contract error: invalid JSON in {STAGE}/malformed.json: E"},"creates":[]},
+  {"id":"rph-p/forbidden-writer","args":["inspect","{STAGE}/record_direct_predict.json","--mode","predict","--out","{LOCKED}/runs/rph-p-out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"2df80fe0d0f4b20123ec891f396a7d288bbca44099133709be749fbc33464955","tokens":["forbidden_writer"],"head":"rph-p: forbidden_writer: rph-p must not write {LOCKED}/runs/rph-p-out wh"},"creates":[]},
+  {"id":"rph-c/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"f8064d06cade9bc4964c621abed689c1f0d4bb987d8ac61cd89b8bca671414cd","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... rph-c: error: the follow"},"creates":[]},
+  {"id":"rph-c/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"1a151c2cfbcadef9e94b4502f54a0fce95a2f8d36b93d50ce86f454cec5b394f","tokens":["usage"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... ReactionProfileHunter V5"},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-plan","args":["plan","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f040522a5dfcc8ae83187434014f660c0dc90d0adc24a3467e0c5106a0840050","tokens":["usage"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-run","args":["run","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"e142f0dd1aeb5cffe045cf8b74c9e19e5041c1769cf76a3c50216d09e1823ff4","tokens":["usage"],"head":"usage: rph-c run [-h] --graph GRAPH --obligations OBLIGATIONS --out OUT "},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-resume","args":["resume","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"efdb1f33dc7828bd48716c64a0c0ddd3e81e7970f6c3e85da2e087669d39c6eb","tokens":["usage"],"head":"usage: rph-c resume [-h] --graph GRAPH --obligations OBLIGATIONS --out O"},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-recheck","args":["recheck","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"3d2d6fab6f73a8abe13f0a7f7cef9ff2eef9c8036eae3bfd5920b01d3646e8fb","tokens":["usage"],"head":"usage: rph-c recheck [-h] --run RUN [--obligation OBLIGATION] [--apply |"},"stderr":"-","creates":[]},
+  {"id":"rph-c/plan-sample","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
+  {"id":"rph-c/plan-sample-default-config","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--json"],"applies":["checkout"],"note":"checkout-only: without --config the checkout's config/defaults.yaml is resolved relative to the source tree, which an installed CLI cannot see","exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
+  {"id":"rph-c/missing-arg","args":["plan","--graph","{STAGE}/synthetic_graph.json","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"eb96f0bd2ff25362da993c0f3cb982ad4cd9ffc411bbaa28ba3b16d1701af224","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
+  {"id":"rph-c/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"66d966e8f4c86617ef0fce99cfa4f15f39fb5761ecdb4602c91861fa38d2d2ff","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... rph-c: error: argument c"},"creates":[]},
+  {"id":"rph-c/invalid-choice","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L9","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"d45667f5d1569d7a9eeea03fbae1ccbfb56182ec993cc0d8f7f1001c4d39b806","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
+  {"id":"rph-c/missing-file","args":["plan","--graph","{STAGE}/does-not-exist.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"27f7056f01e544e3a27cfe29b7e0f166428b1895c4afb080aad0c204c158bc83","tokens":["contract_error"],"head":"rph-c: contract error: contract file not found: {STAGE}/does-not-exist.j"},"creates":[]},
+  {"id":"rph-c/malformed-input","args":["plan","--graph","{STAGE}/bad_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"923ce4eacf1bb9ea7d5e2554312dca4f3da14f4af57ff6acc15096b398310747","tokens":["contract_error"],"head":"rph-c: contract error: reaction graph has schema_version=None, expected "},"creates":[]},
+  {"id":"rph-c/malformed-json","args":["plan","--graph","{STAGE}/malformed.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"bc794b5b7d1f4f99bea2e9bc7c79341343d2a29c13e76c7b3419f98a367ba7f0","tokens":["contract_error"],"head":"rph-c: contract error: invalid JSON in {STAGE}/malformed.json: Expecting"},"creates":[]},
+  {"id":"rph-c/forbidden-writer","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{LOCKED}/runs/rph-c-out","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"26c9c18171803cb3ae0e949fa249e88c48dbfefe7bd6dd26abb8e20e6d870720","tokens":["forbidden_writer"],"head":"rph-c: forbidden_writer: rph-c must not write {LOCKED}/runs/rph-c-out wh"},"creates":[]},
+  {"id":"rph-c/forbidden-writer-recheck-apply","args":["recheck","--run","{LOCKED}/runs/existing-run","--apply"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"80b856f867a3b5d295e130bf5e88f6a2b10856b0c1c94fb6333cce0353bf999c","tokens":["forbidden_writer"],"head":"rph-c: forbidden_writer: rph-c must not write {LOCKED}/runs/existing-run"},"creates":[]},
+  {"id":"rph-f/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"d5a64be11a255b0bb4228afd644c1d9872f2d6234d9732ffb834207b4cf8acb5","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-f [-h] {extract,profile,fields,descriptor} ... rph-f: error: "},"creates":[]},
+  {"id":"rph-f/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"c664c666d03745dfc9778d491b5e97fe5bb3ba040558c0fd438c0d1edb45119f","tokens":["usage"],"head":"usage: rph-f [-h] {extract,profile,fields,descriptor} ... RPH V5 indepen"},"stderr":"-","creates":[]},
+  {"id":"rph-f/help-extract","args":["extract","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"88e44a12e3cc3e651a5700cd49dc060820ff520a1453fae258b11c66a19ceced","tokens":["usage"],"head":"usage: rph-f extract [-h] --graph GRAPH --assets ASSETS --out OUT [--int"},"stderr":"-","creates":[]},
+  {"id":"rph-f/help-profile","args":["profile","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"0680d3dcc0419cbea07c54d0a28ea91bd67118cbaf12cac7a864510c11ac69f1","tokens":["usage"],"head":"usage: rph-f profile [-h] --graph GRAPH --assets ASSETS --out OUT [--int"},"stderr":"-","creates":[]},
+  {"id":"rph-f/help-fields","args":["fields","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"27b7a985875b6afe192f1ee83c1f83cdbcd3c3b4d30df10a98fd70b26a9e7b30","tokens":["usage"],"head":"usage: rph-f fields [-h] --assets ASSETS [--out OUT] [--integrity-report"},"stderr":"-","creates":[]},
+  {"id":"rph-f/help-descriptor","args":["descriptor","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"636fcf9250246f5de465c69d6e797a8c8a7ee8a1ae2d89f606cd4ee8523aafab","tokens":["usage"],"head":"usage: rph-f descriptor [-h] --features FEATURES [--out OUT] [--json] op"},"stderr":"-","creates":[]},
+  {"id":"rph-f/extract-sample","args":["extract","--graph","{STAGE}/synthetic_graph.json","--assets","{STAGE}/empty_assets.json","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"457829e5ee58c1e984aa3de80d81dd0b90df1a985c71b7b47c55bcaa1117bd74","kind":"json","head":"{\"execution_modes\": {\"dry_run\": 0, \"overall\": \"unknown\", \"real\": 0, \"ske"},"stderr":"-","creates":["{RUN}/out/feature_provenance.v1.json","{RUN}/out/features.v1.json","{RUN}/out/pair_features.parquet","{RUN}/out/path_features.parquet","{RUN}/out/species_features.parquet"]},
+  {"id":"rph-f/missing-arg","args":["extract","--graph","{STAGE}/synthetic_graph.json","--out","{RUN}/out"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"cfa76aaf306990bf3ece2b46a26890bade8be456ca7cd9a2b045192a40be38c7","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-f extract [-h] --graph GRAPH --assets ASSETS --out OUT [--int"},"creates":[]},
+  {"id":"rph-f/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"0e685e515092272344773f5e06d496745ed3801b976e79e74938a87645bd96ba","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-f [-h] {extract,profile,fields,descriptor} ... rph-f: error: "},"creates":[]},
+  {"id":"rph-f/missing-file","args":["extract","--graph","{STAGE}/does-not-exist.json","--assets","{STAGE}/empty_assets.json","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"c39698f1e07afba5c4937303a735b2a5abd6b02db0b89ab7c8f6eedb1c21fa74","tokens":["contract_error","logging_error"],"head":"ERROR rph_features.cli: contract error: reaction graph: contract file no"},"creates":[]},
+  {"id":"rph-f/malformed-input","args":["extract","--graph","{STAGE}/bad_graph.json","--assets","{STAGE}/bad_graph.json","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"42cb71b4de8dd1029ca3cfde35b2902c1bfefec11bf23becb861dd4f5ee21f63","tokens":["contract_error","logging_error"],"head":"ERROR rph_features.cli: contract error: reaction graph: reaction graph h"},"creates":[]},
+  {"id":"rph-f/forbidden-writer","args":["extract","--graph","{STAGE}/synthetic_graph.json","--assets","{STAGE}/empty_assets.json","--out","{LOCKED}/runs/rph-f-out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"7410680ca90c7c4fbdc6f2d4f95c247ab58a870232591f279736f91125485157","tokens":["forbidden_writer"],"head":"rph-f: forbidden_writer: rph-f must not write {LOCKED}/runs/rph-f-out wh"},"creates":[]},
+  {"id":"rph-t/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"31acdc287fc8f77c87d149d9d6d6326b908f1e28946e204b91f0252765ec446b","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-t [-h] {import-workbook,link,fit,evaluate,coverage} ... rph-t"},"creates":[]},
+  {"id":"rph-t/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"a689e2fce675707522edd7679ce0eb1677c53726b4767e01943f6ac8844b2721","tokens":["usage"],"head":"usage: rph-t [-h] {import-workbook,link,fit,evaluate,coverage} ... React"},"stderr":"-","creates":[]},
+  {"id":"rph-t/help-import-workbook","args":["import-workbook","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"c79538b772baf9bd2712a2c7493029e8e953fd1b83fc77dc3c278ce8bb4f7c30","tokens":["usage"],"head":"usage: rph-t import-workbook [-h] --workbook WORKBOOK --out OUT [--sheet"},"stderr":"-","creates":[]},
+  {"id":"rph-t/help-link","args":["link","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"9602fb25768ebdc5aafd037738e910c8a91b7a84c971e3a5b6b802f3eb954648","tokens":["usage"],"head":"usage: rph-t link [-h] --graph GRAPH --observations OBSERVATIONS --out O"},"stderr":"-","creates":[]},
+  {"id":"rph-t/help-fit","args":["fit","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"8c8d8f4cfaf1b798d709610cc697abf478d1910d867c3b023c8508405f3149b5","tokens":["usage"],"head":"usage: rph-t fit [-h] --observations OBSERVATIONS --features FEATURES --"},"stderr":"-","creates":[]},
+  {"id":"rph-t/help-evaluate","args":["evaluate","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"8ad5851630393bef268b4e4b5de093eb00989f726e79c36a774a845347583928","tokens":["usage"],"head":"usage: rph-t evaluate [-h] --observations OBSERVATIONS --features FEATUR"},"stderr":"-","creates":[]},
+  {"id":"rph-t/help-coverage","args":["coverage","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"9ca9c9d8a3b746383e6b35d2d99b4a78124cfcbff699d9d47a6ef0678be82116","tokens":["usage"],"head":"usage: rph-t coverage [-h] --observations OBSERVATIONS [--graph GRAPH] -"},"stderr":"-","creates":[]},
+  {"id":"rph-t/import-workbook-sample","args":["import-workbook","--workbook","{STAGE}/labels.xlsx","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"9eb0036defc7a1c814c03113d164ad9a7812462c3a25e81bba69624ff4465b1c","kind":"json","head":"{\"command\": \"import-workbook\", \"observations\": 2, \"source\": {\"sha256\": \""},"stderr":{"sha256":"50ceeb7acdf46f3f8ef64a11170553c8473f21e32a820b6cd31b0d2d24928be3","head":"INFO rph_ml.workbook: read workbook labels.xlsx sheet=Sheet1 header_row="},"creates":["{RUN}/out/condition_features.parquet","{RUN}/out/coverage.v1.json","{RUN}/out/label_conversions.v1.json","{RUN}/out/observations.parquet","{RUN}/out/structure_candidates.v1.json","{RUN}/out/workbook_import.v1.json"]},
+  {"id":"rph-t/missing-arg","args":["import-workbook","--workbook","{STAGE}/labels.xlsx"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"8a9d06d1ca386c0db093e83091f3f1ce8124b451d154c954e6ff2844a4de1fac","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-t import-workbook [-h] --workbook WORKBOOK --out OUT [--sheet"},"creates":[]},
+  {"id":"rph-t/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"33ca9b364b0ac90de156a794f0daa445947a6231a0f0baf14bd6ac79f1d80d00","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-t [-h] {import-workbook,link,fit,evaluate,coverage} ... rph-t"},"creates":[]},
+  {"id":"rph-t/missing-file","args":["import-workbook","--workbook","{STAGE}/does-not-exist.json","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":{"sha256":"78041a4a28f33a7985d08ac8225466eb87b8b3b2a7b74f466ba5f9d6088b9562","kind":"json","tokens":["contract_error","json_error_field"],"head":"{\"command\": \"import-workbook\", \"error\": \"contract_error\", \"message\": \"wo"},"stderr":{"sha256":"d2591928d5dbb7c93d689510fef68bcce5b0310d8d8c33f747e59c8462626eac","tokens":["contract_error","logging_error"],"head":"ERROR rph_ml.cli: contract error: workbook not found: {STAGE}/does-not-e"},"creates":[]},
+  {"id":"rph-t/malformed-input","args":["import-workbook","--workbook","{STAGE}/not_workbook.txt","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":{"sha256":"eaf78d327bbe14a61e2ee8d6dbbea9e71ad4cb02041ea975c80c141c13413ce4","kind":"json","tokens":["contract_error","json_error_field"],"head":"{\"command\": \"import-workbook\", \"error\": \"contract_error\", \"message\": \"ca"},"stderr":{"sha256":"c7e7e48c65818525f1b9cc09eb464969df3597396bb13e1aad734b48c9f98614","tokens":["contract_error","logging_error"],"head":"ERROR rph_ml.cli: contract error: cannot open workbook {STAGE}/not_workb"},"creates":[]},
+  {"id":"rph-t/forbidden-writer","args":["import-workbook","--workbook","{STAGE}/labels.xlsx","--out","{LOCKED}/runs/rph-t-out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":{"sha256":"c3f476e3d203d0751f66e2e9ea1876219ad18861e539df976f0a1e253f07619c","kind":"json","tokens":["forbidden_writer","json_error_field"],"head":"{\"command\": \"import-workbook\", \"error\": \"forbidden_writer\", \"message\": \""},"stderr":{"sha256":"385399b354a4a216ad00d2851c564070678ad5c620c9a3f69810c2c83559ee1d","tokens":["forbidden_writer","logging_error"],"head":"ERROR rph_ml.cli: forbidden_writer: rph-t must not write {LOCKED}/runs/r"},"creates":[]},
+  {"id":"rph-serve/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"19a2df8b9665c8d97636bc6e4e11f827c0353c3ae02e6232b57d6d93e0804764","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-serve [-h] [--version] {serve,credential,link,check,command} "},"creates":[]},
+  {"id":"rph-serve/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"0fc21f2ba9aa3da46342d661e2cc3ebaf376a8965254a35e1f32c8ca821a2f34","tokens":["usage"],"head":"usage: rph-serve [-h] [--version] {serve,credential,link,check,command} "},"stderr":"-","creates":[]},
+  {"id":"rph-serve/version","args":["--version"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"860f0f960bfe64050a50ae2c88b8dc9c0ba743d186ec07c4d513c00745d1a528","head":"rph-serve 0.4.0"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-serve","args":["serve","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f66d7fe029437d5d1da4e5ca7d9baf6cdacb71d29da27a3f2e810bcc4f00d497","tokens":["usage"],"head":"usage: rph-serve serve [-h] [--config CONFIG] [--data-root DATA_ROOT] [-"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-credential","args":["credential","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"6261f251f832032c6d8ece57214f2a18dc17895a8544f204c30979caba1a6255","tokens":["usage"],"head":"usage: rph-serve credential [-h] {create,list,revoke} ... positional arg"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-link","args":["link","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"3b36bbc30318ac100da9ee8b258616eca504654845079910590047eaeddc977b","tokens":["usage"],"head":"usage: rph-serve link [-h] [--config CONFIG] [--data-root DATA_ROOT] [--"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-check","args":["check","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"4f4c68ea03a5d13da539c16a95c5f1fc40d16d3cabb47454efa77c2a4a7bebb7","tokens":["usage"],"head":"usage: rph-serve check [-h] [--config CONFIG] [--data-root DATA_ROOT] [-"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-command","args":["command","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"d324fa9ff4c6439d6f778c5b4373f6b25fdab534df9771d7f33cebd4cb406985","tokens":["usage"],"head":"usage: rph-serve command [-h] {submit} ... positional arguments: {submit"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-credential-create","args":["credential","create","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f627e14f5e28825625e86e543fbcb8f303e4e73d518fc27ddf0a75d94a561c06","tokens":["usage"],"head":"usage: rph-serve credential create [-h] [--config CONFIG] [--data-root D"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-credential-list","args":["credential","list","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"84a98d97740c2816c9773472480bf8022a7ee2b8b459d2ebab7abb502f151e37","tokens":["usage"],"head":"usage: rph-serve credential list [-h] [--config CONFIG] [--data-root DAT"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-credential-revoke","args":["credential","revoke","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"faa54b432b58eabe4d749e4920eb10182dee4ce6f26052024113422cb49c9a6d","tokens":["usage"],"head":"usage: rph-serve credential revoke [-h] [--config CONFIG] [--data-root D"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/help-command-submit","args":["command","submit","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"059d6066794c5c1b7ab0a169dc335a80ea98b9e7c13d9f9e4ec283833de137b4","tokens":["usage"],"head":"usage: rph-serve command submit [-h] [--config CONFIG] [--data-root DATA"},"stderr":"-","creates":[]},
+  {"id":"rph-serve/missing-arg","args":["credential","create"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"b9139752065a9b81a2464c253e208440e9dbf3d110f1f09656d5389260ac04a3","tokens":["usage","argparse_required"],"head":"usage: rph-serve credential create [-h] [--config CONFIG] [--data-root D"},"creates":[]},
+  {"id":"rph-serve/missing-nested-subcommand","args":["credential"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"556fbccce414615ca66afb827aab3489f0f45d2c3406009acc26118e4440c096","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-serve credential [-h] {create,list,revoke} ... rph-serve cred"},"creates":[]},
+  {"id":"rph-serve/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"12a40103194fbdee6d560d5438c2f28a1781e6393b9eb373cd76b93d6c2b180a","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-serve [-h] [--version] {serve,credential,link,check,command} "},"creates":[]},
+  {"id":"rph-serve/invalid-value","args":["serve","--port","not-a-port"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"4879bd78bb1016c9c3d56afe4462a599481ba0ca6c19094f5275640fef1a7187","tokens":["usage","argparse_invalid_value","cli_error"],"head":"usage: rph-serve serve [-h] [--config CONFIG] [--data-root DATA_ROOT] [-"},"creates":[]},
+  {"id":"rph-serve/invalid-config","args":["serve","--data-root","{RUN}/svc-data","--host","127.0.0.1","--port","{PORT}","--max-workers","0"],"applies":["checkout","wheel"],"note":"limits.max_workers=0 fails configuration validation before the runtime opens; {PORT} is kept bound by the replayer so a server can never start","exit":2,"stdout":"-","stderr":{"sha256":"09f21bb34720d271978427393ff49b676a47da2fe15d27edf2bc1fd0c9ceff6e","tokens":["configuration_error"],"head":"rph-serve: configuration error: limits.max_workers must be in 1..64"},"creates":[]},
+  {"id":"rph-serve/missing-file","args":["command","submit","--file","{STAGE}/does-not-exist.json","--url","http://127.0.0.1:{PORT}"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"c2c35d6d4674ed618e23982cc852cdb8280322dcb104886af04dddb484f9871f","tokens":["cannot_read"],"head":"rph-serve: cannot read {STAGE}/does-not-exist.json: [Errno 2] No such fi"},"creates":[]},
+  {"id":"rph-serve/malformed-json","args":["command","submit","--file","{STAGE}/malformed.json","--url","http://127.0.0.1:{PORT}"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"1aef3599e2aa1ec41c3d6441e341be2a1aac2234e031911a022f607227bbb36b","tokens":["not_valid_json"],"head":"rph-serve: {STAGE}/malformed.json is not valid JSON: Expecting property "},"creates":[]},
+  {"id":"rph-serve/malformed-document","args":["command","submit","--file","{STAGE}/array.json","--url","http://127.0.0.1:{PORT}"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"9943753436780e7a2498813136acd2371462921cba310eb58df0666c8552eca9","tokens":["not_json_object"],"head":"rph-serve: the command document must be a JSON object"},"creates":[]},
+  {"id":"rph-flow/noargs","args":[],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"1ac36f09c0abf11084fb8d4c1dc58ae3f4a7598f583bf735265efe8ce2b9f5b6","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-flow [-h] {dry-run,real-check,verify} ... rph-flow: error: th"},"creates":[]},
+  {"id":"rph-flow/help","args":["--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"7c31616956bd3eeab8ff086dde889def479d0e7a7ffdacfd7a61cbd8909a49f9","tokens":["usage"],"head":"usage: rph-flow [-h] {dry-run,real-check,verify} ... RPH round-3 vertica"},"stderr":"-","creates":[]},
+  {"id":"rph-flow/help-dry-run","args":["dry-run","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"e6a8f1af70120d5e4c64f105e467aa244f904fbf1767f90929b3ea58dd836304","tokens":["usage"],"head":"usage: rph-flow dry-run [-h] [--out OUT] [--force] [--level LEVEL] [--re"},"stderr":"-","creates":[]},
+  {"id":"rph-flow/help-real-check","args":["real-check","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"6e63bf55d89b6168809a9b3f9792da101c6764515e5c86d22dc6c7befa5c4afb","tokens":["usage"],"head":"usage: rph-flow real-check [-h] [--out OUT] [--force] [--level LEVEL] [-"},"stderr":"-","creates":[]},
+  {"id":"rph-flow/help-verify","args":["verify","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"5d40f50a5f7d4964911f4c014499186a67d5d95dae362370151d19aec731f9a9","tokens":["usage"],"head":"usage: rph-flow verify [-h] --run RUN [--out OUT] [--force] options: -h,"},"stderr":"-","creates":[]},
+  {"id":"rph-flow/dry-run-sample","args":["dry-run","--out","{RUN}/flow"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"7d4667bf008c155aae2c7dedbdf9426f645755aa748c803c4cadeabffd18e4e3","kind":"json","head":"{ \"artifacts\": [ \"e/literature_graph.v1.json\", \"e/observation_evidence.v"},"stderr":{"sha256":"dba6f7d256d3ade35849d60b393823b9fa9d7e7c7b1c420a1860d2f63cd7df5c","head":"rph-flow: dry-run artifacts -> {RUN}/flow"},"creates":["{RUN}/flow/c/assets/qc_185867578022/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_43fd199b9016/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_48a92a6a49cf/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_69cdd33b04d9/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_b78a4c61f528/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_c78df2e8ce18/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_cf58718be3e6/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_d0a4f4ca3c2c/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_ea7bd82dbebc/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_eb1e2bdf4b4a/refinement_manifest.v1.json","{RUN}/flow/c/job_state.sqlite","{RUN}/flow/c/qc_asset.v1.json","{RUN}/flow/c/run_manifest.v1.json","{RUN}/flow/e/e2p_record_batch.v1.json","{RUN}/flow/e/literature_graph.v1.json","{RUN}/flow/e/observation_evidence.v1.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/paper.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/reactions.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/review_log.jsonl","{RUN}/flow/f/feature_provenance.v1.json","{RUN}/flow/f/features.v1.json","{RUN}/flow/f/pair_features.parquet","{RUN}/flow/f/path_features.parquet","{RUN}/flow/f/species_features.parquet","{RUN}/flow/ml/admission_report.v1.json","{RUN}/flow/p/reaction_graph.v1.json","{RUN}/flow/p/tools/completed_graph.json","{RUN}/flow/p/tools/core_graph.json","{RUN}/flow/p/tools/dissipation.json","{RUN}/flow/p/tools/inspection.json","{RUN}/flow/p/tools/projection_receipt.v1.json","{RUN}/flow/p/tools/reaction_graph.json","{RUN}/flow/p/tools/species_candidates.json","{RUN}/flow/p/tools/unresolved.jsonl","{RUN}/flow/p/tools/validation.json","{RUN}/flow/rph_flow_summary.v1.json"]},
+  {"id":"rph-flow/missing-arg","args":["verify"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"44b3d80cf7cb1c35734accb866491d9d2c6ea2d3dd47bb42153d12584e418898","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-flow verify [-h] --run RUN [--out OUT] [--force] rph-flow ver"},"creates":[]},
+  {"id":"rph-flow/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"24acec52d18bf4b054da925936c8b2e02b566ce2a488457ad70dd13de8e51552","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-flow [-h] {dry-run,real-check,verify} ... rph-flow: error: ar"},"creates":[]},
+  {"id":"rph-flow/missing-file","args":["dry-run","--out","{RUN}/flow","--record","{STAGE}/does-not-exist.json"],"applies":["checkout"],"exit":2,"stdout":{"sha256":"acc7377bcdb40259772d73f87d3db3c44afc865042a743a7361e02965f8020fb","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"dry-run\", \"error\": { \"code\": \"missing_record\", \"message\": "},"stderr":"-","creates":[]},
+  {"id":"rph-flow/verify-missing-run","args":["verify","--run","{STAGE}/does-not-exist-run"],"applies":["checkout"],"exit":5,"stdout":{"sha256":"d7b59b19aafac046cc8adc324bda1994516d27cf4e0c35d8c733b559f24ac79b","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"verify\", \"integrity_report\": { \"checked\": 0, \"error_codes\""},"stderr":"-","creates":[]},
+  {"id":"rph-flow/malformed-input","args":["real-check","--out","{RUN}/real-check","--graph","{STAGE}/bad_graph.json"],"applies":["checkout"],"exit":2,"stdout":{"sha256":"1e4c41e7d209ac7ce59cb109162f5645b668d535a3d2d8a88f91b3d224453cca","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"real-check\", \"error\": { \"code\": \"invalid_input\", \"message\""},"stderr":"-","creates":[]},
+  {"id":"rph-flow/force-missing-file","args":["dry-run","--out","{RUN}/flow","--force","--record","{STAGE}/does-not-exist.json"],"applies":["checkout"],"seed":["flow/rph_flow_summary.v1.json","flow/e/literature_graph.v1.json"],"note":"review-cli finding 1: a non-empty previous run is seeded; --force with a missing record must leave it byte-identical (nothing created, nothing removed)","exit":2,"stdout":{"sha256":"acc7377bcdb40259772d73f87d3db3c44afc865042a743a7361e02965f8020fb","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"dry-run\", \"error\": { \"code\": \"missing_record\", \"message\": "},"stderr":"-","creates":[],"seed_unchanged":true},
+  {"id":"rph-flow/force-malformed-input","args":["real-check","--out","{RUN}/real-check","--force","--graph","{STAGE}/bad_graph.json"],"applies":["checkout"],"seed":["real-check/rph_flow_summary.v1.json","real-check/dispatch_admission.v1.json","real-check/runs/L2/qc_asset.v1.json"],"note":"review-cli finding 1: --force with a malformed graph must leave the seeded previous run byte-identical; --execute is never passed, so no QC can be launched","exit":2,"stdout":{"sha256":"1e4c41e7d209ac7ce59cb109162f5645b668d535a3d2d8a88f91b3d224453cca","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"real-check\", \"error\": { \"code\": \"invalid_input\", \"message\""},"stderr":"-","creates":[],"seed_unchanged":true},
+  {"id":"rph-flow/forbidden-writer","args":["dry-run","--out","{LOCKED}/runs/rph-flow-out"],"applies":["checkout"],"exit":2,"stdout":{"sha256":"6860dfd7546f0ad45973a7199d4863ed52cb0f60a478da30710051e399c64235","kind":"json","tokens":["forbidden_writer","json_code_field","ok_false"],"head":"{ \"command\": \"dry-run\", \"error\": { \"code\": \"forbidden_writer\", \"message\""},"stderr":"-","creates":[]},
+  {"id":"rph_run/noargs","args":[],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"483fa0301df4582cadc4641aed67425af0814f086c281654c2db4edb256dc794","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"creates":[]},
+  {"id":"rph_run/help","args":["--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"ffe1ca2b595d82ce0d82ad9eb28bad965660882d7985be02ada13a2ac2959783","tokens":["usage"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"stderr":"-","creates":[]},
+  {"id":"rph_run/missing-arg","args":["--csv","{STAGE}/does-not-exist.json","--rx-id","RPH-CLI-CONTRACT"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"a6305fcbb0ae93d20090fef07796c5a715232e63d78471ea2389cd4875ced283","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"creates":[]},
+  {"id":"rph_run/unknown-argument","args":["--csv","{STAGE}/does-not-exist.json","--rx-id","RPH-CLI-CONTRACT","--output","{RUN}/v4","no-such-argument"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"ce4fd54648086f77b6ccb2d5a4f608b5e6a5852764604a2060f5875358a74357","tokens":["usage","argparse_unrecognized","cli_error"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"creates":[]},
+  {"id":"rph_run/invalid-choice","args":["--csv","{STAGE}/does-not-exist.json","--rx-id","RPH-CLI-CONTRACT","--output","{RUN}/v4","--stop-after","s9"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"37bbfea912a66a173d6d5bbe67019c1d2b5a4be6f5e5fece046caf4b1052d0fb","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"creates":[]},
+  {"id":"rph_run/invalid-combination","args":["--csv","{STAGE}/does-not-exist.json","--rx-id","RPH-CLI-CONTRACT","--output","{RUN}/v4","--start-from","s2"],"applies":["checkout"],"note":"argparse cross-field error, raised before logging is set up","exit":2,"stdout":"-","stderr":{"sha256":"7a870f92a5a45dae86be354fbea3524c805da8d1c62d2eeac92a5c1fa7b21f5c","tokens":["usage","cli_error"],"head":"usage: rph_run [-h] --csv CSV --rx-id RX_ID --output OUTPUT [--config CO"},"creates":[]},
+  {"id":"rph_watch/noargs","args":[],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"ce197712900777261e8c0183b1f79bb3d5300d68008d0acd563cec20751bf8a7","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"creates":[]},
+  {"id":"rph_watch/help","args":["--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"ffc4e0b756f8828c0ed36c62157bd656888b2204a36a7cf162e3c8f1fe1369c0","tokens":["usage"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"stderr":"-","creates":[]},
+  {"id":"rph_watch/missing-arg","args":["--watch"],"applies":["checkout"],"note":"--watch without the required --output: argparse exits before the viewer loop","exit":2,"stdout":"-","stderr":{"sha256":"ce197712900777261e8c0183b1f79bb3d5300d68008d0acd563cec20751bf8a7","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"creates":[]},
+  {"id":"rph_watch/unknown-argument","args":["--output","{RUN}/v4","no-such-argument"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"937619aafb4156f4f26c7bccdb7611b3f236758b2a145bcd38af7c23b384729a","tokens":["usage","argparse_unrecognized","cli_error"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"creates":[]},
+  {"id":"rph_watch/invalid-value","args":["--output","{RUN}/v4","--interval","0"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"7c1b7e2dd2a3c4f24b638ba2c300c5de7e418c285a3d3f92ac023d344a44781a","tokens":["usage","cli_error"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"creates":[]},
+  {"id":"rph_watch/invalid-number","args":["--output","{RUN}/v4","--interval","soon"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"b2fa601019155fb36da93961e6e5761d8fc643c37261d7f52b7db400e52ee4f1","tokens":["usage","argparse_invalid_value","cli_error"],"head":"usage: rph_watch [-h] --output OUTPUT [--watch] [--interval INTERVAL] [-"},"creates":[]}
+ ]
+}

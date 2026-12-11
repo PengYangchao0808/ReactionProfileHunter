@@ -1,4 +1,10 @@
 #!/bin/bash
+# ---------------------------------------------------------------------------
+# FROZEN (R2-2, plan 14.6): legacy V4 Gaussian wrapper kept for existing runs.
+# Shell scripts cannot mint RPH launch permits, so this file is not a
+# standalone compute entry: it only runs when a wrapper launched under a qc
+# permit minted by `RealExecutor.execute` invokes it.  Do not extend it.
+# ---------------------------------------------------------------------------
 # ==========================================================================
 # Gaussian Worker Wrapper (self-cleaning)
 # ==========================================================================

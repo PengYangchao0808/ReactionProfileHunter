@@ -90,10 +90,33 @@ def atom_counts(smiles: str) -> dict[str, int]:
     return counts
 
 
+#: Sentinel for "the caller did not declare charge/multiplicity".  ``None`` is
+#: an explicit declaration that the electronic state is unresolved (design
+#: section 6.5), so the two cases must stay distinguishable.
+_INFER_IDENTITY = object()
+
+
+def _declared_identity_int(value: Any, *, label: str) -> int | None:
+    """Parse one declared charge/multiplicity, keeping explicit ``None``."""
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise contracts.ContractError(f"{label} must be an integer or null, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise contracts.ContractError(
+            f"{label} must be an integer or null, got {value!r}"
+        ) from exc
+
+
 def build_species(
     smiles: str,
     role: str,
     *,
+    declared_charge: int | None | object = _INFER_IDENTITY,
+    declared_multiplicity: int | None | object = _INFER_IDENTITY,
     atom_maps: Iterable[int | None] | None = None,
     activation_mode: str = "DIRECT",
     precursor_ids: Iterable[str] = (),
@@ -104,15 +127,44 @@ def build_species(
 
     ``atom_maps`` are the external 1-based map numbers in the species'
     canonical atom order; omit them for species outside the projected core.
+
+    ``declared_charge``/``declared_multiplicity`` are the *declared* electronic
+    state of the record.  Omitting them keeps the frozen legacy convention
+    (formal charge from the structure, multiplicity 1).  Passing ``None`` means
+    "not declared": the field stays ``None`` and the derived ``species_id``
+    carries that null identity (design section 6.5, rule A4).  A non-null
+    declared charge must agree with the SMILES' formal charge.
     """
 
     molecule = parse_smiles(smiles)
     canonical = Chem.MolToSmiles(molecule, isomericSmiles=True)
-    charge = int(Chem.GetFormalCharge(molecule))
+    structure_charge = int(Chem.GetFormalCharge(molecule))
+    if declared_charge is _INFER_IDENTITY:
+        charge: int | None = structure_charge
+    else:
+        charge = _declared_identity_int(
+            declared_charge, label=f"build_species({canonical}).declared_charge"
+        )
+        if charge is not None and int(charge) != structure_charge:
+            raise contracts.ContractError(
+                f"build_species({canonical}): declared charge {charge} does not match "
+                f"the structure formal charge {structure_charge}"
+            )
+    if declared_multiplicity is _INFER_IDENTITY:
+        multiplicity: int | None = 1
+    else:
+        multiplicity = _declared_identity_int(
+            declared_multiplicity, label=f"build_species({canonical}).declared_multiplicity"
+        )
+        if multiplicity is not None and int(multiplicity) < 1:
+            raise contracts.ContractError(
+                f"build_species({canonical}): declared multiplicity must be >= 1, "
+                f"got {multiplicity}"
+            )
     identity = {
         "smiles": canonical,
         "charge": charge,
-        "multiplicity": 1,
+        "multiplicity": multiplicity,
     }
     species_id = models.make_id("sp", identity)
     maps: list[int | None]
@@ -131,7 +183,7 @@ def build_species(
         "smiles": canonical,
         "formula": rdMolDescriptors.CalcMolFormula(molecule),
         "charge": charge,
-        "multiplicity": 1,
+        "multiplicity": multiplicity,
         "stereo_defined": is_stereo_defined(canonical),
         "activation_mode": str(activation_mode),
         "atom_uids": [str(models.atom_uid(species_id, index)) for index in range(molecule.GetNumAtoms())],

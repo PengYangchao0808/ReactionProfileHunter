@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:seed_proposal.v1",
+  "title": "SeedProposal",
+  "x-schema-id": "seed_proposal.v1",
+  "x-extra-fields": "extensions",
+  "description": "PES2TS SeedProposal field semantics (E:/Calculations/AI4S_ML_Studys/PES2TS/pes2ts_core/contracts/core.py, read-only reference; no PES2TS code is imported). A SeedProposal selects candidate TS seed frames from one PathBundle. `status` is the proposal status: `accepted` here means the ranking/validation pipeline accepted the candidates, and `selection_source` says who selected (ranking, human or validation). It is NOT a human review verdict: an `accepted` proposal with selection_source `ranking` was never seen by a human, so the crosswalk never maps it to review_verdict. Unknown top-level fields are rejected except the namespaced `extensions` object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_name", "schema_version", "object_id", "created_at", "producer", "input_refs", "content_sha256", "status", "reaction_id", "case_id", "path_id", "path_status", "ranking_version", "rule", "top_k", "selection_source", "selected_frames", "rejected_reason"],
+  "properties": {
+    "schema_name": {"const": "SeedProposal"},
+    "schema_version": {"const": "pes2ts_contracts_v1"},
+    "object_id": {"type": "string", "minLength": 1, "description": "Proposal identity (PES2TS builds it as `proposal:<hash>`)."},
+    "created_at": {"type": "string", "format": "date-time"},
+    "producer": {"type": "object", "additionalProperties": true},
+    "input_refs": {"type": "array"},
+    "content_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "PES2TS scientific-content digest (seal_document). Computed with PES2TS stable_json_dumps + SHA-256, which is not acp.canonical-json.v1."},
+    "status": {"$ref": "#/$defs/SeedProposalStatus"},
+    "reaction_id": {"type": "string", "minLength": 1},
+    "case_id": {"type": "string", "minLength": 1},
+    "path_id": {"type": "string", "minLength": 1, "description": "Identity of the source PathBundle object."},
+    "path_content_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "Content digest of the source PathBundle; optional in the PES2TS contract."},
+    "path_status": {"$ref": "#/$defs/PathBundleStatus", "description": "Preserves the status of the source PathBundle."},
+    "ranking_version": {"type": "string", "minLength": 1},
+    "rule": {"type": "string", "minLength": 1, "description": "Ranking rule that produced the selection, for example highest_scan_energy."},
+    "top_k": {"type": "integer", "minimum": 1},
+    "selection_source": {"$ref": "#/$defs/SelectionSource"},
+    "selected_frames": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/SelectedFrame"},
+      "description": "Selected candidate frames; empty for a rejected proposal."
+    },
+    "rejected_reason": {"type": ["string", "null"], "description": "Why nothing was selected; null when frames were selected."},
+    "review_note": {"type": ["string", "null"]},
+    "extensions": {"type": "object", "additionalProperties": true}
+  },
+  "allOf": [
+    {
+      "x-rule-id": "accepted_proposal_selects_a_frame",
+      "description": "An accepted proposal must contain at least one candidate.",
+      "if": {"properties": {"status": {"const": "accepted"}}},
+      "then": {"properties": {"selected_frames": {"minItems": 1}}}
+    },
+    {
+      "x-rule-id": "rejected_proposal_selects_nothing",
+      "description": "A rejected proposal cannot contain candidates.",
+      "if": {"properties": {"status": {"const": "rejected"}}},
+      "then": {"properties": {"selected_frames": {"maxItems": 0}}}
+    }
+  ],
+  "$defs": {
+    "Sha256Hex": {
+      "title": "Sha256Hex",
+      "description": "Lowercase hexadecimal SHA-256 digest: exactly 64 characters in [0-9a-f]. No `sha256:` prefix.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "PathBundleStatus": {
+      "title": "PathBundleStatus",
+      "description": "PES2TS PathBundle statuses: `unchecked` not yet classified, `usable` accepted as a seed source by ranking/validation, `unusable` rejected as a seed source, `needs_review` not decided.",
+      "type": "string",
+      "enum": ["unchecked", "usable", "unusable", "needs_review"]
+    },
+    "SeedProposalStatus": {
+      "title": "SeedProposalStatus",
+      "description": "PES2TS SeedProposal statuses.",
+      "type": "string",
+      "enum": ["accepted", "rejected", "needs_review"]
+    },
+    "SelectionSource": {
+      "title": "SelectionSource",
+      "description": "Who selected the frames: `ranking` (an algorithm), `human`, or `validation`.",
+      "type": "string",
+      "enum": ["ranking", "human", "validation"]
+    },
+    "SelectedFrame": {
+      "title": "SelectedFrame",
+      "description": "One selected candidate frame. The well-known keys are typed; producers may add more.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["frame_id"],
+      "properties": {
+        "rank": {"type": "integer", "minimum": 1},
+        "frame_id": {"type": "string", "minLength": 1, "description": "Identity of the selected frame inside the source PathBundle."},
+        "score": {"type": "number"},
+        "score_unit": {"type": "string"},
+        "reason": {"type": "string"},
+        "geometry_sha256": {"$ref": "#/$defs/Sha256Hex"}
+      }
+    }
+  }
+}

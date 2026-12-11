@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/api.import-result.schema.json",
+  "title": "ChemEx v2 import result",
+  "description": "POST P/imports success envelope {ok:true,value:{import_id,paper_id,seq}}.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ok",
+    "value"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "value": {
+      "$ref": "#/$defs/importResult"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    },
+    "importResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "import_id",
+        "paper_id",
+        "seq"
+      ],
+      "properties": {
+        "import_id": {
+          "$ref": "#/$defs/id"
+        },
+        "paper_id": {
+          "$ref": "#/$defs/id"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "project_id": "proj_synthetic",
+  "paper_id": "paper_synthetic_main_si_01",
+  "schema_version": "2.0.0",
+  "title": "Synthetic main-text + SI paper (contract fixture, not a real publication)",
+  "doi": null,
+  "journal": "ChemEx fixtures",
+  "year": 2026,
+  "corresponding_authors": [
+    "Fixture Author"
+  ],
+  "sources": [
+    {
+      "source_id": "src_main",
+      "kind": "main",
+      "label": "synthetic-main.pdf",
+      "sha256": "90020e2d50c238a3759b61db7b03c71dfed97f5f873270d5e9f17fb92fb9d153",
+      "media_id": "med_main_pdf",
+      "page_count": 12
+    },
+    {
+      "source_id": "src_si",
+      "kind": "si",
+      "label": "synthetic-si.pdf",
+      "sha256": "b0c588762e32c6673a77b88dc07c3af06a5986b79ec6b8f4c074e1d19a3ce4b2",
+      "media_id": "med_si_pdf",
+      "page_count": 7
+    }
+  ],
+  "templates": [
+    {
+      "template_id": "tpl_syn_alanine",
+      "revision": 1,
+      "scope_label": "synthetic scheme 1",
+      "role": "substrate",
+      "source_reaction_id": "rx.proj_synthetic.paper_synthetic_main_si_01.SYN%2Drun%2D01.exp_s01",
+      "source_participant_id": "pt_syn_s01_substrate",
+      "source_crop_id": "crop_syn_s01",
+      "molblock_v3000": "\n     RDKit          2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 6 5 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C -0.432000 1.250400 0.000000 0\nM  V30 2 C -0.432800 0.250400 0.000000 0\nM  V30 3 N -1.299200 -0.249000 0.000000 0\nM  V30 4 C 0.432800 -0.250400 0.000000 0\nM  V30 5 O 1.299200 0.249000 0.000000 0\nM  V30 6 O 0.432000 -1.250400 0.000000 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 2 1 CFG=1\nM  V30 2 1 2 3\nM  V30 3 1 2 4\nM  V30 4 2 4 5\nM  V30 5 1 4 6\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+      "created_by": "actor_human_01",
+      "created_at": "2026-12-01T00:00:00Z"
+    }
+  ]
+}

@@ -56,6 +56,7 @@ SCHEMA_OOF = "oof.v1"
 SCHEMA_COVERAGE = "coverage.v1"
 SCHEMA_EVALUATION = "evaluation.v1"
 SCHEMA_JOB_STATE = "job_state.v1"
+SCHEMA_INTEGRITY_REPORT = "integrity_report.v1"
 
 FILE_REACTION_GRAPH = "reaction_graph.v1.json"
 FILE_QC_ASSET = "qc_asset.v1.json"
@@ -93,6 +94,21 @@ GRAPH_HASH_EXCLUDE_KEYS = (
 
 class ContractError(ValueError):
     """Raised when an exchange artifact violates its versioned contract."""
+
+
+class IdentityConflict(ContractError):
+    """Raised when one alias/label names two different structures (rule H-2).
+
+    Part of the identity-null work (design section 6.5): a record compound label
+    or alias must never silently point at two different chemical identities.
+    """
+
+    code = "identity_conflict"
+
+    def __init__(self, message: str, *, alias: Any = None, members: Any = None) -> None:
+        super().__init__(message)
+        self.alias = alias
+        self.members = members
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +172,66 @@ PATHWAY_KINDS = (
 
 REVIEW_STATUSES = ("approved", "pending", "rejected")
 
-#: Measurement value kinds (see plan section 7, "标签与粒度").
+#: Execution modes of a ``qc_asset.v1`` entry (design section 8.4; decision
+#: D-015 makes this the authoritative field).  ``real`` means a QC program
+#: actually computed the entry; ``dry_run`` is the deterministic synthetic
+#: executor and ``skeleton`` only validated an executable.  Historical assets
+#: written before the field existed are adapted as ``unknown`` (D-016) and can
+#: never be admitted as real training data (A8).
+EXECUTION_MODES = ("real", "dry_run", "skeleton")
+#: Adapted execution mode for assets written before ``execution_mode`` existed.
+LEGACY_EXECUTION_MODE = "unknown"
+
+#: Roles a declared asset file may carry (rule A2; the input deck is a
+#: first-class artifact so the exact rendered input is never lost).
+FILE_ROLES = (
+    "input",
+    "deck",
+    "optimized",
+    "log",
+    "output",
+    "endpoint",
+    "ensemble",
+    "ensemble_energies",
+    "evidence",
+    "manifest",
+    "diagnostics",
+)
+
+#: Deterministic mime types recorded on every real asset file entry.
+FILE_MIME_TYPES = {
+    ".xyz": "chemical/x-xyz",
+    ".inp": "text/plain",
+    ".in": "text/plain",
+    ".gjf": "text/plain",
+    ".com": "text/plain",
+    ".out": "text/plain",
+    ".log": "text/plain",
+    ".hess": "application/octet-stream",
+    ".energies": "text/plain",
+    ".json": "application/json",
+    ".dat": "text/plain",
+}
+
+#: Energy kinds a real asset may declare (rule A2 / rule A4 separation: the
+#: ``kind``/``reference``/``ensemble_scope`` triple tells the consumers what the
+#: number actually is; whether it may be used is a downstream admission rule).
+ENERGY_KINDS = ("electronic_energy", "relative_energy", "barrier", "reference_energy")
+
+#: Ensemble scope of a real asset's energy value (rule A2).
+ENSEMBLE_SCOPES = ("single_conformer", "conformer_ensemble", "not_applicable")
+
+#: Error codes of the structured ``integrity_report.v1`` (contract C10, rule A7).
+INTEGRITY_ERROR_CODES = (
+    "missing_file",
+    "hash_mismatch",
+    "missing_hash",
+    "version_unobserved",
+    "not_terminated",
+    "integrity_error",
+)
+
+#: Measurement value kinds (see plan section 7, "鏍囩涓庣矑搴?).
 VALUE_KINDS = (
     "point",
     "upper_bound",
@@ -502,6 +577,86 @@ def validate_schema_version(payload: Mapping[str, Any], expected: str, *, label:
         raise ContractError(f"{label} has schema_version={actual!r}, expected {expected!r}")
 
 
+#: Allowed keys of an optional per-step ``standard_state`` declaration (D-022).
+STANDARD_STATE_KEYS = ("state", "concentration_molar", "declared_by")
+
+#: Allowed keys of one optional per-step ``stoichiometry`` entry (D-023).
+STOICHIOMETRY_ENTRY_KEYS = ("species_id", "nu")
+
+
+def validate_standard_state_declaration(value: Any, *, label: str) -> None:
+    """Validate an optional per-step ``standard_state`` declaration (D-022).
+
+    The declaration is a *declared* convention (for example ``state: "solution"``
+    with a concentration); it is never inferred.  ``state`` is an open,
+    non-empty vocabulary (``gas``/``solution``/...), ``concentration_molar`` is a
+    finite number when present and ``declared_by`` names the declaring source.
+    """
+
+    declaration = require_mapping(value, label)
+    require_keys(declaration, ("state",), label=label)
+    state = declaration["state"]
+    require(
+        isinstance(state, str) and bool(state.strip()),
+        f"{label}.state must be a non-empty string",
+    )
+    concentration = declaration.get("concentration_molar")
+    if concentration is not None:
+        require(
+            not isinstance(concentration, bool)
+            and isinstance(concentration, (int, float))
+            and math.isfinite(float(concentration)),
+            f"{label}.concentration_molar must be a finite number or null",
+        )
+    declared_by = declaration.get("declared_by")
+    if declared_by is not None:
+        require(
+            isinstance(declared_by, str) and bool(declared_by.strip()),
+            f"{label}.declared_by must be a non-empty string or null",
+        )
+    unknown = sorted(set(declaration) - set(STANDARD_STATE_KEYS))
+    require(not unknown, f"{label} has unknown fields {unknown}")
+
+
+def validate_step_stoichiometry(
+    value: Any, species_ids: Iterable[str], *, label: str
+) -> None:
+    """Validate an optional per-step ``stoichiometry`` list (D-023).
+
+    Each entry is ``{"species_id", "nu"}`` with a non-zero integer ``nu``: the
+    compatibility projection writes the positive stoichiometric coefficient and
+    the side is implied by the step's ``reactants``/``products`` lists; the
+    contract itself accepts any non-zero integer so older/other producers cannot
+    silently be relabelled.  Exactly one entry per species.
+    """
+
+    known = {str(item) for item in species_ids}
+    items = require_sequence(value, label)
+    require(bool(items), f"{label} must not be empty")
+    seen: set[str] = set()
+    for index, item in enumerate(items):
+        entry_label = f"{label}[{index}]"
+        entry = require_mapping(item, entry_label)
+        require_keys(entry, STOICHIOMETRY_ENTRY_KEYS, label=entry_label)
+        species_id = str(entry["species_id"] or "").strip()
+        require(bool(species_id), f"{entry_label}.species_id must be a non-empty string")
+        require(
+            species_id in known,
+            f"{entry_label} references unknown species {species_id!r}",
+        )
+        nu = entry["nu"]
+        require(
+            not isinstance(nu, bool) and isinstance(nu, int),
+            f"{entry_label}.nu must be an integer",
+        )
+        require(int(nu) != 0, f"{entry_label}.nu must be non-zero")
+        require(
+            species_id not in seen,
+            f"{label} has duplicate species_id {species_id!r}",
+        )
+        seen.add(species_id)
+
+
 def ensure_relative_path(path_value: Any, *, label: str) -> str:
     """Validate that an asset file reference stays inside its run directory."""
 
@@ -517,6 +672,77 @@ def ensure_relative_path(path_value: Any, *, label: str) -> str:
     require(not pure.is_absolute(), f"{label} must be relative, got {text!r}")
     require(".." not in pure.parts, f"{label} must not escape its run directory: {text!r}")
     return text
+
+
+_SHA256_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
+
+
+def is_sha256(value: Any) -> bool:
+    """Return True when *value* looks like a SHA-256 digest."""
+
+    return isinstance(value, str) and bool(_SHA256_RE.match(value))
+
+
+def execution_mode_of(asset: Mapping[str, Any]) -> str:
+    """Return the asset's execution mode, adapting historical assets (D-015/16).
+
+    An explicit, valid ``execution_mode`` wins.  An asset written before the
+    field existed is *not* rejected (D-016): it is adapted to ``unknown`` and
+    must never be treated as real training data (A8).
+    """
+
+    mode = asset.get("execution_mode")
+    if mode in EXECUTION_MODES:
+        return str(mode)
+    return LEGACY_EXECUTION_MODE
+
+
+def synthetic_flag(asset: Mapping[str, Any]) -> bool:
+    """Return the derived ``synthetic`` flag for an asset.
+
+    ``execution_mode`` is authoritative (D-015): ``real`` is never synthetic,
+    every other mode is.  Only when the authoritative field is missing does the
+    legacy ``synthetic`` marker apply, and an asset without any marker is
+    conservatively treated as synthetic.
+    """
+
+    mode = execution_mode_of(asset)
+    if mode == "real":
+        return False
+    if mode in ("dry_run", "skeleton"):
+        return True
+    legacy = asset.get("synthetic")
+    return bool(legacy) if isinstance(legacy, bool) else True
+
+
+def adapt_legacy_asset(asset: Mapping[str, Any]) -> dict[str, Any]:
+    """Return *asset* with the D-016 legacy adapter fields filled in.
+
+    The adapter never upgrades a historical asset to ``real``: it only makes the
+    inferred ``execution_mode``/``synthetic`` explicit so downstream code can
+    branch without guessing.  ``legacy_unverified`` is the integrity status
+    (see :mod:`rph_core.v5.planning.integrity`).
+    """
+
+    adapted = dict(asset)
+    adapted["execution_mode"] = execution_mode_of(asset)
+    adapted["synthetic"] = synthetic_flag(asset)
+    return adapted
+
+
+def require_sha256(value: Any, *, label: str) -> str:
+    """Require *value* to be a SHA-256 digest and return it as a plain string."""
+
+    require(is_sha256(value), f"{label} must be a SHA-256 digest, got {value!r}")
+    return str(value)
+
+
+def mime_type_for(path: Any) -> str:
+    """Return the deterministic mime type recorded for an asset file path."""
+
+    text = str(path or "").strip()
+    suffix = Path(text).suffix.lower() if text else ""
+    return FILE_MIME_TYPES.get(suffix, "application/octet-stream")
 
 
 def validate_reaction_graph(payload: Mapping[str, Any], *, require_species: bool = True) -> None:
@@ -547,7 +773,22 @@ def validate_reaction_graph(payload: Mapping[str, Any], *, require_species: bool
         require(role in SPECIES_ROLES, f"species[{index}] has unknown role {role!r}")
         require(str(item["species_id"]) not in species_ids, f"duplicate species_id {item['species_id']!r}")
         species_ids.add(str(item["species_id"]))
-        require(int(item["multiplicity"]) >= 1, f"species[{index}] multiplicity must be >= 1")
+        # Identity null semantics (design section 6.5): the keys must exist and
+        # an explicit ``null`` is legal (charge/spin not resolved yet), but a
+        # non-null value must be an integer and a multiplicity must be >= 1.
+        charge = item["charge"]
+        if charge is not None:
+            require(
+                isinstance(charge, int) and not isinstance(charge, bool),
+                f"species[{index}] charge must be an integer or null, got {charge!r}",
+            )
+        multiplicity = item["multiplicity"]
+        if multiplicity is not None:
+            require(
+                isinstance(multiplicity, int) and not isinstance(multiplicity, bool),
+                f"species[{index}] multiplicity must be an integer or null, got {multiplicity!r}",
+            )
+            require(int(multiplicity) >= 1, f"species[{index}] multiplicity must be >= 1")
 
     step_ids: set[str] = set()
     for index, item in enumerate(steps):
@@ -575,6 +816,18 @@ def validate_reaction_graph(payload: Mapping[str, Any], *, require_species: bool
                 f"step[{index}].bond_edits[{edit_index}] has unknown op {edit['op']!r}",
             )
             require(int(edit["a"]) != int(edit["b"]), "bond edit atoms must differ")
+        # Optional per-step fields of decisions D-023/D-022.  Old graphs (and
+        # graphs whose upstream declares nothing) simply omit them and stay
+        # valid; when present they must be well-typed so consumers (RPH-F
+        # energy profile, rule A-5 checks) never see a half-declared convention.
+        if "stoichiometry" in item:
+            validate_step_stoichiometry(
+                item["stoichiometry"], species_ids, label=f"step[{index}].stoichiometry"
+            )
+        if "standard_state" in item:
+            validate_standard_state_declaration(
+                item["standard_state"], label=f"step[{index}].standard_state"
+            )
 
     pathway_ids: set[str] = set()
     for index, item in enumerate(pathways):
@@ -610,8 +863,158 @@ def validate_reaction_graph(payload: Mapping[str, Any], *, require_species: bool
         )
 
 
+def _validate_real_asset_fields(asset: Mapping[str, Any], *, label: str) -> None:
+    """Validate the rule-A2 strong fields of a *real* ``qc_asset.v1`` entry.
+
+    Historical assets never reach this function: rule A2 applies to newly
+    written real assets, while old assets are read through the legacy adapter
+    (D-016).  Nullable fields (``observed_engine_version``, a failed attempt's
+    ``output_digest``) must still be present as keys so the consumers can tell
+    "not observed" from "field forgotten".
+    """
+
+    require_keys(
+        asset,
+        (
+            "execution_mode",
+            "input_digest",
+            "output_digest",
+            "input_fingerprint",
+            "observed_engine_version",
+            "electronic_state",
+            "engine_reported",
+            "energy",
+            "geometry_ref",
+            "atom_order_ref",
+        ),
+        label=label,
+    )
+    status = str(asset.get("status"))
+    for key in ("input_digest", "input_fingerprint"):
+        value = asset.get(key)
+        if status == "done":
+            require_sha256(value, label=f"{label}.{key}")
+        else:
+            require(
+                value is None or is_sha256(value),
+                f"{label}.{key} must be null or a SHA-256 digest for a failed attempt",
+            )
+    if status == "done":
+        require_sha256(asset["output_digest"], label=f"{label}.output_digest")
+    else:
+        require(
+            asset["output_digest"] is None or is_sha256(asset["output_digest"]),
+            f"{label}.output_digest must be null or a SHA-256 digest",
+        )
+    observed = asset["observed_engine_version"]
+    require(
+        observed is None or bool(str(observed).strip()),
+        f"{label}.observed_engine_version must be null or a non-empty string",
+    )
+    state = require_mapping(asset["electronic_state"], f"{label}.electronic_state")
+    require_keys(state, ("charge", "multiplicity"), label=f"{label}.electronic_state")
+    charge = state["charge"]
+    require(
+        isinstance(charge, int) and not isinstance(charge, bool),
+        f"{label}.electronic_state.charge must be an integer (rule A4)",
+    )
+    multiplicity = state["multiplicity"]
+    require(
+        isinstance(multiplicity, int) and not isinstance(multiplicity, bool),
+        f"{label}.electronic_state.multiplicity must be an integer (rule A4)",
+    )
+    require(multiplicity >= 1, f"{label}.electronic_state.multiplicity must be >= 1")
+    reported = require_mapping(asset["engine_reported"], f"{label}.engine_reported")
+    require_keys(
+        reported,
+        ("terminated_normally", "optimization_converged", "n_imaginary"),
+        label=f"{label}.engine_reported",
+    )
+    require(
+        isinstance(reported["terminated_normally"], bool),
+        f"{label}.engine_reported.terminated_normally must be a boolean",
+    )
+    converged = reported["optimization_converged"]
+    require(
+        converged is None or isinstance(converged, bool),
+        f"{label}.engine_reported.optimization_converged must be a boolean or null",
+    )
+    n_imaginary = reported["n_imaginary"]
+    require(
+        isinstance(n_imaginary, int)
+        and not isinstance(n_imaginary, bool)
+        and n_imaginary >= 0,
+        f"{label}.engine_reported.n_imaginary must be a non-negative integer",
+    )
+    if status == "done":
+        energy = require_mapping(asset["energy"], f"{label}.energy")
+        require_keys(
+            energy,
+            ("value", "unit", "kind", "model_profile_ref", "reference", "ensemble_scope"),
+            label=f"{label}.energy",
+        )
+        value = energy["value"]
+        require(
+            value is None
+            or (isinstance(value, (int, float)) and not isinstance(value, bool)),
+            f"{label}.energy.value must be a number or null",
+        )
+        require(
+            str(energy["kind"]) in ENERGY_KINDS,
+            f"{label}.energy.kind must be one of {list(ENERGY_KINDS)}, got {energy['kind']!r}",
+        )
+        require(
+            str(energy["ensemble_scope"]) in ENSEMBLE_SCOPES,
+            f"{label}.energy.ensemble_scope must be one of {list(ENSEMBLE_SCOPES)}, "
+            f"got {energy['ensemble_scope']!r}",
+        )
+        require(
+            bool(str(energy["model_profile_ref"] or "").strip()),
+            f"{label}.energy.model_profile_ref must be a non-empty string",
+        )
+        require(
+            bool(str(energy["reference"] or "").strip()),
+            f"{label}.energy.reference must be a non-empty string",
+        )
+        if value is not None:
+            require(
+                str(energy["unit"]) == UNITS["energy_hartree"],
+                f"{label}.energy.unit must be {UNITS['energy_hartree']!r} for a real asset",
+            )
+    else:
+        energy = asset["energy"]
+        require(
+            energy is None or isinstance(energy, Mapping),
+            f"{label}.energy must be an object or null",
+        )
+    geometry_ref = asset["geometry_ref"]
+    if status == "done":
+        require(
+            bool(str(geometry_ref or "").strip()),
+            f"{label}.geometry_ref must be a non-empty string",
+        )
+    else:
+        require(
+            geometry_ref is None or bool(str(geometry_ref).strip()),
+            f"{label}.geometry_ref must be a non-empty string or null for a failed attempt",
+        )
+    atom_order_ref = asset["atom_order_ref"]
+    require(
+        bool(str(atom_order_ref or "").strip()),
+        f"{label}.atom_order_ref must be a non-empty string",
+    )
+
+
 def validate_qc_asset(payload: Mapping[str, Any]) -> None:
-    """Validate the structural contract of ``qc_asset.v1.json``."""
+    """Validate the structural contract of ``qc_asset.v1.json``.
+
+    Incremental rule-A2 validation (decision D-020): assets that declare
+    ``execution_mode: real`` must carry every A2 strong field, while historical
+    assets without the field stay readable through the legacy adapter (D-016).
+    Newly written assets (any explicit ``execution_mode``) must declare a
+    SHA-256 for every file entry; real assets additionally declare
+    ``artifact_ref``/``size_bytes``/``mime_type``/``role``.
+    """
 
     require_mapping(payload, "qc asset file")
     validate_schema_version(payload, SCHEMA_QC_ASSET, label="qc asset file")
@@ -650,20 +1053,76 @@ def validate_qc_asset(payload: Mapping[str, Any]) -> None:
             isinstance(asset["units"], Mapping),
             f"asset[{index}].units must be an object",
         )
-        for file_index, file_entry in enumerate(require_sequence(asset["files"], f"asset[{index}].files")):
-            file_entry = require_mapping(file_entry, f"asset[{index}].files[{file_index}]")
-            require_keys(file_entry, ("kind", "path"), label=f"asset[{index}].files[{file_index}]")
-            ensure_relative_path(file_entry["path"], label=f"asset[{index}].files[{file_index}].path")
-        require_mapping(asset["evidence"], f"asset[{index}].evidence")
+        new_written = "execution_mode" in asset
+        real = False
+        if new_written:
+            mode = asset["execution_mode"]
+            require(
+                mode in EXECUTION_MODES,
+                f"asset[{index}].execution_mode must be one of {list(EXECUTION_MODES)}, got {mode!r}",
+            )
+            real = mode == "real"
+            if "synthetic" in asset:
+                require(
+                    isinstance(asset["synthetic"], bool)
+                    and asset["synthetic"] == (mode != "real"),
+                    f"asset[{index}].synthetic is derived from execution_mode "
+                    f"({mode!r} -> {mode != 'real'}) and must not disagree",
+                )
         # ``synthetic`` is optional for backward compatibility with assets
-        # written before the marker existed, but when present it must be a bool:
-        # downstream consumers rely on it to separate fabricated evidence from
-        # values that a QC program actually computed.
+        # written before the marker / execution_mode existed, but when present
+        # it must be a bool: downstream consumers rely on it to separate
+        # fabricated evidence from values that a QC program actually computed.
         if "synthetic" in asset:
             require(
                 isinstance(asset["synthetic"], bool),
                 f"asset[{index}].synthetic must be a boolean",
             )
+        artifact_refs: set[str] = set()
+        for file_index, file_entry in enumerate(require_sequence(asset["files"], f"asset[{index}].files")):
+            file_entry = require_mapping(file_entry, f"asset[{index}].files[{file_index}]")
+            file_label = f"asset[{index}].files[{file_index}]"
+            require_keys(file_entry, ("kind", "path"), label=file_label)
+            ensure_relative_path(file_entry["path"], label=f"{file_label}.path")
+            require(
+                bool(str(file_entry["kind"] or "").strip()),
+                f"{file_label}.kind must be a non-empty string",
+            )
+            if new_written:
+                require_sha256(file_entry.get("sha256"), label=f"{file_label}.sha256")
+            if real:
+                require_keys(
+                    file_entry,
+                    ("artifact_ref", "sha256", "size_bytes", "mime_type", "role"),
+                    label=file_label,
+                )
+                artifact_ref = str(file_entry["artifact_ref"] or "").strip()
+                require(bool(artifact_ref), f"{file_label}.artifact_ref must be a non-empty string")
+                require(
+                    artifact_ref not in artifact_refs,
+                    f"{file_label}.artifact_ref {artifact_ref!r} is duplicated inside the asset",
+                )
+                artifact_refs.add(artifact_ref)
+                require_sha256(file_entry["sha256"], label=f"{file_label}.sha256")
+                size_bytes = file_entry["size_bytes"]
+                require(
+                    isinstance(size_bytes, int)
+                    and not isinstance(size_bytes, bool)
+                    and size_bytes >= 0,
+                    f"{file_label}.size_bytes must be a non-negative integer",
+                )
+                require(
+                    bool(str(file_entry["mime_type"] or "").strip()),
+                    f"{file_label}.mime_type must be a non-empty string",
+                )
+                require(
+                    str(file_entry["role"]) in FILE_ROLES,
+                    f"{file_label} has unknown role {file_entry['role']!r}; "
+                    f"expected one of {list(FILE_ROLES)}",
+                )
+        require_mapping(asset["evidence"], f"asset[{index}].evidence")
+        if real:
+            _validate_real_asset_fields(asset, label=f"asset[{index}]")
 
 
 def validate_features_index(payload: Mapping[str, Any]) -> None:
@@ -711,6 +1170,12 @@ def levels_for_table(table: str) -> tuple[str, ...]:
 
 __all__ = [
     "ContractError",
+    "IdentityConflict",
+    "STANDARD_STATE_KEYS",
+    "STOICHIOMETRY_ENTRY_KEYS",
+    "ENSEMBLE_SCOPES",
+    "ENERGY_KINDS",
+    "EXECUTION_MODES",
     "FEATURE_FAMILIES",
     "FEATURE_FAMILY_DESCRIPTIONS",
     "FEATURE_TABLE_COLUMNS",
@@ -719,18 +1184,22 @@ __all__ = [
     "FILE_FEATURES_INDEX",
     "FILE_FOLD_ASSIGNMENTS",
     "FILE_JOB_STORE",
+    "FILE_MIME_TYPES",
     "FILE_OBSERVATIONS",
     "FILE_OOF_PREDICTIONS",
     "FILE_PAIR_FEATURES",
     "FILE_PATH_FEATURES",
     "FILE_QC_ASSET",
     "FILE_REACTION_GRAPH",
+    "FILE_ROLES",
     "FILE_RUN_MANIFEST",
     "FILE_SPECIES_FEATURES",
     "FOLD_COLUMNS",
     "GRAPH_HASH_EXCLUDE_KEYS",
     "HASH_FLOAT_DECIMALS",
+    "INTEGRITY_ERROR_CODES",
     "JOB_TYPES",
+    "LEGACY_EXECUTION_MODE",
     "LEVELS",
     "LEVEL_DESCRIPTIONS",
     "LEVEL_REQUIRED_JOB_TYPES",
@@ -742,6 +1211,7 @@ __all__ = [
     "SCHEMA_EVALUATION",
     "SCHEMA_FEATURES_INDEX",
     "SCHEMA_FOLDS",
+    "SCHEMA_INTEGRITY_REPORT",
     "SCHEMA_JOB_STATE",
     "SCHEMA_OBSERVATIONS",
     "SCHEMA_OOF",
@@ -753,12 +1223,16 @@ __all__ = [
     "UNITS",
     "V5_VERSION",
     "VALUE_KINDS",
+    "adapt_legacy_asset",
     "canonical_json",
     "content_hash",
     "ensure_relative_path",
+    "execution_mode_of",
     "file_digest_id",
     "hash_json",
+    "is_sha256",
     "levels_for_table",
+    "mime_type_for",
     "new_run_id",
     "normalize_payload",
     "read_json",
@@ -767,16 +1241,20 @@ __all__ = [
     "require_keys",
     "require_mapping",
     "require_sequence",
+    "require_sha256",
     "sanitize_id",
     "sha256_bytes",
     "sha256_file",
     "sha256_text",
     "stable_id",
+    "synthetic_flag",
     "utc_now_iso",
     "validate_column_contract",
     "validate_features_index",
     "validate_qc_asset",
     "validate_reaction_graph",
+    "validate_standard_state_declaration",
+    "validate_step_stoichiometry",
     "validate_schema_version",
     "write_json",
 ]

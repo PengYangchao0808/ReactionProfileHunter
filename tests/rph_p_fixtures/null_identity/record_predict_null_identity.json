@@ -1,0 +1,31 @@
+{
+  "schema_version": "rph_p_record.v1",
+  "record_id": "direct_nitrone_predict_null_identity_001",
+  "reaction_type": "nitrone_3_2",
+  "activation_mode": "DIRECT",
+  "compounds": [
+    {
+      "role": "active_species",
+      "smiles": "C[N+]([O-])=Cc1ccccc1",
+      "formula": "C8H9NO",
+      "label": "C-phenyl-N-methylnitrone (charge/spin undeclared)"
+    },
+    {
+      "role": "dipolarophile",
+      "smiles": "C=C",
+      "formula": "C2H4",
+      "label": "ethene (charge/spin undeclared)"
+    }
+  ],
+  "conditions": {
+    "temperature_c": 25.0,
+    "solvent": "CH2Cl2",
+    "time_h": 12.0
+  },
+  "source_rows": [
+    "null-identity-fixture-row-001"
+  ],
+  "notes": "Null-identity fixture for identity-null work (design section 6.5) and rule A4: charge/multiplicity are deliberately not declared, so the reactant species identities are unresolved and a real dispatch must be refused. The frozen Wave-0 fixtures under tests/rph_p_fixtures/*.json are deliberately not touched.",
+  "mode": "predict",
+  "observed": {}
+}

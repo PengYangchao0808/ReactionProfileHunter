@@ -676,3 +676,40 @@ def test_compile_without_dissipation_is_review_required_not_invented() -> None:
         item["code"] == "DISSIPATION_NOT_PROVIDED" for item in graph["diagnostics"]
     )
     assert graph["validation"]["status"] == "REVIEW_REQUIRED"
+
+
+# ---------------------------------------------------------------------------
+# 7. projected provenance: derivation + machine review status (R3-2 S2-4)
+# ---------------------------------------------------------------------------
+
+
+def test_projection_declares_machine_candidate_but_keeps_planning_intact() -> None:
+    legacy = compat.project_reaction_graph(COMPLETED_DIRECT)
+    contracts.validate_reaction_graph(legacy)
+    # D-013: the mechanism-level carrier says machine_candidate...
+    assert legacy["mechanism_review_status"] == "machine_candidate"
+    # ...while the pathway/step review status stays approved (risk R7: changing
+    # it would disconnect planning.obligations._collect_approved_steps).
+    assert all(pathway["review_status"] == "approved" for pathway in legacy["pathways"])
+    assert all(step["review_status"] == "approved" for step in legacy["steps"])
+    obligations = planning.plan_jobs(legacy, planning.load_profile("L3"))
+    ts_jobs = [item for item in obligations if item["job_type"] == "ts_opt"]
+    assert len(ts_jobs) == 2
+    assert len({item["job_key"] for item in ts_jobs}) == 2
+
+
+def test_projection_derivation_is_chemistry_stable_and_provenance_deterministic() -> None:
+    baseline_dissipation = api.enumerate_dissipation(CORE_GRAPH, None, SPECIES_CANDIDATES)
+    baseline_graph = api.compile_graph(CORE_GRAPH, baseline_dissipation, SPECIES_CANDIDATES)
+    baseline = compat.project_reaction_graph(baseline_graph)
+    # Editing experimental conditions in the candidates must not change the
+    # projected mechanism or its chemistry content hash (B-1 / B-6).
+    altered = copy.deepcopy(SPECIES_CANDIDATES)
+    altered["observed"] = {"yield": 0.42, "temperature_c": 80.0}
+    altered["recovery"]["conditions"] = {"solvent": "toluene"}
+    dissipation = api.enumerate_dissipation(CORE_GRAPH, None, altered)
+    graph = api.compile_graph(CORE_GRAPH, dissipation, altered)
+    legacy = compat.project_reaction_graph(graph)
+    assert legacy["content_hash"] == baseline["content_hash"]
+    assert legacy["derivation"] == baseline["derivation"]
+    assert legacy["mechanism_review_status"] == baseline["mechanism_review_status"]

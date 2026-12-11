@@ -6,10 +6,18 @@ The source workbook mixes several measurement grammars in one column
 into the contract vocabulary of :data:`rph_core.v5.contracts.VALUE_KINDS`
 without ever collapsing the original text.
 
-Rules implemented here (plan section 7):
+Round 3 (rule J-3/J-4, decisions D-007/D-026): the **only authoritative**
+percentage-point conversion is :func:`rph_e.observations.qty_to_percentage_points`
+(the E-layer ``Qty`` converter).  This module calls it and keeps its
+``qty_conversion.v1`` record on every label:
 
-* a plain numeric cell ``0.41`` is converted **once** to 41 percent points;
-  numeric cells already on a 0-100 scale are passed through unchanged;
+* a fraction cell (``0 <= value <= 1``) is multiplied by 100 **only** on the
+  legacy workbook-import path (``legacy_import=True``) and the conversion is
+  recorded; a new path that would need an unrecorded conversion is refused
+  (``ContractError``, negative case J-4);
+* a reported range keeps its lower/upper bounds in percentage points; the
+  midpoint is never computed (negative case J-3);
+* unreported/not-determined values stay ``None`` -- never ``0``;
 * ``<10%`` becomes ``upper_bound`` with ``upper=10`` and ``value=None``;
 * ``>20:1`` style dr becomes a one-sided ``lower_bound`` (linear A/B ratio);
 * ``n.r.`` -> ``non_reported`` / ``n.d.`` -> ``not_determined`` /
@@ -24,10 +32,20 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Mapping
 
 from rph_core.v5.contracts import ContractError, VALUE_KINDS
+from rph_e.observations import QtyConversionError, qty_to_percentage_points
+
+#: Contract unit string of the observation ledger (``UNITS["yield_percent"]``).
+OBSERVATION_YIELD_UNIT = "percent"
+
+#: Additive round-3 artifact: one ``qty_conversion.v1`` record per label cell.
+#: The conversion itself is authoritative in :mod:`rph_e.observations`; this
+#: sidecar only keeps the records the legacy workbook import produced (D-007/J-4).
+SCHEMA_LABEL_CONVERSIONS = "label_conversions.v1"
+FILE_LABEL_CONVERSIONS = "label_conversions.v1.json"
 
 # Vocabulary fragments seen in the source table (plus obvious variants).
 _NON_REPORTED_TOKENS = ("n.r.", "n.r", "nr", "no reaction", "not reported", "未反应", "未报道")
@@ -83,6 +101,58 @@ def _out_of_range(value: float, *, label: str) -> None:
         raise ContractError(f"{label} value {value!r} is outside 0-100 percent points")
 
 
+# ---------------------------------------------------------------------------
+# Authoritative conversion (rph_e.observations.Qty -> percentage points)
+# ---------------------------------------------------------------------------
+
+
+def _qty(raw: str, *, operator: Any, value: Any, bounds: Any, unit: Any) -> dict[str, Any]:
+    return {
+        "raw": str(raw),
+        "operator": operator,
+        "value": value,
+        "range": bounds,
+        "unit": unit,
+    }
+
+
+def _convert(qty: Mapping[str, Any]) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    """Run the single authoritative conversion and return its label + record.
+
+    Raises :class:`rph_core.v5.contracts.ContractError` when the E-layer
+    converter refuses the reported quantity (for example a numeric value without
+    an explicit unit): guessing is never allowed (plan section 9.2).
+    """
+
+    try:
+        converted = qty_to_percentage_points(qty)
+    except QtyConversionError as exc:
+        raise ContractError(f"yield conversion refused: {exc}") from exc
+    return converted.to_dict(), dict(converted.conversion)
+
+
+def _qc(
+    *,
+    raw_text: str | None,
+    operator: Any,
+    value: float | None,
+    bounds: Mapping[str, float] | None,
+    unit: str | None,
+) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    return _convert(_qty(raw_text or "", operator=operator, value=value, bounds=bounds, unit=unit))
+
+
+def _unit_for(value: float) -> str:
+    """Legacy-import heuristic: a 0-1 cell is a fraction, otherwise percent.
+
+    This is only allowed on the recorded legacy workbook-import path; the
+    explicit unit is written into the conversion record so the heuristic is
+    auditable (J-4).
+    """
+
+    return "fraction" if 0.0 <= value <= 1.0 else "%"
+
+
 @dataclass(frozen=True)
 class YieldLabel:
     """One normalized yield measurement (``value`` is in percent points)."""
@@ -97,6 +167,8 @@ class YieldLabel:
     measurement_method: str | None
     inclusion_reason: str
     category: str
+    #: ``qty_conversion.v1`` record of the authoritative E-layer conversion.
+    conversion: Mapping[str, Any] = field(default_factory=dict)
 
     def as_row(self) -> dict[str, Any]:
         return {
@@ -112,6 +184,10 @@ class YieldLabel:
             "category": self.category,
         }
 
+    @property
+    def conversion_record(self) -> dict[str, Any]:
+        return dict(self.conversion or {})
+
 
 def _label(
     value_kind: str,
@@ -125,6 +201,7 @@ def _label(
     measurement_method: str | None = None,
     inclusion_reason: str = "",
     category: str = "",
+    conversion: Mapping[str, Any] | None = None,
 ) -> YieldLabel:
     if value_kind not in VALUE_KINDS:
         raise ContractError(f"unknown value_kind {value_kind!r}")
@@ -139,14 +216,24 @@ def _label(
         measurement_method=measurement_method,
         inclusion_reason=inclusion_reason,
         category=category or value_kind,
+        conversion=dict(conversion or {}),
     )
 
 
-def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabel:
+def _classify_text(
+    text: str,
+    raw_text: str,
+    *,
+    default_scope: str,
+    legacy_import: bool,
+) -> YieldLabel:
     lowered = text.lower()
     compact = lowered.replace(" ", "")
 
     if compact in {token.replace(" ", "") for token in _NON_REPORTED_TOKENS}:
+        label, conversion = _qc(
+            raw_text=raw_text, operator="not_reported", value=None, bounds=None, unit=None
+        )
         return _label(
             "non_reported",
             units=None,
@@ -155,8 +242,12 @@ def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabe
             measurement_method="reported_text",
             inclusion_reason="reported_no_reaction_excluded_from_point_mae",
             category="non_reported",
+            conversion=conversion,
         )
     if compact in {token.replace(" ", "") for token in _NOT_DETERMINED_TOKENS}:
+        label, conversion = _qc(
+            raw_text=raw_text, operator="not_reported", value=None, bounds=None, unit=None
+        )
         return _label(
             "not_determined",
             units=None,
@@ -165,6 +256,7 @@ def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabe
             measurement_method="reported_text",
             inclusion_reason="reported_not_determined_excluded_from_point_mae",
             category="not_determined",
+            conversion=conversion,
         )
 
     percent_numbers = [float(match) for match in _PERCENT_RE.findall(text)]
@@ -184,9 +276,43 @@ def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabe
             category="mixture_total",
         )
 
+    # J-3: a reported range keeps both bounds; it never becomes a midpoint point
+    # label.  Checked before the single-value branch so ``50-60%`` is a range.
+    range_match = _RANGE_RE.search(text)
+    if range_match and not text.lstrip().startswith(("<", ">")):
+        low, high = float(range_match.group(1)), float(range_match.group(2))
+        unit = "%" if ("%" in text or low > 1.0 or high > 1.0) else "fraction"
+        label, conversion = _qc(
+            raw_text=raw_text,
+            operator="range",
+            value=None,
+            bounds={"min": low, "max": high},
+            unit=unit,
+        )
+        _out_of_range(float(label["lower"]), label="yield")
+        _out_of_range(float(label["upper"]), label="yield")
+        return _label(
+            "missing",
+            value=None,
+            lower=float(label["lower"]),
+            upper=float(label["upper"]),
+            units="percent",
+            yield_scope=default_scope,
+            raw_text=raw_text,
+            measurement_method="reported_range_preserved_bounds",
+            inclusion_reason="reported_range_kept_as_bounds_no_midpoint",
+            category="reported_range",
+            conversion=conversion,
+        )
+
     if percent_numbers:
         value = percent_numbers[0]
         _out_of_range(value, label="yield")
+        stripped = text.lstrip()
+        operator = "<" if stripped.startswith("<") else (">" if stripped.startswith(">") else None)
+        label, conversion = _qc(
+            raw_text=raw_text, operator=operator, value=value, bounds=None, unit="%"
+        )
         if two_step:
             return _label(
                 "two_step_total",
@@ -196,6 +322,7 @@ def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabe
                 measurement_method="reported_text",
                 inclusion_reason="two_step_total_reported_separately",
                 category="two_step_total",
+                conversion=conversion,
             )
         if mixture:
             return _label(
@@ -206,59 +333,62 @@ def _classify_text(text: str, raw_text: str, *, default_scope: str) -> YieldLabe
                 measurement_method="reported_text",
                 inclusion_reason="mixture_total_reported_separately",
                 category="mixture_total",
+                conversion=conversion,
             )
         if text.lstrip().startswith("<"):
             return _label(
                 "upper_bound",
-                upper=value,
+                upper=float(label["value"]),
                 raw_text=raw_text,
                 measurement_method="reported_text",
                 inclusion_reason="reported_upper_bound_excluded_from_point_mae",
                 category="upper_bound",
+                conversion=conversion,
             )
         if text.lstrip().startswith(">"):
             return _label(
                 "lower_bound",
-                lower=value,
+                lower=float(label["value"]),
                 raw_text=raw_text,
                 measurement_method="reported_text",
                 inclusion_reason="reported_lower_bound_excluded_from_point_mae",
                 category="lower_bound",
+                conversion=conversion,
             )
         return _label(
             "point",
-            value=value,
+            value=float(label["value"]),
             raw_text=raw_text,
             measurement_method="reported_text",
             inclusion_reason="primary_point_label",
             category="point",
-        )
-
-    range_match = _RANGE_RE.search(text)
-    if range_match:
-        low, high = float(range_match.group(1)), float(range_match.group(2))
-        value = (low + high) / 2.0
-        _out_of_range(value, label="yield")
-        return _label(
-            "point",
-            value=value,
-            raw_text=raw_text,
-            measurement_method="reported_range_midpoint",
-            inclusion_reason="reported_range_midpoint_label",
-            category="point",
+            conversion=conversion,
         )
 
     if _PLAIN_NUMBER_RE.match(text):
         value = float(text)
-        value = value * 100.0 if 0.0 <= value <= 1.0 else value
-        _out_of_range(value, label="yield")
+        if 0.0 <= value <= 1.0:
+            if not legacy_import:
+                raise ContractError(
+                    "yield_scale_undocumented: a 0-1 numeric cell needs an explicit "
+                    "recorded x100 conversion; only the legacy workbook-import path "
+                    "(legacy_import=True) may perform it (J-4)"
+                )
+            unit = "fraction"
+        else:
+            unit = "%"
+            _out_of_range(value, label="yield")
+        label, conversion = _qc(
+            raw_text=raw_text, operator=None, value=value, bounds=None, unit=unit
+        )
         return _label(
             "point",
-            value=value,
+            value=float(label["value"]),
             raw_text=raw_text,
             measurement_method="text_numeric_cell",
             inclusion_reason="primary_point_label",
             category="point",
+            conversion=conversion,
         )
 
     _ = plain_numbers  # parsed only for provenance; unresolved text stays missing
@@ -278,12 +408,17 @@ def classify_yield(
     number_format: str | None = None,
     *,
     default_scope: str = "single_product",
+    legacy_import: bool = False,
 ) -> YieldLabel:
     """Normalize one ``产率`` cell to a :class:`YieldLabel`.
 
     ``number_format`` is the Excel number format of the source cell; it is kept
-    as provenance (``0%`` cells store fractions) but the conversion itself is
-    driven by the value range so it happens exactly once.
+    as provenance (``0%`` cells store fractions) but the conversion itself runs
+    through the authoritative E-layer ``Qty`` converter and records what it did.
+
+    ``legacy_import`` marks the old workbook-import path: only there may a
+    ``0-1`` numeric cell be multiplied by 100 (J-4).  New label paths must supply
+    explicit units; an unrecorded conversion is refused.
     """
 
     raw_text = _raw_text(raw)
@@ -309,16 +444,31 @@ def classify_yield(
         )
     if isinstance(raw, (int, float)):
         value = float(raw)
-        value = value * 100.0 if 0.0 <= value <= 1.0 else value
-        _out_of_range(value, label="yield")
+        if not math.isfinite(value):
+            raise ContractError(f"yield value is not finite: {raw!r}")
+        if 0.0 <= value <= 1.0:
+            if not legacy_import:
+                raise ContractError(
+                    "yield_scale_undocumented: a 0-1 numeric cell needs an explicit "
+                    "recorded x100 conversion; only the legacy workbook-import path "
+                    "(legacy_import=True) may perform it (J-4)"
+                )
+            unit = "fraction"
+        else:
+            unit = "%"
+            _out_of_range(value, label="yield")
+        label, conversion = _qc(
+            raw_text=raw_text, operator=None, value=value, bounds=None, unit=unit
+        )
         method = "excel_percent_format" if number_format and "%" in str(number_format) else "numeric_percent_cell"
         return _label(
             "point",
-            value=value,
+            value=float(label["value"]),
             raw_text=raw_text,
             measurement_method=method,
             inclusion_reason="primary_point_label",
             category="point",
+            conversion=conversion,
         )
 
     text = normalize_label_text(raw)
@@ -332,7 +482,12 @@ def classify_yield(
             inclusion_reason="blank_text_yield_cell",
             category="missing",
         )
-    return _classify_text(text, raw_text or text, default_scope=default_scope)
+    return _classify_text(
+        text,
+        raw_text or text,
+        default_scope=default_scope,
+        legacy_import=legacy_import,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -502,6 +657,9 @@ def parse_concentration_molar(raw: Any) -> ConcentrationReading:
 __all__ = [
     "ConcentrationReading",
     "DrLabel",
+    "FILE_LABEL_CONVERSIONS",
+    "OBSERVATION_YIELD_UNIT",
+    "SCHEMA_LABEL_CONVERSIONS",
     "TemperatureReading",
     "TimeReading",
     "YieldLabel",

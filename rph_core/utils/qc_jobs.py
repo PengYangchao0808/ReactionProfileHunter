@@ -7,11 +7,12 @@ logic.  All external execution remains behind existing QC interfaces.
 from __future__ import annotations
 
 from dataclasses import replace
-import re
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
+from acp_qc_io import LEGACY_XTB_ENSO_PROTOCOL, parse_thermochemistry
+from acp_qc_io.termination import jobs as _output_jobs
 from rph_core.utils.file_io import read_xyz, write_xyz
 from rph_core.utils.keyword_translator import KeywordTranslator
 from rph_core.utils.qc_interface import GaussianInterface
@@ -231,31 +232,41 @@ def _frequencies_cm1(result: Any) -> Optional[Tuple[float, ...]]:
         return None
 
 
+#: Result keys of :func:`_orca_thermochemistry` (legacy order).
+_THERMOCHEMISTRY_FIELDS = (
+    "zero_point_energy_hartree",
+    "thermal_energy_hartree",
+    "enthalpy_hartree",
+    "gibbs_free_energy_hartree",
+    "gibbs_correction_hartree",
+)
+
+
 def _orca_thermochemistry(output_file: Optional[Path]) -> Dict[str, Optional[float]]:
     """Extract the final ORCA thermochemistry summary from a FREQ output."""
-
-    fields = {
-        "zero_point_energy_hartree": r"Zero point energy",
-        "thermal_energy_hartree": r"Total thermal energy",
-        "enthalpy_hartree": r"Total Enthalpy",
-        "gibbs_free_energy_hartree": r"Final Gibbs free energy",
-        "gibbs_correction_hartree": r"G-E\(el\)",
-    }
-    values: Dict[str, Optional[float]] = {key: None for key in fields}
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10).
+    # The text is decoded exactly as before (``errors="ignore"``) and parsed
+    # once per job of the output; per field the last non-None value in file
+    # order wins, which is the legacy "last match in the file" rule even for
+    # concatenated output.  The dict of ``None``\ s is kept for every
+    # "nothing found" case, as before.
+    values: Dict[str, Optional[float]] = {key: None for key in _THERMOCHEMISTRY_FIELDS}
     if output_file is None:
         return values
     try:
         content = Path(output_file).read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return values
-    for key, label in fields.items():
-        matches = re.findall(
-            rf"{label}\s*(?:\.\.\.)?\s*([-+]?\d+(?:\.\d+)?(?:[Ee][-+]?\d+)?)\s+Eh",
-            content,
-            flags=re.IGNORECASE,
+    for job in _output_jobs(content).value or ():
+        parsed = parse_thermochemistry(
+            content[job.start_offset:job.end_offset], LEGACY_XTB_ENSO_PROTOCOL
         )
-        if matches:
-            values[key] = float(matches[-1])
+        if parsed.value is None:
+            continue
+        for key in _THERMOCHEMISTRY_FIELDS:
+            found = getattr(parsed.value, key)
+            if found is not None:
+                values[key] = found
     return values
 
 

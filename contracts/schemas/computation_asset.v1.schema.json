@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:computation_asset.v1",
+  "title": "ComputationAssetFile",
+  "x-schema-id": "computation_asset.v1",
+  "x-extra-fields": "allow",
+  "description": "Read model of `qc_asset.v1.json`, the RPH-C computation asset file (rph_core/v5/contracts.py validate_qc_asset, rph_core/v5/planning/assets.py build_asset / build_asset_file, executor.py build_real_asset). The field names are the existing RPH-C names, so historical files stay readable: a declared file is `files[].path` + `files[].sha256` (RPH spells the relative path `path`; ComputeSpec spells the same concept `relative_path`). Unknown fields are tolerated on read because real files carry more keys than any schema lists. Encoded structural rules: an explicit `execution_mode` must be real/dry_run/skeleton and must agree with the derived `synthetic` flag; a newly written asset declares a SHA-256 for every file; a `real` asset carries the rule-A2 fields and complete file records; a `done` real asset is digest-bound. NOT encoded here (they need the reaction graph or the file system): evidence validation, superseded-target checks and one-usable-result-per-target, which stay in assets.validate_asset_file. `execution_mode` absent means a historical asset: it is read as mode `unknown` by the crosswalk and is never real. `status: done` means the engine finished and the bytes are there; it says nothing about scientific validity.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "run_id", "profile_id", "assets"],
+  "properties": {
+    "schema_version": {"const": "qc_asset.v1"},
+    "run_id": {"type": ["string", "null"], "description": "Run the asset file belongs to."},
+    "profile_id": {"type": "string", "description": "Theory profile id of the run."},
+    "graph_id": {"type": ["string", "null"]},
+    "level": {"enum": ["L4", "L3", "L2", "L1", null], "description": "V5 theory level of the whole file, when it holds one level."},
+    "units": {"type": "object", "additionalProperties": true, "description": "Canonical units of the file, e.g. energy=hartree, distance=angstrom."},
+    "created_utc": {"type": "string"},
+    "assets": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/ComputationAsset"},
+      "x-unique-by": ["asset_id"],
+      "description": "Asset entries; `asset_id` is unique inside one file."
+    }
+  },
+  "$defs": {
+    "Digest": {
+      "title": "Digest",
+      "description": "SHA-256 digest with an optional `sha256:` prefix (the spelling RPH V5 uses for file digests, input_digest, output_digest, input_fingerprint and atom_order_ref).",
+      "type": "string",
+      "pattern": "^(?:sha256:)?[0-9a-f]{64}$"
+    },
+    "RelativePath": {
+      "title": "RelativePath",
+      "description": "Relative POSIX path as RPH ensure_relative_path accepts it: non-empty, not absolute, no drive-letter prefix, no backslash, and no `.` or `..` path segment.",
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        {"not": {"pattern": "^/"}},
+        {"not": {"pattern": "\\\\"}},
+        {"not": {"pattern": "^[A-Za-z]:"}},
+        {"not": {"pattern": "(^|/)\\.{1,2}(/|$)"}}
+      ]
+    },
+    "AssetExecutionMode": {
+      "title": "AssetExecutionMode",
+      "description": "Stored execution modes of a written asset (RPH EXECUTION_MODES). The adapted value `unknown` of a historical asset is not a stored literal: it is what the crosswalk reports when the field is absent.",
+      "type": "string",
+      "enum": ["real", "dry_run", "skeleton"]
+    },
+    "AssetStatus": {
+      "title": "AssetStatus",
+      "description": "Lifecycle status shared by assets, obligations and jobs (RPH STATUSES).",
+      "type": "string",
+      "enum": ["pending", "running", "done", "failed", "missing", "superseded", "skipped"]
+    },
+    "Level": {"title": "Level", "type": "string", "enum": ["L4", "L3", "L2", "L1"]},
+    "JobType": {
+      "title": "JobType",
+      "type": "string",
+      "enum": ["conformer_search", "geometry_opt", "ts_opt", "frequency", "single_point", "irc", "peb_scan", "path_scan"]
+    },
+    "SpeciesRole": {
+      "title": "SpeciesRole",
+      "type": "string",
+      "enum": ["precursor", "active_species", "dipolarophile", "complex", "intermediate", "ts", "product", "byproduct", "spectator"]
+    },
+    "FileRole": {
+      "title": "FileRole",
+      "description": "Role of a declared asset file (RPH FILE_ROLES).",
+      "type": "string",
+      "enum": ["input", "deck", "optimized", "log", "output", "endpoint", "ensemble", "ensemble_energies", "evidence", "manifest", "diagnostics"]
+    },
+    "EnergyKind": {"title": "EnergyKind", "type": "string", "enum": ["electronic_energy", "relative_energy", "barrier", "reference_energy"]},
+    "EnsembleScope": {"title": "EnsembleScope", "type": "string", "enum": ["single_conformer", "conformer_ensemble", "not_applicable"]},
+    "AssetFileEntry": {
+      "title": "AssetFileEntry",
+      "description": "One declared file of an asset. Historical entries carry only `kind` and `path`; newly written entries add `sha256`; `real` entries add the full artifact record.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1, "description": "Artifact kind, e.g. input_xyz, opt_xyz, freq_out, sp_out, irc_out, log, input_deck, refinement_manifest."},
+        "path": {"$ref": "#/$defs/RelativePath", "description": "Path relative to the run directory."},
+        "sha256": {"$ref": "#/$defs/Digest"},
+        "artifact_ref": {"type": "string", "pattern": "\\S", "description": "Asset-scoped artifact reference (`<asset_id>:<name>`), unique inside the asset."},
+        "size_bytes": {"type": "integer", "minimum": 0},
+        "mime_type": {"type": "string", "minLength": 1},
+        "role": {"$ref": "#/$defs/FileRole"}
+      }
+    },
+    "ElectronicState": {
+      "title": "ElectronicState",
+      "description": "Explicit electronic state of a real asset (rule A4: never defaulted).",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["charge", "multiplicity"],
+      "properties": {
+        "charge": {"type": "integer"},
+        "multiplicity": {"type": "integer", "minimum": 1}
+      }
+    },
+    "EngineReported": {
+      "title": "EngineReported",
+      "description": "What the QC engine itself reported about completion (execution semantics, not a scientific verdict).",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["terminated_normally", "optimization_converged", "n_imaginary"],
+      "properties": {
+        "terminated_normally": {"type": "boolean"},
+        "optimization_converged": {"type": ["boolean", "null"]},
+        "n_imaginary": {"type": "integer", "minimum": 0}
+      }
+    },
+    "Energy": {
+      "title": "Energy",
+      "description": "Energy record of an asset. A real asset carries the rule-A2 triple kind / reference / ensemble_scope plus the legacy method / basis / hartree keys; a dry-run asset carries only the legacy keys.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "value": {"type": ["number", "null"], "description": "Energy value in `unit`."},
+        "unit": {"type": "string", "description": "Unit of `value` (hartree for a real asset)."},
+        "kind": {"$ref": "#/$defs/EnergyKind", "description": "What the number is: electronic energy, relative energy, barrier or reference energy."},
+        "model_profile_ref": {"type": "string", "description": "Theory profile the number was computed with."},
+        "reference": {"type": "string", "description": "Energy reference the number is relative to."},
+        "ensemble_scope": {"$ref": "#/$defs/EnsembleScope"},
+        "method": {"type": "string"},
+        "basis": {"type": ["string", "null"]},
+        "hartree": {"type": ["number", "null"], "description": "Legacy spelling of the value in hartree."}
+      }
+    },
+    "IrcEndpoints": {
+      "title": "IrcEndpoints",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "forward": {"type": ["string", "null"], "description": "Species reached by the forward IRC direction."},
+        "reverse": {"type": ["string", "null"], "description": "Species reached by the reverse IRC direction."}
+      }
+    },
+    "AssetEvidence": {
+      "title": "AssetEvidence",
+      "description": "Evidence of an asset. Open by design (job-type specific keys are added over time); the well-known keys are typed here and unknown keys are tolerated. A boolean `true` in this object is evidence recorded by the executor, not a validation performed by this schema.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "natoms": {"type": "integer", "minimum": 0},
+        "atom_count": {"type": "integer", "minimum": 0},
+        "charges": {"type": "array", "items": {"type": "number"}},
+        "charge_model": {"type": "string"},
+        "bond_orders": {"type": "object", "additionalProperties": {"type": "number"}},
+        "reaction_center_atoms": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "reaction_center_bonds": {"type": "array", "items": {"type": "array", "items": {"type": "integer", "minimum": 0}}},
+        "reaction_center_bonds_index_space": {"type": "string"},
+        "frequencies_cm1": {"type": "array", "items": {"type": "number"}},
+        "imaginary_frequencies_cm1": {"type": "array", "items": {"type": "number"}},
+        "n_imag": {"type": "integer", "minimum": 0},
+        "ts_mode_valid": {"type": "boolean"},
+        "irc_endpoints": {"$ref": "#/$defs/IrcEndpoints"},
+        "endpoint_ok": {"type": "boolean"},
+        "identity_ok": {"type": "boolean"},
+        "directions": {"type": "string"},
+        "optimization_converged": {"type": "boolean"},
+        "converged": {"type": "boolean"},
+        "gradient_norm_hartree_per_bohr": {"type": "number"},
+        "forming_distances_angstrom": {"type": "array", "items": {"type": "number"}},
+        "center_angle_degree": {"type": "number"},
+        "n_conformers": {"type": "integer", "minimum": 0},
+        "n_retained": {"type": "integer", "minimum": 0},
+        "relative_energies_kcal": {"type": "array", "items": {"type": "number"}},
+        "retention_rule": {"type": "string"},
+        "energy_window_kcal": {"type": "number"},
+        "deduplicate": {"type": "boolean"},
+        "homo_hartree": {"type": "number"},
+        "lumo_hartree": {"type": "number"},
+        "homo_lumo_gap_hartree": {"type": "number"},
+        "wall_time_s": {"type": ["number", "null"]},
+        "energy_source": {"type": "string"},
+        "engine_status": {"type": "string"},
+        "synthetic": {"type": "boolean"},
+        "skipped": {"type": "boolean"},
+        "reason": {"type": "string"},
+        "error": {"type": "string"},
+        "integrity_errors": {"type": "array", "items": {"type": "string"}},
+        "superseded_by": {"type": "string"},
+        "superseded_reason": {"type": "string"},
+        "refinement_manifest": {"type": "string"}
+      }
+    },
+    "ComputationAsset": {
+      "title": "ComputationAsset",
+      "description": "One computation asset entry of `qc_asset.v1.json`.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["asset_id", "level", "job_type", "role", "status", "geometry_sha256", "engine", "units", "files", "evidence"],
+      "properties": {
+        "asset_id": {"type": "string", "pattern": "\\S", "description": "Stable asset identity (`qc_<hash>`)."},
+        "job_key": {"type": "string"},
+        "obligation_id": {"type": ["string", "null"]},
+        "run_id": {"type": ["string", "null"]},
+        "species_id": {"type": ["string", "null"]},
+        "step_id": {"type": ["string", "null"]},
+        "pathway_id": {"type": ["string", "null"]},
+        "conformer_id": {"type": ["string", "null"]},
+        "profile_id": {"type": ["string", "null"]},
+        "level": {"$ref": "#/$defs/Level"},
+        "job_type": {"$ref": "#/$defs/JobType"},
+        "job_spec": {"type": ["string", "null"]},
+        "job_spec_options": {"type": "object", "additionalProperties": true},
+        "role": {"$ref": "#/$defs/SpeciesRole"},
+        "status": {"$ref": "#/$defs/AssetStatus"},
+        "attempt": {"type": "integer", "minimum": 1},
+        "execution_mode": {"$ref": "#/$defs/AssetExecutionMode", "description": "Authoritative real-data marker (decision D-015). Absent on historical assets, which are never `real`."},
+        "synthetic": {"type": "boolean", "description": "Derived legacy flag: must equal `execution_mode != real` when both are present."},
+        "geometry_sha256": {"type": "string", "description": "Digest of the geometry the asset is bound to (empty when no geometry was available)."},
+        "geometry_ref": {"type": ["string", "null"], "description": "Rule A2: reference to the output geometry of a real asset."},
+        "atom_order_ref": {"type": "string", "description": "Rule A2: reference fixing the atom order of the geometry/energy pair."},
+        "input_digest": {"type": ["string", "null"], "description": "Rule A2: digest of the exact input (geometry + deck)."},
+        "output_digest": {"type": ["string", "null"], "description": "Rule A2: digest of the produced artifacts."},
+        "input_fingerprint": {"type": ["string", "null"], "description": "Rule A3: deterministic fingerprint of the pre-dispatch declarations; decides reuse."},
+        "observed_engine_version": {"type": ["string", "null"], "minLength": 1, "description": "Version the engine actually printed, or null (there is no fallback value)."},
+        "engine": {"type": "string"},
+        "engine_version": {"type": ["string", "null"]},
+        "electronic_state": {"$ref": "#/$defs/ElectronicState"},
+        "engine_reported": {"$ref": "#/$defs/EngineReported"},
+        "units": {"type": "object", "additionalProperties": true},
+        "files": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/AssetFileEntry"},
+          "x-unique-by": ["artifact_ref"],
+          "description": "Declared files of the asset; `artifact_ref` is unique among the entries that carry one."
+        },
+        "energy": {"type": ["object", "null"], "additionalProperties": true, "description": "Energy record (see the Energy definition); null when nothing was computed."},
+        "evidence": {"$ref": "#/$defs/AssetEvidence"},
+        "error": {"type": ["string", "null"]},
+        "created_utc": {"type": "string"},
+        "optional": {"type": "boolean"},
+        "method_label": {"type": ["string", "null"]},
+        "conformer_scope": {"type": ["string", "null"]},
+        "charge": {"type": ["integer", "null"], "description": "Charge mirrored from the obligation; null means unresolved, never 0."},
+        "multiplicity": {"type": ["integer", "null"], "description": "Multiplicity mirrored from the obligation; null means unresolved, never 1."},
+        "superseded_by": {"type": "string", "description": "Asset that replaced this one."}
+      },
+      "allOf": [
+        {
+          "x-rule-id": "real_is_not_synthetic",
+          "if": {"properties": {"execution_mode": {"const": "real"}}, "required": ["execution_mode"]},
+          "then": {"properties": {"synthetic": {"const": false}}}
+        },
+        {
+          "x-rule-id": "dry_run_and_skeleton_are_synthetic",
+          "if": {"properties": {"execution_mode": {"enum": ["dry_run", "skeleton"]}}, "required": ["execution_mode"]},
+          "then": {"properties": {"synthetic": {"const": true}}}
+        },
+        {
+          "x-rule-id": "written_assets_declare_file_digests",
+          "description": "An asset with an explicit execution_mode declares a SHA-256 for every file.",
+          "if": {"properties": {"execution_mode": {"enum": ["real", "dry_run", "skeleton"]}}, "required": ["execution_mode"]},
+          "then": {"properties": {"files": {"items": {"required": ["sha256"], "properties": {"sha256": {"$ref": "#/$defs/Digest"}}}}}}
+        },
+        {
+          "x-rule-id": "real_assets_carry_rule_a2_fields",
+          "if": {"properties": {"execution_mode": {"const": "real"}}, "required": ["execution_mode"]},
+          "then": {"required": ["input_digest", "output_digest", "input_fingerprint", "observed_engine_version", "electronic_state", "engine_reported", "energy", "geometry_ref", "atom_order_ref"]}
+        },
+        {
+          "x-rule-id": "real_assets_declare_complete_file_records",
+          "if": {"properties": {"execution_mode": {"const": "real"}}, "required": ["execution_mode"]},
+          "then": {"properties": {"files": {"items": {"required": ["artifact_ref", "sha256", "size_bytes", "mime_type", "role"], "properties": {"artifact_ref": {"type": "string"}, "sha256": {"$ref": "#/$defs/Digest"}, "size_bytes": {"type": "integer", "minimum": 0}, "mime_type": {"type": "string", "minLength": 1}, "role": {"$ref": "#/$defs/FileRole"}}}}}}
+        },
+        {
+          "x-rule-id": "done_real_assets_are_digest_bound",
+          "description": "A done real asset binds its input, output and fingerprint digests and carries an energy record.",
+          "if": {"properties": {"execution_mode": {"const": "real"}, "status": {"const": "done"}}, "required": ["execution_mode", "status"]},
+          "then": {"properties": {"input_digest": {"type": "string"}, "output_digest": {"type": "string"}, "input_fingerprint": {"type": "string"}, "geometry_ref": {"type": "string"}, "energy": {"type": "object"}}}
+        }
+      ]
+    }
+  }
+}

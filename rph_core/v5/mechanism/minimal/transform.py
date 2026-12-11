@@ -213,7 +213,9 @@ def _payload(
         "diagnostics": tuple(dict(item) for item in diagnostics),
         "coverage": dict(coverage or {}),
         "rules": tuple(rules.rule_ref(item) for item in rule_documents),
-        "observed": _observed_mapping(record),
+        # Rule B1 (S2-5): a PREDICT artifact never carries the observed answer;
+        # EXPLAIN keeps the endpoint identify_center matches against.
+        "observed": {} if mode == "predict" else _observed_mapping(record),
     }
     # Wave-0 contract revision 2 adds an optional ``reaction_type`` field so
     # ``identify_center`` can scope core-rule matching to the recorded family.
@@ -1358,8 +1360,10 @@ def transform_species(
 
     _check_mode(mode)
     contracts.require_mapping(record, "record")
+    # Mode/declared-mode consistency plus the frozen contract and the rule-B1
+    # PREDICT white list (single implementation, see inspect._enforce_mode_consistency
+    # -> models.validate_record; dropped the duplicated local gate in S2-2).
     inspection_tools._enforce_mode_consistency(record, mode)
-    models.validate_record(record)
     if inspection is not None:
         contracts.require_mapping(inspection, "inspection")
         models.validate_inspection(inspection)

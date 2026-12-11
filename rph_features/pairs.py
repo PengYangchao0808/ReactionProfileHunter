@@ -54,6 +54,7 @@ class PathwayAggregate:
     level: str | None
     method: str | None
     source_asset_ids: tuple[str, ...]
+    execution_mode: str = "unknown"
 
     @property
     def ok(self) -> bool:
@@ -72,6 +73,7 @@ def aggregate_pathway_feature(
     levels: list[str] = []
     methods: list[str] = []
     source_ids: list[str] = []
+    modes: list[str] = []
     for step_id in step_ids:
         step_result = step_features.get((pathway_id, step_id)) or {}
         value = step_result.get(feature_id)
@@ -83,15 +85,22 @@ def aggregate_pathway_feature(
                 level=value.level if value is not None else None,
                 method=value.method if value is not None else None,
                 source_asset_ids=tuple(value.source_asset_ids) if value is not None else (),
+                execution_mode=value.execution_mode if value is not None else "unknown",
             )
         total += float(value.value)
         levels.append(value.level)
         if value.method:
             methods.append(value.method)
         source_ids.extend(value.source_asset_ids)
+        modes.append(value.execution_mode)
     if not step_ids:
         return PathwayAggregate(
-            value=None, reason="not_computed", level=None, method=None, source_asset_ids=()
+            value=None,
+            reason="not_computed",
+            level=None,
+            method=None,
+            source_asset_ids=(),
+            execution_mode="unknown",
         )
     return PathwayAggregate(
         value=total,
@@ -99,7 +108,16 @@ def aggregate_pathway_feature(
         level=_single_or_none(levels),
         method=_single_or_none(methods),
         source_asset_ids=tuple(sorted(set(source_ids))),
+        execution_mode=sources_aggregate_modes(modes),
     )
+
+
+def sources_aggregate_modes(modes: Sequence[str]) -> str:
+    """Aggregate execution modes (design section 8.4) without an import cycle."""
+
+    from rph_features.sources import aggregate_execution_mode
+
+    return aggregate_execution_mode(modes)
 
 
 def _single_or_none(values: Sequence[str]) -> str | None:
@@ -122,12 +140,21 @@ def compute_pair_features(
     pathway_steps: Mapping[str, Sequence[str]],
     step_features: Mapping[tuple[str, str], Mapping[str, specs.FeatureValue]],
     specs_bundle: Mapping[str, Any],
+    pathway_context: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compute the F4 features of one (A, B) pathway pair.
 
     Returns a mapping with ``pathway_a``, ``pathway_b`` and the feature values.
     A ``None`` competitor represents the "no competition path" case: every
     feature is ``missing`` with ``no_competition_path``.
+
+    ``pathway_context`` (built by :func:`pathway_comparison_context`) carries the
+    pathway molecularity and standard-state declaration used by rule A-5: a
+    mono- vs bimolecular barrier comparison is only defined when both pathways
+    declare a standard-state convention.  Without context the comparison is not
+    performed conservatively? -- no: the historical same-molecularity M0 pairs
+    stay computable, and a missing declaration is caught by the extractor, which
+    always passes the context.
     """
 
     f4_specs = _f4_specs(specs_bundle)
@@ -138,6 +165,7 @@ def compute_pair_features(
     pathway_a, pathway_b = (competitor_id, main_id) if swap else (main_id, competitor_id)
     main_steps = pathway_steps.get(main_id, ())
     competitor_steps = pathway_steps.get(competitor_id, ()) if competitor_id else ()
+    context = pathway_context or {}
 
     if competitor is None:
         features = {
@@ -160,16 +188,21 @@ def compute_pair_features(
         )
         for feature_id, source_id in _PATHWAY_AGGREGATES.items()
     }
+    standard_state_reason = _standard_state_mismatch(main_id, competitor_id, context)
 
     features: dict[str, specs.FeatureValue] = {}
     for feature_id, source_id in _PATHWAY_AGGREGATES.items():
         main_value = main_aggregates[feature_id]
         competitor_value = competitor_aggregates[feature_id]
+        pair_mode = sources_aggregate_modes(
+            [main_value.execution_mode, competitor_value.execution_mode]
+        )
         if not main_value.ok:
             features[feature_id] = _MISSING(
                 _aggregate_reason(feature_id, main_value.reason),
                 level=main_value.level or specs.DEFAULT_LEVEL,
                 source_asset_ids=main_value.source_asset_ids,
+                execution_mode=pair_mode,
             )
             continue
         if not competitor_value.ok:
@@ -177,6 +210,20 @@ def compute_pair_features(
                 _aggregate_reason(feature_id, competitor_value.reason),
                 level=competitor_value.level or specs.DEFAULT_LEVEL,
                 source_asset_ids=competitor_value.source_asset_ids,
+                execution_mode=pair_mode,
+            )
+            continue
+        if standard_state_reason:
+            features[feature_id] = _MISSING(
+                standard_state_reason,
+                level=main_value.level or specs.DEFAULT_LEVEL,
+                source_asset_ids=tuple(
+                    sorted(
+                        set(main_value.source_asset_ids)
+                        | set(competitor_value.source_asset_ids)
+                    )
+                ),
+                execution_mode=pair_mode,
             )
             continue
         if bool(f4_specs.get("require_same_reference", True)):
@@ -188,6 +235,7 @@ def compute_pair_features(
                     source_asset_ids=tuple(
                         sorted(set(main_value.source_asset_ids) | set(competitor_value.source_asset_ids))
                     ),
+                    execution_mode=pair_mode,
                 )
                 continue
         value_a = competitor_value.value if swap else main_value.value
@@ -199,8 +247,81 @@ def compute_pair_features(
             source_asset_ids=tuple(
                 sorted(set(main_value.source_asset_ids) | set(competitor_value.source_asset_ids))
             ),
+            execution_mode=pair_mode,
         )
     return {"pathway_a": pathway_a, "pathway_b": pathway_b, "features": features}
+
+
+def _standard_state_mismatch(
+    main_id: str,
+    competitor_id: str,
+    context: Mapping[str, Mapping[str, Any]],
+) -> str | None:
+    """Rule A-5: mono- vs bimolecular barriers need a declared standard state."""
+
+    main = context.get(main_id) or {}
+    competitor = context.get(competitor_id) or {}
+    main_molecularity = main.get("molecularity")
+    competitor_molecularity = competitor.get("molecularity")
+    if main_molecularity is None or competitor_molecularity is None:
+        return None
+    if int(main_molecularity) == int(competitor_molecularity):
+        return None
+    if bool(main.get("standard_state_declared")) and bool(
+        competitor.get("standard_state_declared")
+    ):
+        return None
+    return "standard_state_undeclared"
+
+
+def pathway_comparison_context(
+    graph: Mapping[str, Any],
+    pathway_steps: Mapping[str, Sequence[str]],
+) -> dict[str, dict[str, Any]]:
+    """Build the rule-A5 comparison context for every pathway of ``graph``.
+
+    ``molecularity`` is the number of net reactant molecules of a pathway (the
+    sum of declared step stoichiometry when the graph carries it, otherwise the
+    number of declared reactants).  ``standard_state_declared`` is True only when
+    every step of the pathway declares a ``standard_state`` block (decision
+    D-022); the common declaration is kept for provenance.
+    """
+
+    steps = {
+        str(step.get("step_id") or ""): step
+        for step in graph.get("steps") or ()
+        if isinstance(step, Mapping)
+    }
+    pathways = [
+        pathway for pathway in graph.get("pathways") or () if isinstance(pathway, Mapping)
+    ]
+    context: dict[str, dict[str, Any]] = {}
+    for pathway in pathways:
+        pathway_id = str(pathway.get("pathway_id") or "")
+        step_ids = [str(step_id) for step_id in pathway_steps.get(pathway_id, pathway.get("step_ids") or ())]
+        net_ids: list[str] = []
+        produced: set[str] = set()
+        standard_states: list[Mapping[str, Any]] = []
+        all_declared = bool(step_ids)
+        for step_id in step_ids:
+            step = steps.get(step_id) or {}
+            for reactant in step.get("reactants") or ():
+                if str(reactant) not in produced and str(reactant) not in net_ids:
+                    net_ids.append(str(reactant))
+            for product in step.get("products") or ():
+                produced.add(str(product))
+            declared = step.get("standard_state")
+            if isinstance(declared, Mapping):
+                standard_states.append(declared)
+            else:
+                all_declared = False
+        context[pathway_id] = {
+            "molecularity": len(net_ids),
+            "net_reactant_ids": net_ids,
+            "standard_state_declared": all_declared,
+            "standard_states": [dict(state) for state in standard_states],
+        }
+    return context
 
 
 def _reference_mismatch(a: PathwayAggregate, b: PathwayAggregate) -> str | None:
@@ -446,5 +567,7 @@ __all__ = [
     "competition_pairs",
     "compute_pair_features",
     "pair_delta",
+    "pathway_comparison_context",
+    "sources_aggregate_modes",
     "species_identities_compatible",
 ]

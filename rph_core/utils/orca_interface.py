@@ -43,6 +43,7 @@ from rph_core.utils.geometry_tools import CoordinateExtractor
 from rph_core.utils.data_types import QCResult
 from rph_core.utils.keyword_translator import KeywordTranslator
 from rph_core.utils.method_registry import MethodRegistry, NormalizedMethodSpec
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.utils.qc_models import (
     IRCJobSpec,
     NEBJobSpec,
@@ -58,6 +59,15 @@ from rph_core.utils.orca_failure_classifier import (
     has_normal_termination,
 )
 from rph_core.utils.orca_input_renderer import OrcaInputRenderer
+
+# Tier-0 kernel (runbook T04): the read-only ORCA text parsers live in
+# ``acp_qc_io`` (never the reverse); the private names below stay as adapters.
+from acp_qc_io import (
+    irc_direction_for_filename,
+    is_irc_full_trajectory_name,
+    is_irc_trajectory_name,
+)
+from acp_qc_io.geometry import angstrom_lines_to_array as _angstrom_lines_to_array
 
 logger = logging.getLogger(__name__)
 
@@ -99,17 +109,8 @@ def _parse_orca_angstrom_lines(coord_lines: List[str]) -> Optional[NDArray[np.fl
     ORCA angstrom coordinate lines have format: ``[element] [x] [y] [z]``.
     Returns ``None`` if no valid coordinate lines are found.
     """
-    coords: List[List[float]] = []
-    for line in coord_lines:
-        parts = line.strip().split()
-        if len(parts) >= 4:
-            try:
-                coords.append([float(parts[-3]), float(parts[-2]), float(parts[-1])])
-            except (ValueError, IndexError):
-                continue
-    if coords:
-        return np.array(coords)
-    return None
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10)
+    return _angstrom_lines_to_array(coord_lines)
 
 
 def _write_orca_xyz_file(
@@ -226,31 +227,21 @@ def _render_irc_block(spec: IRCJobSpec) -> str:
 
 #: ORCA writes IRC direction artefacts as ``<base>_IRC_F*`` / ``<base>_IRC_B*``
 #: (final geometry ``_IRC_F.xyz``, trajectory ``_IRC_F_trj.xyz``), while older
-#: RPH call sites used ``forward``/``fwd``/``backward``/``bwd`` tokens.
-_ORCA_IRC_DIRECTION_RE = re.compile(
-    r"(?:^|[_\-.])irc[_\-.](?P<token>f|b|fwd|bwd|forward|backward|reverse)(?=[_\-.]|$)"
-)
+#: RPH call sites used ``forward``/``fwd``/``backward``/``bwd`` tokens.  The
+#: name rules themselves live in ``acp_qc_io.irc`` (single implementation).
 
 #: Files that can carry an IRC endpoint (geometry, path or ORCA IRC artefact).
 _IRC_CANDIDATE_SUFFIXES = frozenset({".xyz", ".irc", ".path"})
 
-#: ``<base>_IRC_Full_trj.xyz`` is a stitched forward+backward trajectory; it is
-#: never an endpoint geometry, whichever direction token would otherwise match.
-_IRC_FULL_TRAJECTORY_TOKENS = ("full_trj", "fulltraj", "full_trajectory")
-
 
 def _is_irc_full_trajectory(path: Path) -> bool:
-    lowered = path.name.lower()
-    if any(token in lowered for token in _IRC_FULL_TRAJECTORY_TOKENS):
-        return True
-    return bool(
-        re.search(r"(?:^|[_\-.])full(?:_?trj|_?traj|_?trajectory)(?=[_\-.]|$)", lowered)
-    )
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10)
+    return is_irc_full_trajectory_name(path.name)
 
 
 def _is_irc_trajectory(path: Path) -> bool:
-    lowered = path.name.lower()
-    return any(token in lowered for token in ("_trj", "_traj", "trajectory"))
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10)
+    return is_irc_trajectory_name(path.name)
 
 
 def _irc_direction_for_filename(path: Path) -> Optional[str]:
@@ -262,23 +253,8 @@ def _irc_direction_for_filename(path: Path) -> Optional[str]:
     ``_IRC_Full_trj`` trajectory is deliberately *not* classified: its frames
     interleave both directions and it must never be used as an endpoint.
     """
-
-    lowered = path.name.lower()
-    if _is_irc_full_trajectory(path):
-        return None
-    orca_match = _ORCA_IRC_DIRECTION_RE.search(lowered)
-    if orca_match:
-        token = orca_match.group("token")
-        return "forward" if token in {"f", "fwd", "forward"} else "backward"
-    if "forward" in lowered or re.search(r"(^|[_\-.])fwd([_\-.]|$)", lowered):
-        return "forward"
-    if (
-        "backward" in lowered
-        or "reverse" in lowered
-        or re.search(r"(^|[_\-.])bwd([_\-.]|$)", lowered)
-    ):
-        return "backward"
-    return None
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10)
+    return irc_direction_for_filename(path.name)
 
 
 def _extract_last_xyz_frame_text(xyz_like_file: Path) -> Optional[str]:
@@ -2119,6 +2095,8 @@ class ORCAInterface:
         timeout: Optional[int],
         subprocess_callback: Callable[[subprocess.Popen[Any]], None] | None = None,
     ) -> _OrcaRunMetadata:
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.orca_interface.ORCAInterface._execute_orca_process", "qc")
         stderr_text = ""
         timed_out = False
 
@@ -2904,6 +2882,8 @@ class ORCAInterface:
         Raises:
             RuntimeError: ORCA 二进制文件未找到或运行失败
         """
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.orca_interface.ORCAInterface._run_orca_no_timeout", "qc")
         if self.orca_binary is None:
             raise RuntimeError(
                 "ORCA 二进制文件未找到。请通过以下方式之一指定:\n"

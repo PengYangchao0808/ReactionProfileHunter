@@ -58,7 +58,45 @@ def _write_xyz(path: Path, atoms: list[tuple[str, float, float, float]]) -> Path
     return path
 
 
-def _center_atoms(d_first: float, d_second: float, angle_deg: float) -> list[tuple[str, float, float, float]]:
+def _seal_asset_files(asset_list: list[dict], run: Path) -> None:
+    """Add the rule-A2 ``files[]`` metadata the new-write contract requires.
+
+    Round 3 validates *new* real assets strictly (sha256/size/mime/role), so the
+    fixtures must look like what Agent C writes: hash every declared file
+    relative to the run directory.
+    """
+
+    role_by_kind = {
+        "opt_xyz": "optimized",
+        "fchk": "output",
+        "nbo": "output",
+        "log": "log",
+        "deck": "deck",
+        "conformer_xyz": "ensemble",
+    }
+    for asset in asset_list:
+        sealed: list[dict] = []
+        for entry in asset.get("files") or []:
+            item = dict(entry)
+            raw = str(item.get("path") or "")
+            path = Path(raw)
+            resolved = path if path.is_absolute() else run / raw
+            if resolved.is_file():
+                data = resolved.read_bytes()
+                item.setdefault("sha256", contracts.sha256_bytes(data))
+                item.setdefault("size_bytes", len(data))
+            item.setdefault("mime_type", contracts.mime_type_for(raw))
+            item.setdefault("role", role_by_kind.get(str(item.get("kind") or ""), "output"))
+            item.setdefault(
+                "artifact_ref", f"qc_{asset.get('asset_id')}:{str(item.get('path') or '')}"
+            )
+            sealed.append(item)
+        asset["files"] = sealed
+
+
+def _center_atoms(
+    d_first: float, d_second: float, angle_deg: float
+) -> list[tuple[str, float, float, float]]:
     """8-atom synthetic geometry with reaction-center atoms 0,1,4.
 
     Atom 4 sits at the origin, atom 0 at distance ``d_first`` along +x, atom 1 at
@@ -234,7 +272,34 @@ def _asset(
     geometry_sha256: str = "",
     conformer_id: str | None = None,
     reference: str = "gas",
+    execution_mode: str = "real",
+    observed_engine_version: str | None = "6.0",
+    integrity_status: str = "verified",
+    energy_kind: str = "electronic_energy",
+    ensemble_scope: str | None = None,
+    optimization_converged: bool | None = True,
+    derivation: dict | None = None,
 ) -> dict:
+    """Build one rule-A2-shaped ``qc_asset.v1`` entry for the extraction tests.
+
+    Round 3 (rule A5, D-026): F only accepts ``real``, integrity-verified assets,
+    so the fixtures model what Agent C now writes -- execution mode, energy
+    five-tuple, engine-reported completion record and read-only integrity
+    evidence.  A test may downgrade any of these fields to exercise a negative
+    case.
+    """
+
+    evidence_payload = dict(evidence or {})
+    if ensemble_scope is None:
+        ensemble_scope = (
+            "conformer_ensemble" if job_type == "conformer_search" else "single_conformer"
+        )
+    frequencies = evidence_payload.get("frequencies_cm1")
+    n_imaginary = (
+        sum(1 for value in frequencies if value < 0.0)
+        if isinstance(frequencies, list)
+        else int(evidence_payload.get("n_imag") or 0)
+    )
     return {
         "asset_id": asset_id,
         "species_id": species_id,
@@ -247,16 +312,36 @@ def _asset(
         "status": status,
         "geometry_sha256": geometry_sha256,
         "engine": "orca",
-        "engine_version": "6.0",
+        "execution_mode": execution_mode,
+        "observed_engine_version": observed_engine_version,
+        "synthetic": execution_mode != "real",
+        "input_digest": "sha256:" + contracts.sha256_text(f"input:{asset_id}"),
+        "output_digest": "sha256:" + contracts.sha256_text(f"output:{asset_id}"),
+        "input_fingerprint": "sha256:" + contracts.sha256_text(f"fingerprint:{asset_id}"),
+        "geometry_ref": contracts.sha256_text(f"geometry:{asset_id}"),
+        "atom_order_ref": "sha256:" + contracts.sha256_text(f"atom-order:{asset_id}"),
+        "electronic_state": {"charge": 0, "multiplicity": 1},
+        "engine_reported": {
+            "terminated_normally": True,
+            "optimization_converged": optimization_converged,
+            "n_imaginary": n_imaginary,
+        },
+        "integrity": {"status": integrity_status, "errors": []},
+        "derivation": dict(derivation or {"research_mode": "predict"}),
         "units": {"energy": "hartree", "distance": "angstrom"},
         "files": list(files or []),
         "energy": {
+            "value": hartree,
+            "unit": "hartree",
+            "kind": energy_kind,
+            "model_profile_ref": profile_id,
+            "reference": reference,
+            "ensemble_scope": ensemble_scope,
             "method": method,
             "basis": None,
             "hartree": hartree,
-            "reference": reference,
         },
-        "evidence": dict(evidence or {}),
+        "evidence": evidence_payload,
         "error": None,
         "created_utc": "2026-11-30T12:00:00Z",
     }
@@ -514,6 +599,7 @@ def build_workspace(
                 ),
             )
 
+    _seal_asset_files(asset_list, run)
     assets_payload = {
         "schema_version": "qc_asset.v1",
         "run_id": "v5-test-run",
@@ -971,15 +1057,21 @@ def _normalized(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def test_bundle_schema_and_exact_table_columns(workspace: dict) -> None:
+    from rph_features import schema
+
     bundle = extract_features(
         workspace["graph"], workspace["assets"], work_dir=workspace["run"]
     )
     assert bundle["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
-    assert bundle["feature_version"] == "f1.2.0"
+    assert bundle["feature_version"] == "f1.3.0"
     assert bundle["profile_id"] == PROFILE_ID
     assert bundle["qc_calls"] == 0
+    assert bundle["execution_modes"]["real"] > 0
+    assert bundle["execution_modes"]["overall"] == "real"
+    assert bundle["features_execution_mode"] == "real"
+    assert bundle["provenance_file"] == schema.FILE_FEATURE_PROVENANCE
     assert set(bundle["tables"]) == {"species", "path", "pair"}
-    for table, columns in contracts.FEATURE_TABLE_COLUMNS.items():
+    for table, columns in schema.FEATURE_TABLE_COLUMNS_V2.items():
         frame = bundle["tables"][table]
         assert list(frame.columns) == list(columns)
         assert len(frame) > 0
@@ -987,6 +1079,9 @@ def test_bundle_schema_and_exact_table_columns(workspace: dict) -> None:
         missing = frame[frame["status"] == "missing"]
         assert missing["reason"].notna().all()
         assert missing["value"].isna().all()
+        assert set(frame["execution_mode"]).issubset(
+            {"real", "dry_run", "skeleton", "mixed", "unknown"}
+        )
     index = write_feature_bundle(bundle, workspace["out_dir"])
     contracts.validate_features_index(index)
     for filename in (
@@ -994,6 +1089,7 @@ def test_bundle_schema_and_exact_table_columns(workspace: dict) -> None:
         contracts.FILE_PATH_FEATURES,
         contracts.FILE_PAIR_FEATURES,
         contracts.FILE_FEATURES_INDEX,
+        schema.FILE_FEATURE_PROVENANCE,
     ):
         assert (workspace["out_dir"] / filename).is_file()
     reread = read_feature_bundle(workspace["out_dir"])
@@ -1003,6 +1099,7 @@ def test_bundle_schema_and_exact_table_columns(workspace: dict) -> None:
             _normalized(bundle["tables"][table]),
             check_dtype=False,
         )
+    assert reread["feature_provenance"]["schema_version"] == schema.SCHEMA_FEATURE_PROVENANCE
     summary = bundle["missing_summary"]
     assert summary["features_total"] == sum(len(frame) for frame in bundle["tables"].values())
     assert summary["ok_total"] + summary["missing_total"] == summary["features_total"]
@@ -1229,25 +1326,19 @@ def test_f2_no_conformer_assets_and_zero_valid_conformers(workspace: dict) -> No
     failed_bundle = extract_features(
         workspace["graph"], failed_payload, work_dir=workspace["run"]
     )
-    assert (
-        _ok_value(failed_bundle, "species", "F2.n_valid_conformers", entity_id="sp_complex")
-        == 0
-    )
-    assert (
-        _missing_reason(
-            failed_bundle, "species", "F2.hit_ratio", entity_id="sp_complex"
+    # Rule A5: a failed asset may not back a feature value -- not even a count of
+    # zero usable conformers.  Every F2 row degrades to the gate reason.
+    for feature_id in (
+        "F2.n_valid_conformers",
+        "F2.hit_ratio",
+        "F2.preorganization_energy_kcal",
+    ):
+        assert (
+            _missing_reason(
+                failed_bundle, "species", feature_id, entity_id="sp_complex"
+            )
+            == "asset_not_usable"
         )
-        == "zero_valid_conformers"
-    )
-    assert (
-        _missing_reason(
-            failed_bundle,
-            "species",
-            "F2.preorganization_energy_kcal",
-            entity_id="sp_complex",
-        )
-        == "zero_valid_conformers"
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -1727,7 +1818,7 @@ def test_cli_extract_writes_bundle_and_json_summary(workspace: dict) -> None:
     summary = json.loads(result.stdout.strip().splitlines()[-1])
     assert summary["status"] == "ok"
     assert summary["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
-    assert summary["feature_version"] == "f1.2.0"
+    assert summary["feature_version"] == "f1.3.0"
     assert summary["qc_calls"] == 0
     index_path = workspace["out_dir"] / contracts.FILE_FEATURES_INDEX
     assert index_path.is_file()
@@ -1796,7 +1887,7 @@ def test_default_feature_specs_are_versioned_and_detached() -> None:
     first = default_feature_specs()
     second = default_feature_specs()
     assert first == second
-    assert first["feature_version"] == "f1.2.0"
+    assert first["feature_version"] == "f1.3.0"
     assert first["schema_version"] == contracts.SCHEMA_FEATURES_INDEX
     assert first["F2"]["geometry_rule"]["rule_version"] == "geomrule.2"
     # A forming contact shorter than a covalent bond is not "forming".
@@ -1884,8 +1975,12 @@ def test_f3_irc_endpoint_falls_back_to_failed_evidence_when_nothing_is_usable(
     bundle = extract_features(
         workspace["graph"], workspace["assets"], work_dir=workspace["run"]
     )
-    # A genuinely failed endpoint declaration is 0.0, never ``missing``.
-    assert _ok_value(bundle, "path", "F3.irc_endpoint_ok", entity_id="st_main") == 0.0
+    # Rule A5: a failed asset's leftover endpoint evidence is NOT data.  The
+    # feature is missing with the gate reason instead of being pinned to 0.0.
+    assert (
+        _missing_reason(bundle, "path", "F3.irc_endpoint_ok", entity_id="st_main")
+        == "asset_not_usable"
+    )
 
 
 # ---------------------------------------------------------------------------

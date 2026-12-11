@@ -39,10 +39,22 @@ from rph_core.v5.contracts import (
     FILE_OOF_PREDICTIONS,
     SCHEMA_EVALUATION,
     ContractError,
+    read_json,
     utc_now_iso,
     write_json,
 )
+from rph_features.schema import FILE_ADMISSION_REPORT
 from rph_ml.ablation import run_ablation
+from rph_ml.admission import (
+    DEFAULT_TRAINING_MODE,
+    TRAINING_MODES,
+    admission_summary,
+    admitted_observation_ids,
+    build_admission_report,
+    input_provenance,
+    stale_oof_source_reason,
+    write_admission_report,
+)
 from rph_ml.baselines import DEFAULT_ALPHA, DEFAULT_MODELS, fit_core
 from rph_ml.bridge import (
     aliases_from_bridge,
@@ -60,11 +72,13 @@ from rph_ml.folds import (
     make_folds,
     write_folds,
 )
+from rph_ml.labels import FILE_LABEL_CONVERSIONS
 from rph_ml.metrics import label_summary, summarize_oof
 from rph_ml.oof import load_oof, write_oof
 from rph_ml.observations import (
     build_condition_features,
     build_observations,
+    label_conversion_payload,
     load_observations,
     structure_candidates_payload,
     write_observations,
@@ -102,6 +116,10 @@ def import_workbook(
     observations = build_observations(table)
     observations_path = write_observations(observations, target_dir)
 
+    # J-3/J-4: record the authoritative E-layer conversions of the legacy import.
+    conversions_path = target_dir / FILE_LABEL_CONVERSIONS
+    write_json(conversions_path, label_conversion_payload(table))
+
     candidates = structure_candidates_payload(table)
     candidates_path = target_dir / "structure_candidates.v1.json"
     write_json(candidates_path, candidates)
@@ -136,6 +154,7 @@ def import_workbook(
         },
         "artifacts": {
             "observations": str(observations_path),
+            "label_conversions": str(conversions_path),
             "structure_candidates": str(candidates_path),
             "condition_features": str(condition_path),
             "workbook_import": str(provenance_path),
@@ -213,6 +232,11 @@ def _resolve_observations(observations: Any) -> pd.DataFrame:
     return load_observations(observations)
 
 
+_FIT_SUMMARY_EXCLUDE_KEYS = frozenset(
+    {"oof", "oof_yield", "folds", "admission_report"}
+)
+
+
 def _write_fit_artifacts(result: Mapping[str, Any], out_dir: Path) -> dict[str, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     artifacts: dict[str, str] = {}
@@ -222,7 +246,11 @@ def _write_fit_artifacts(result: Mapping[str, Any], out_dir: Path) -> dict[str, 
     oof = result.get("oof")
     if isinstance(oof, pd.DataFrame):
         artifacts["oof"] = str(write_oof(oof, out_dir))
-    summary = {key: value for key, value in result.items() if key not in {"oof", "oof_yield", "folds"}}
+    summary = {
+        key: value
+        for key, value in result.items()
+        if key not in _FIT_SUMMARY_EXCLUDE_KEYS
+    }
     summary["generated_utc"] = utc_now_iso()
     summary_path = out_dir / FILE_MODELS_SUMMARY
     write_json(summary_path, summary)
@@ -244,6 +272,9 @@ def fit_models(
     bridge: Any = None,
     aliases: Mapping[str, Any] | None = None,
     min_trainable: int = 3,
+    training_mode: str = DEFAULT_TRAINING_MODE,
+    label_evidence: Any = None,
+    feature_provenance: Any = None,
 ) -> dict[str, Any]:
     """Fit the fold-aware B0-B3 baselines and write the OOF/fold artifacts.
 
@@ -251,11 +282,33 @@ def fit_models(
     into the ``entity_id`` aliases that let graph-native F features join the
     hash-keyed observation ledger.  ``min_trainable`` below 3 only enables the
     explicit ``degenerate`` tiny-n path (never in-sample metrics).
+
+    Rule A6: an ``admission_report.v1`` is always built and written.  In
+    ``training_mode="real"`` only admitted rows are trained on; a run without
+    admitted rows is ``not_estimable``.  ``exploratory`` (the round-3 default)
+    records the same decisions and labels the fit exploratory -- it is never
+    presented as real training data.  Rule F-2: the frozen input digests are
+    recorded in ``models.v1.json`` so a later :func:`evaluate` can prove its OOF
+    reuse is not stale.
     """
 
     frame = _resolve_observations(observations)
     target_dir = Path(out_dir)
     bridge_payload, bridge_aliases = _resolve_bridge(bridge, aliases)
+    training_mode = str(training_mode or DEFAULT_TRAINING_MODE)
+    if training_mode not in TRAINING_MODES:
+        raise ContractError(
+            f"training_mode must be one of {list(TRAINING_MODES)}, got {training_mode!r}"
+        )
+    admission = build_admission_report(
+        frame,
+        features,
+        training_mode=training_mode,
+        label_evidence=label_evidence,
+        folds=folds,
+        feature_provenance=feature_provenance,
+    )
+    admitted = admitted_observation_ids(admission) if training_mode == "real" else None
     result = fit_core(
         frame,
         features,
@@ -267,23 +320,43 @@ def fit_models(
         alpha=alpha,
         aliases=bridge_aliases,
         min_trainable=min_trainable,
+        training_mode=training_mode,
+        admitted_observations=admitted,
     )
+    result = dict(result)
+    result["admission"] = admission_summary(admission)
+    result["admission_report"] = admission
+    provenance = input_provenance(
+        frame,
+        features,
+        folds=result.get("folds") if isinstance(result.get("folds"), pd.DataFrame) else folds,
+        training_mode=training_mode,
+        admission_report=admission,
+        label_evidence=label_evidence,
+        feature_provenance=feature_provenance,
+    )
+    if result.get("fold_fingerprint"):
+        provenance["fold_fingerprint"] = result["fold_fingerprint"]
+    result["input_provenance"] = provenance
     if bridge_payload is not None:
-        result = dict(result)
         result["identity_bridge"] = _bridge_summary(bridge_payload, bridge)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    admission_path = write_admission_report(admission, target_dir)
     artifacts = _write_fit_artifacts(result, target_dir)
+    artifacts["admission_report"] = str(admission_path)
     if result.get("status") == "ok":
         selectivity = result.get("selectivity", {}) or {}
         selectivity_path = target_dir / "selectivity.v1.json"
         write_json(selectivity_path, selectivity)
         artifacts["selectivity"] = str(selectivity_path)
-    result = dict(result)
     result["artifacts"] = artifacts
     result["paths"] = artifacts
     logger.info(
-        "fit_models -> %s: status=%s trainable=%s models=%s",
+        "fit_models -> %s: status=%s mode=%s admitted=%s trainable=%s models=%s",
         target_dir,
         result.get("status"),
+        training_mode,
+        admission["summary"]["n_admitted"],
         result.get("n_trainable"),
         list(result.get("metrics", {}).get("models", {})),
     )
@@ -322,21 +395,70 @@ def evaluate(
     bridge: Any = None,
     aliases: Mapping[str, Any] | None = None,
     min_trainable: int = 3,
+    training_mode: str = DEFAULT_TRAINING_MODE,
+    label_evidence: Any = None,
+    feature_provenance: Any = None,
 ) -> dict[str, Any]:
-    """Write ``evaluation.v1.json`` (metrics, residuals, ablation, selectivity)."""
+    """Write ``evaluation.v1.json`` (metrics, residuals, ablation, selectivity).
+
+    Rule F-2: when ``oof_predictions.parquet`` / ``fold_assignments.parquet``
+    already exist they are only reused after the recorded ``models.v1.json``
+    input digests (observations, feature tables, feature provenance, fold
+    fingerprint, training mode) are re-checked against the current inputs; a
+    mismatch raises ``stale_oof_source`` instead of silently mixing sources.
+    Rule A6: the admission report is rebuilt for this evaluation and, in
+    ``training_mode="real"``, only admitted rows can drive a refit.
+    """
 
     frame = _resolve_observations(observations)
     target_dir = Path(out_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     bridge_payload, bridge_aliases = _resolve_bridge(bridge, aliases)
+    training_mode = str(training_mode or DEFAULT_TRAINING_MODE)
+    if training_mode not in TRAINING_MODES:
+        raise ContractError(
+            f"training_mode must be one of {list(TRAINING_MODES)}, got {training_mode!r}"
+        )
     evaluation_features = features
     if bridge_aliases and features is not None:
         evaluation_features = apply_feature_aliases(features, bridge_aliases)
+    admission = build_admission_report(
+        frame,
+        features,
+        training_mode=training_mode,
+        label_evidence=label_evidence,
+        folds=folds,
+        feature_provenance=feature_provenance,
+    )
+    admitted = admitted_observation_ids(admission) if training_mode == "real" else None
 
     oof_path = target_dir / FILE_OOF_PREDICTIONS
     folds_path = target_dir / FILE_FOLD_ASSIGNMENTS
     oof = load_oof(oof_path) if oof_path.is_file() else None
     fold_frame = load_folds(folds) if folds is not None else (load_folds(folds_path) if folds_path.is_file() else None)
+    if oof is not None and fold_frame is not None:
+        stored_summary: Mapping[str, Any] | None = None
+        summary_path = target_dir / FILE_MODELS_SUMMARY
+        if summary_path.is_file():
+            payload = read_json(summary_path)
+            if isinstance(payload, Mapping):
+                stored_summary = payload
+        current = input_provenance(
+            frame,
+            features,
+            folds=fold_frame,
+            training_mode=training_mode,
+            admission_report=admission,
+            label_evidence=label_evidence,
+            feature_provenance=feature_provenance,
+        )
+        stored = (stored_summary or {}).get("input_provenance")
+        stale_reason = stale_oof_source_reason(current, stored)
+        if stale_reason is not None:
+            raise ContractError(
+                f"stale_oof_source: {stale_reason}; refusing to reuse "
+                f"{oof_path.name}/{folds_path.name} from a different input set (rule F-2)"
+            )
 
     core_result: dict[str, Any] | None = None
     if oof is None or fold_frame is None:
@@ -351,6 +473,8 @@ def evaluate(
             alpha=alpha,
             aliases=bridge_aliases,
             min_trainable=min_trainable,
+            training_mode=training_mode,
+            admitted_observations=admitted,
         )
         if fold_frame is None and isinstance(core_result.get("folds"), pd.DataFrame):
             fold_frame = core_result["folds"]
@@ -366,10 +490,14 @@ def evaluate(
                 "degenerate_reason": core_result.get("degenerate_reason"),
                 "n_trainable": core_result.get("n_trainable"),
                 "min_trainable": core_result.get("min_trainable"),
+                "training_mode": training_mode,
+                "admission": admission_summary(admission),
                 "notes": core_result.get("notes", []),
             }
             if bridge_payload is not None:
                 payload["identity_bridge"] = _bridge_summary(bridge_payload, bridge)
+            admission_path = write_admission_report(admission, target_dir)
+            payload["artifacts"] = {"admission_report": str(admission_path)}
             write_json(target_dir / FILE_EVALUATION, payload)
             payload["artifact"] = str(target_dir / FILE_EVALUATION)
             return payload
@@ -387,8 +515,6 @@ def evaluate(
         feature_report = dict(core_result.get("feature_report", {}) or {})
     elif (target_dir / FILE_MODELS_SUMMARY).is_file():
         try:
-            from rph_core.v5.contracts import read_json
-
             summary = read_json(target_dir / FILE_MODELS_SUMMARY)
             if isinstance(summary, Mapping):
                 feature_report = dict(summary.get("feature_report", {}) or {})
@@ -436,11 +562,24 @@ def evaluate(
     per_group_residuals = {
         model: metrics["models"].get(model, {}).get("per_group", []) for model in metrics["models"]
     }
+    admission_path = write_admission_report(admission, target_dir)
+    current_inputs = input_provenance(
+        frame,
+        features,
+        folds=fold_frame,
+        training_mode=training_mode,
+        admission_report=admission,
+        label_evidence=label_evidence,
+        feature_provenance=feature_provenance,
+    )
     payload: dict[str, Any] = {
         "schema_version": SCHEMA_EVALUATION,
         "generated_utc": utc_now_iso(),
         "target": target,
         "status": "ok" if metrics["models"] else "no_predictions",
+        "training_mode": training_mode,
+        "admission": admission_summary(admission),
+        "inputs": current_inputs,
         "n_observations": int(len(frame)),
         "n_trainable": int(labels["trainable_point_labels"]),
         "fold_fingerprint": fingerprint,
@@ -458,10 +597,16 @@ def evaluate(
             "errors are in percentage points (pp)",
             "macro MAE averages per-substrate-group MAE so each group weighs the same",
             "every model and every ablation step uses the same frozen fold assignment",
+            *(
+                ["training_mode=exploratory: these metrics are NOT real training data (rule A6)"]
+                if training_mode != "real"
+                else []
+            ),
         ],
         "artifacts": {
             "evaluation": str(target_dir / FILE_EVALUATION),
             "residuals_by_group": str(residual_path),
+            "admission_report": str(admission_path),
         },
     }
     if bridge_payload is not None:
@@ -501,6 +646,7 @@ def coverage_report(
 
 
 __all__ = [
+    "FILE_ADMISSION_REPORT",
     "FILE_CONDITION_FEATURES",
     "FILE_MODELS_SUMMARY",
     "FILE_RESIDUALS_BY_GROUP",

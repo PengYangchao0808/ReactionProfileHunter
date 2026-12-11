@@ -40,6 +40,22 @@ jobs:
       - name: Check absolute imports
         run: python scripts/ci/check_imports.py rph_core
 
+      - name: Check CLI dependency profiles and layering
+        run: >-
+          pytest -q
+          tests/test_architecture_dependencies.py
+          tests/test_packaging_manifest.py
+          tests/test_kernel_layering.py
+          tests/test_rph_service_guard.py
+
+      - name: Build wheel and import it outside the checkout
+        run: |
+          python -m pip wheel . --no-deps -w dist
+          python -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -c "import rph_core, rph_service; import rph_core.utils.write_guard; print('wheel import ok')"
+          python -c "import acp_contracts, acp_chem_core, acp_qc_io; print('kernels bundled: wheel import ok')"
+
       - name: Run V4 contract tests
         run: >-
           pytest -q

@@ -36,6 +36,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from rph_core.v5 import contracts
+from rph_core.v5.planning.assets import _sequence
 from rph_core.v5.planning.profiles import EXPECTED_ARTIFACTS, MINIMUM_ROLES
 
 JOB_KEY_SCHEMA = "v5_job_key.v1"
@@ -84,12 +85,6 @@ def _text(value: Any, default: str = "") -> str:
 def _optional_text(value: Any) -> str | None:
     text = _text(value)
     return text or None
-
-
-def _sequence(value: Any) -> list[Any]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        return []
-    return list(value)
 
 
 def _unique(items: Sequence[str]) -> list[str]:
@@ -157,12 +152,30 @@ def _job_spec_payload(spec: Mapping[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _identity_int(value: Any) -> int | None:
+    """Normalize a declared charge/multiplicity without collapsing null to 0/1."""
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise contracts.ContractError(f"charge/multiplicity must be an integer or null, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise contracts.ContractError(
+            f"charge/multiplicity must be an integer or null, got {value!r}"
+        ) from exc
+
+
 def _species_identity(species: Mapping[str, Any]) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "species_id": _text(species.get("species_id")),
         "role": _text(species.get("role")),
-        "charge": species.get("charge", 0),
-        "multiplicity": species.get("multiplicity", 1),
+        # Identity null semantics (design section 6.5): an undeclared charge or
+        # spin stays ``None`` in the cache identity, so the resulting obligation
+        # carries the unresolved state to the rule-A4 dispatch gate.
+        "charge": _identity_int(species.get("charge")),
+        "multiplicity": _identity_int(species.get("multiplicity")),
     }
     identity = (
         species.get("identity_hash")
@@ -385,6 +398,38 @@ class _Planner:
         atoms, _bonds = _edit_atoms(step)
         return max(atoms) + 1 if atoms else 1
 
+    def _step_declared_identity(
+        self, step: Mapping[str, Any]
+    ) -> tuple[int | None, int | None]:
+        """Electronic state of a step complex, derived only from declared species.
+
+        A step has no species identity of its own, so its complex inherits the
+        declared state of its reactant species (the side the TS complex belongs
+        to): the charge is the arithmetic sum of the declared reactant charges
+        and the multiplicity is 1 only when every reactant is declared singlet.
+        Any undeclared or open-shell combination stays ``None`` -- the rule-A4
+        gate then refuses the real dispatch instead of adopting 0/1.
+        """
+
+        for field in ("reactants", "products"):
+            species_ids = [str(item) for item in _sequence(step.get(field))]
+            if not species_ids:
+                continue
+            species_list = [self.species_by_id.get(species_id) for species_id in species_ids]
+            if any(item is None for item in species_list):
+                return None, None
+            charges = [_identity_int((item or {}).get("charge")) for item in species_list]
+            multiplicities = [
+                _identity_int((item or {}).get("multiplicity")) for item in species_list
+            ]
+            if any(charge is None for charge in charges):
+                return None, None
+            if any(multiplicity is None for multiplicity in multiplicities):
+                return None, None
+            multiplicity = 1 if all(int(value) == 1 for value in multiplicities) else None
+            return sum(int(value) for value in charges), multiplicity
+        return None, None
+
     # -- obligation construction -------------------------------------------
     def _emit(
         self,
@@ -438,6 +483,13 @@ class _Planner:
                 expected_atom_count = self._step_atom_count(step)
             else:
                 expected_atom_count = 1
+        if species is not None:
+            step_charge: int | None = None
+            step_multiplicity: int | None = None
+        elif step is not None:
+            step_charge, step_multiplicity = self._step_declared_identity(step)
+        else:  # pragma: no cover - every emitted obligation carries species or step
+            step_charge, step_multiplicity = None, None
         obligation: dict[str, Any] = {
             "obligation_id": contracts.stable_id("ob", cache_key),
             "job_key": job_key,
@@ -468,8 +520,22 @@ class _Planner:
             "reaction_center_bonds": [
                 [int(pair[0]), int(pair[1])] for pair in reaction_center_bonds or []
             ],
-            "charge": (species or {}).get("charge", 0) if species is not None else 0,
-            "multiplicity": (species or {}).get("multiplicity", 1) if species is not None else 1,
+            # Identity null semantics (design section 6.5): a species-backed
+            # obligation carries the *declared* charge/spin -- including an
+            # explicit ``null`` (unresolved) -- so the rule-A4 dispatch gate can
+            # refuse it.  A step-complex obligation has no species identity of
+            # its own: it inherits the arithmetic state of its declared reactant
+            # species (or stays null when that is unresolved) -- never 0/1.
+            "charge": (
+                _identity_int((species or {}).get("charge"))
+                if species is not None
+                else step_charge
+            ),
+            "multiplicity": (
+                _identity_int((species or {}).get("multiplicity"))
+                if species is not None
+                else step_multiplicity
+            ),
             "expected_artifacts": [
                 dict(item) for item in EXPECTED_ARTIFACTS.get(job_type, ())
             ],

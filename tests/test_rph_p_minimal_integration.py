@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from rph_core.v5 import contracts
+from rph_core.v5.mechanism import cli
 from rph_core.v5.mechanism.minimal import api, compat, models, molecule
 from rph_core.v5.planning import api as planning
 
@@ -371,3 +372,100 @@ def test_wave45_batch_run_writes_frozen_artifacts(tmp_path: Path) -> None:
         ):
             assert (record_dir / name).is_file(), (result["record_id"], name)
         assert result["status"] in ("READY", "NEEDS_COMPLETION", "REVIEW_REQUIRED", "UNSUPPORTED")
+        # R3-2: a READY, audited run is automatically projected (section 6.6).
+        assert result["projection"]["status"] == "projected"
+        for name in (models.FILE_REACTION_GRAPH, models.FILE_PROJECTION_RECEIPT):
+            assert (record_dir / name).is_file(), (result["record_id"], name)
+
+
+def test_wave45_automatic_projection_is_deterministic(tmp_path: Path) -> None:
+    record = load("record_direct_explain.json")
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first = api.run_record(record, mode="explain", out_dir=first_dir)
+    second = api.run_record(load("record_direct_explain.json"), mode="explain", out_dir=second_dir)
+    assert first["status"] == "READY"
+    assert first["projection"]["status"] == "projected"
+    for name in (models.FILE_REACTION_GRAPH, models.FILE_PROJECTION_RECEIPT):
+        assert (first_dir / name).read_bytes() == (second_dir / name).read_bytes(), name
+
+    graph = json.loads((first_dir / models.FILE_REACTION_GRAPH).read_text(encoding="utf-8"))
+    contracts.validate_reaction_graph(graph)
+    assert graph["mechanism_review_status"] == "machine_candidate"
+    assert all(pathway["review_status"] == "approved" for pathway in graph["pathways"])
+
+    receipt = json.loads(
+        (first_dir / models.FILE_PROJECTION_RECEIPT).read_text(encoding="utf-8")
+    )
+    models.validate_projection_receipt(receipt)
+    # The receipt records exactly the audit that gated the write (section 6.6).
+    assert receipt["validation_graph_id"] == receipt["completed_graph_id"]
+    assert receipt["validation_graph_hash"] == receipt["completed_graph_hash"]
+    assert receipt["reaction_graph_id"] == graph["graph_id"]
+    assert receipt["reaction_graph_content_hash"] == graph["content_hash"]
+    # The projected graph still expands to the same independent TS work orders.
+    obligations = planning.plan_jobs(graph, planning.load_profile("L3"))
+    ts_jobs = [item for item in obligations if item["job_type"] == "ts_opt"]
+    assert len(ts_jobs) == 2
+    assert len({item["job_key"] for item in ts_jobs}) == 2
+
+
+def test_wave45_not_ready_run_reports_projection_unresolved(tmp_path: Path) -> None:
+    record = load("record_direct_predict.json")
+    broken = copy.deepcopy(record)
+    broken["compounds"][0]["smiles"] = "C[N+]([O-])=C1CC("
+    broken["compounds"][0].pop("formula", None)
+    out = tmp_path / "broken"
+    result = api.run_record(broken, mode="predict", out_dir=out)
+    assert result["status"] != "READY"
+    assert result["projection"]["status"] == "unresolved"
+    assert result["projection"]["reason"]
+    projection_items = [
+        item for item in result["unresolved"] if item.get("tool") == "projection"
+    ]
+    assert projection_items and projection_items[0]["reason"]
+    assert not (out / models.FILE_REACTION_GRAPH).exists()
+    assert not (out / models.FILE_PROJECTION_RECEIPT).exists()
+
+
+def test_wave3_prediction_input_digest_uses_only_whitelisted_fields() -> None:
+    # Negative case B-1 at the P boundary: provenance/conditions/notes never enter
+    # the PREDICT input digest, so editing the answer cannot change it.
+    record = load("record_direct_predict.json")
+    digest = models.record_input_digest(record)
+    edited = copy.deepcopy(record)
+    edited["conditions"] = {"temperature_c": 80.0, "solvent": "toluene"}
+    edited["notes"] = "edited provenance text"
+    edited["source_rows"] = ["another-row"]
+    assert models.record_input_digest(edited) == digest
+    changed = copy.deepcopy(record)
+    changed["compounds"][0]["smiles"] = "C[N+]([O-])=Cc1ccc(F)cc1"
+    assert models.record_input_digest(changed) != digest
+    # EXPLAIN hashes the full record (the observed answer is an input there).
+    explain = load("record_direct_explain.json")
+    explain_changed = copy.deepcopy(explain)
+    explain_changed["observed"]["yield"] = {"raw": "5%", "value": 5, "unit": "%"}
+    assert models.record_input_digest(explain_changed) != models.record_input_digest(explain)
+
+
+def test_wave45_cli_run_summary_reports_projections(tmp_path: Path, capsys) -> None:
+    dataset = {
+        "records": [
+            load("record_direct_explain.json"),
+            load("record_condensation_explain.json"),
+        ]
+    }
+    dataset_path = tmp_path / "dataset.json"
+    dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+    output = tmp_path / "cli_out"
+    exit_code = cli.main(
+        ["run", str(dataset_path), "--mode", "explain", "--output", str(output), "--json"]
+    )
+    assert exit_code == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["projections"] == 2
+    summary = json.loads((output / "run_summary.json").read_text(encoding="utf-8"))
+    assert summary["projections"] == 2
+    assert summary["ready"] == 2
+    assert {row["projection"] for row in summary["rows"]} == {"projected"}
+    assert all(row["reaction_graph_id"] for row in summary["rows"])

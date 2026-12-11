@@ -12,6 +12,10 @@ Utility scripts for the RPH pipeline. Three categories:
 | `run_g16_worker.sh` | Default Gaussian wrapper (`executables.gaussian.wrapper_path` in `config/defaults.yaml`) |
 | `ci/check_imports.py` | Scans `rph_core/` for `from ...utils`-style imports; exit 0 = pass, exit 1 = fail |
 
+The wheel-level CLI acceptance harness lives in `tests/tools/wheel_cli_smoke.py`:
+it is test tooling (spawns pip/venvs), not production source, so it is kept out of
+the `scripts/` tree that the launch-permit static scan covers.
+
 ## INTEGRATION POINTS
 `run_g16_worker.sh` is invoked by:
 - `rph_core/utils/qc_interface.py` (`GaussianRunner`)

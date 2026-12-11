@@ -1,0 +1,642 @@
+{
+  "project_id": "proj_synthetic",
+  "paper_id": "paper_synthetic_main_si_01",
+  "schema_version": "2.0.0",
+  "seq": 2,
+  "reactions": [
+    {
+      "project_id": "proj_synthetic",
+      "paper_id": "paper_synthetic_main_si_01",
+      "reaction_id": "rx.proj_synthetic.paper_synthetic_main_si_01.SYN%2Drun%2D01.exp_s01",
+      "schema_version": "2.0.0",
+      "version": 1,
+      "entry_label": "1",
+      "scheme_label": "Scheme 1",
+      "template_ref": "tpl_syn_alanine",
+      "legacy": null,
+      "description": {
+        "state": "reported",
+        "value": "Synthetic fixture: esterification of L-alanine (not a real published experiment).",
+        "evidence_ids": [
+          "ev_syn_s01"
+        ],
+        "origin": "experiment"
+      },
+      "reactants": [
+        {
+          "participant_id": "pt_syn_s01_substrate",
+          "role": "substrate",
+          "label": "L-alanine",
+          "structure": {
+            "state": "reported",
+            "value": {
+              "canonical_smiles": "C[C@H](N)C(=O)O",
+              "molblock_v3000": "\n     RDKit          2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 6 5 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C -0.432000 1.250400 0.000000 0\nM  V30 2 C -0.432800 0.250400 0.000000 0\nM  V30 3 N -1.299200 -0.249000 0.000000 0\nM  V30 4 C 0.432800 -0.250400 0.000000 0\nM  V30 5 O 1.299200 0.249000 0.000000 0\nM  V30 6 O 0.432000 -1.250400 0.000000 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 2 1 CFG=1\nM  V30 2 1 2 3\nM  V30 3 1 2 4\nM  V30 4 2 4 5\nM  V30 5 1 4 6\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+              "coordinate_origin": "generated",
+              "source_crop_id": "crop_syn_s01",
+              "depiction": {
+                "basis": "native",
+                "template_id": null,
+                "template_revision": null,
+                "aligned_molblock_v3000": null,
+                "rotate_quarters": 0,
+                "flip_x": false,
+                "flip_y": false
+              }
+            },
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "reported",
+            "value": {
+              "raw": "1.0 equiv",
+              "operator": "=",
+              "value": 1,
+              "range": null,
+              "unit": "equiv"
+            },
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "reagents": [
+        {
+          "participant_id": "pt_syn_s01_reagent",
+          "role": "reagent",
+          "label": "methanol",
+          "structure": {
+            "state": "unresolved",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "unknown"
+          },
+          "equivalents": {
+            "state": "reported",
+            "value": {
+              "raw": "excess",
+              "operator": null,
+              "value": null,
+              "range": null,
+              "unit": null
+            },
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "products": [
+        {
+          "participant_id": "pt_syn_s01_product",
+          "role": "product",
+          "label": "L-alanine methyl ester",
+          "structure": {
+            "state": "reported",
+            "value": {
+              "canonical_smiles": "COC(=O)[C@H](C)N",
+              "molblock_v3000": "\n     RDKit          2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 7 6 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C -0.617371 1.500543 0.000000 0\nM  V30 2 C -0.618171 0.500543 0.000000 0\nM  V30 3 N -1.484571 0.001143 0.000000 0\nM  V30 4 C 0.247429 -0.000257 0.000000 0\nM  V30 5 O 1.113829 0.499143 0.000000 0\nM  V30 6 O 0.246629 -1.000257 0.000000 0\nM  V30 7 C 1.112229 -1.500857 0.000000 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 2 1 CFG=1\nM  V30 2 1 2 3\nM  V30 3 1 2 4\nM  V30 4 2 4 5\nM  V30 5 1 4 6\nM  V30 6 1 6 7\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+              "coordinate_origin": "generated",
+              "source_crop_id": null,
+              "depiction": {
+                "basis": "native",
+                "template_id": null,
+                "template_revision": null,
+                "aligned_molblock_v3000": null,
+                "rotate_quarters": 0,
+                "flip_x": false,
+                "flip_y": false
+              }
+            },
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "conditions": {
+        "temperature": {
+          "state": "reported",
+          "value": {
+            "raw": "25",
+            "operator": "=",
+            "value": 25,
+            "range": null,
+            "unit": "°C"
+          },
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "time": {
+          "state": "reported",
+          "value": {
+            "raw": "12 h",
+            "operator": "=",
+            "value": 12,
+            "range": null,
+            "unit": "h"
+          },
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "concentration": {
+          "state": "reported",
+          "value": {
+            "raw": "0.1M",
+            "operator": "=",
+            "value": 0.1,
+            "range": null,
+            "unit": "mol/L"
+          },
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "atmosphere": {
+          "state": "reported",
+          "value": "N2",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "scale": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "solvents": {
+          "state": "reported",
+          "value": [
+            {
+              "name": "MeOH",
+              "ratio": null,
+              "volume": null
+            }
+          ],
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "equivalents": {
+          "state": "reported",
+          "value": [
+            {
+              "participant_id": "pt_syn_s01_substrate",
+              "label": "L-alanine",
+              "amount": {
+                "raw": "1.0 equiv",
+                "operator": "=",
+                "value": 1,
+                "range": null,
+                "unit": "equiv"
+              }
+            }
+          ],
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "catalysts": {
+          "state": "reported",
+          "value": [
+            "H2SO4 (cat.)"
+          ],
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "additives": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        },
+        "other": {
+          "state": "reported",
+          "value": [
+            {
+              "name": "fixture_note",
+              "reported_text": "synthetic row, not a real experiment"
+            }
+          ],
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "origin": "experiment"
+        }
+      },
+      "outcomes": [
+        {
+          "outcome_id": "out_syn_s01",
+          "product_id": "pt_syn_s01_product",
+          "role": "desired",
+          "yield": {
+            "state": "reported",
+            "value": {
+              "measure": {
+                "raw": "88%",
+                "operator": "=",
+                "value": 88,
+                "range": null,
+                "unit": "%"
+              },
+              "basis": "isolated",
+              "scope": "single_step"
+            },
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          },
+          "selectivity": {
+            "state": "reported",
+            "value": [
+              {
+                "kind": "ee",
+                "raw": "≥99% ee",
+                "ratio_parts": null,
+                "percent": 99,
+                "assignment": "S"
+              }
+            ],
+            "evidence_ids": [
+              "ev_syn_s01"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_syn_s01",
+          "source_id": "src_main",
+          "anchor": {
+            "kind": "page",
+            "page": 3,
+            "bbox": [
+              0.1,
+              0.2,
+              0.9,
+              0.6
+            ]
+          },
+          "quote": "Scheme 1 (synthetic fixture text): L-alanine + MeOH, H2SO4 cat., 25 °C, 12 h, 88%.",
+          "entry_label": "1"
+        }
+      ],
+      "source_crops": [
+        {
+          "crop_id": "crop_syn_s01",
+          "evidence_id": "ev_syn_s01",
+          "source_id": "src_main",
+          "page": 3,
+          "bbox": [
+            0.1,
+            0.2,
+            0.6,
+            0.45
+          ],
+          "media_id": "med_crop_syn_s01",
+          "sha256": "1eea4547eca5828f9abce9ed784b3092466ebb8b4a0ace3222e3640f06cb041e",
+          "width_px": 595,
+          "height_px": 421
+        }
+      ],
+      "auto_flags": [
+        {
+          "flag_id": "flag_syn_page_anchor",
+          "code": "PAGE_ANCHOR",
+          "severity": "info",
+          "message": "page-level anchor with a legal bbox; the crop below is the rendered evidence region",
+          "field_path": "evidence[0].anchor",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "rule_version": "synthetic-fixture/1.0.0"
+        }
+      ],
+      "checks": {
+        "structures": {
+          "result": "matched",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "reason": "structure and yield checked against the synthetic scheme"
+        },
+        "conditions": {
+          "result": "matched",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "reason": "structure and yield checked against the synthetic scheme"
+        },
+        "outcomes": {
+          "result": "matched",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "reason": "structure and yield checked against the synthetic scheme"
+        },
+        "provenance": {
+          "result": "matched",
+          "evidence_ids": [
+            "ev_syn_s01"
+          ],
+          "reason": "structure and yield checked against the synthetic scheme"
+        }
+      },
+      "status": "verified",
+      "last_decision": {
+        "event_id": "evt_syn_0001",
+        "actor_id": "actor_human_01",
+        "at": "2026-12-01T00:00:00Z",
+        "tag": "structure",
+        "note": "structure confirmed against the scheme crop"
+      },
+      "updated_at": "2026-12-01T00:00:00Z"
+    },
+    {
+      "project_id": "proj_synthetic",
+      "paper_id": "paper_synthetic_main_si_01",
+      "reaction_id": "rx.proj_synthetic.paper_synthetic_main_si_01.SYN%2Drun%2D01.exp_s02",
+      "schema_version": "2.0.0",
+      "version": 1,
+      "entry_label": "S2",
+      "scheme_label": null,
+      "template_ref": null,
+      "legacy": null,
+      "description": {
+        "state": "reported",
+        "value": "Synthetic fixture: SI table row without a recorded yield.",
+        "evidence_ids": [
+          "ev_syn_s02"
+        ],
+        "origin": "experiment"
+      },
+      "reactants": [
+        {
+          "participant_id": "pt_syn_s02_substrate",
+          "role": "substrate",
+          "label": "(R)-butan-2-ol",
+          "structure": {
+            "state": "reported",
+            "value": {
+              "canonical_smiles": "CC[C@@H](C)O",
+              "molblock_v3000": "\n     RDKit          2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 5 4 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0.690400 -1.201400 0.000000 0\nM  V30 2 C 0.692400 -0.201400 0.000000 0\nM  V30 3 C -0.172600 0.300400 0.000000 0\nM  V30 4 C -0.170600 1.300400 0.000000 0\nM  V30 5 O -1.039600 -0.198000 0.000000 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 2 1 2 3\nM  V30 3 1 3 4 CFG=3\nM  V30 4 1 3 5\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+              "coordinate_origin": "generated",
+              "source_crop_id": null,
+              "depiction": {
+                "basis": "native",
+                "template_id": null,
+                "template_revision": null,
+                "aligned_molblock_v3000": null,
+                "rotate_quarters": 0,
+                "flip_x": false,
+                "flip_y": false
+              }
+            },
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "reagents": [],
+      "products": [
+        {
+          "participant_id": "pt_syn_s02_product",
+          "role": "product",
+          "label": "(E)-but-2-ene",
+          "structure": {
+            "state": "reported",
+            "value": {
+              "canonical_smiles": "C/C=C/C",
+              "molblock_v3000": "\n     RDKit          2D\n\n  0  0  0  0  0  0  0  0  0  0999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 4 3 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 1.299200 0.249000 0.000000 0\nM  V30 2 C 0.432800 -0.250400 0.000000 0\nM  V30 3 C -0.432800 0.250400 0.000000 0\nM  V30 4 C -1.299200 -0.249000 0.000000 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 2 2 2 3\nM  V30 3 1 3 4\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n",
+              "coordinate_origin": "generated",
+              "source_crop_id": null,
+              "depiction": {
+                "basis": "native",
+                "template_id": null,
+                "template_revision": null,
+                "aligned_molblock_v3000": null,
+                "rotate_quarters": 0,
+                "flip_x": false,
+                "flip_y": false
+              }
+            },
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "conditions": {
+        "temperature": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "time": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "concentration": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "atmosphere": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "scale": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "solvents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "equivalents": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "catalysts": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "additives": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        },
+        "other": {
+          "state": "not_reported",
+          "value": null,
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "origin": "experiment"
+        }
+      },
+      "outcomes": [
+        {
+          "outcome_id": "out_syn_s02",
+          "product_id": "pt_syn_s02_product",
+          "role": "desired",
+          "yield": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          },
+          "selectivity": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_syn_s02"
+            ],
+            "origin": "experiment"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_syn_s02",
+          "source_id": "src_si",
+          "anchor": {
+            "kind": "page",
+            "page": 5,
+            "bbox": null
+          },
+          "quote": "SI p.5 (synthetic fixture): table row S2, no yield recorded.",
+          "entry_label": "S2"
+        }
+      ],
+      "source_crops": [],
+      "auto_flags": [
+        {
+          "flag_id": "flag_syn_si_not_reported",
+          "code": "SI_FIELD_ABSENT",
+          "severity": "info",
+          "message": "the SI table does not record a yield for this row; the field stays not_reported",
+          "field_path": "outcomes[0].yield",
+          "evidence_ids": [
+            "ev_syn_s02"
+          ],
+          "rule_version": "synthetic-fixture/1.0.0"
+        }
+      ],
+      "checks": {
+        "structures": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "conditions": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "outcomes": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        },
+        "provenance": {
+          "result": "unchecked",
+          "evidence_ids": [],
+          "reason": null
+        }
+      },
+      "status": "pending",
+      "last_decision": null,
+      "updated_at": "2026-11-30T00:00:00Z"
+    }
+  ],
+  "proposals": []
+}

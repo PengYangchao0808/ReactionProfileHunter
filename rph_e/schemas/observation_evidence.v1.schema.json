@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rph-e:schema:observation_evidence.v1",
+  "title": "observation_evidence.v1",
+  "description": "RPH-E observation-evidence projection: verified ChemEx V2 outcomes with their reported Qty preserved verbatim (raw text, operator, value, range, unit) and the per-reaction evidence that supports them. Additive RPH-E object (decision D-008); it does not modify any ChemEx V2 object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "paper_id",
+    "created_at",
+    "hash_algorithm",
+    "source",
+    "observations",
+    "exclusions",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "observation_evidence.v1" },
+    "project_id": { "type": "string", "minLength": 1 },
+    "paper_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "minLength": 1 },
+    "hash_algorithm": { "const": "rfc8785-jcs+sha-256" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["journal_seq", "journal_last_sha256"],
+      "properties": {
+        "journal_seq": { "type": "integer", "minimum": 0 },
+        "journal_last_sha256": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          ]
+        }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/observation" }
+    },
+    "exclusions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["non_verified_reactions", "not_reported_outcomes", "unresolved_structures"],
+      "properties": {
+        "non_verified_reactions": { "type": "integer", "minimum": 0 },
+        "not_reported_outcomes": { "type": "integer", "minimum": 0 },
+        "unresolved_structures": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "canonical_sha256"],
+      "properties": {
+        "algorithm": { "const": "rfc8785-jcs+sha-256" },
+        "canonical_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "qty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["raw", "operator", "value", "range", "unit"],
+      "properties": {
+        "raw": { "type": "string" },
+        "operator": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["=", "<", ">", "<=", ">=", "~", "range", "not_reported"] }
+          ]
+        },
+        "value": { "type": ["number", "null"] },
+        "range": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["min", "max"],
+              "properties": {
+                "min": { "type": "number" },
+                "max": { "type": "number" }
+              }
+            }
+          ]
+        },
+        "unit": { "type": ["string", "null"] }
+      }
+    },
+    "evidence_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "source_id", "anchor", "entry_label"],
+      "properties": {
+        "evidence_id": { "type": "string", "minLength": 1 },
+        "source_id": { "type": ["string", "null"] },
+        "anchor": { "type": "object" },
+        "entry_label": { "type": ["string", "null"] }
+      }
+    },
+    "selectivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "raw", "ratio_parts", "percent", "assignment"],
+      "properties": {
+        "kind": { "enum": ["dr", "ee", "rr", "er", "other"] },
+        "raw": { "type": "string" },
+        "ratio_parts": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "number" } }
+          ]
+        },
+        "percent": { "type": ["number", "null"] },
+        "assignment": { "type": ["string", "null"] }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "reaction_id",
+        "outcome_id",
+        "product_id",
+        "metric",
+        "status",
+        "decision_event_id",
+        "evidence_ids",
+        "evidence"
+      ],
+      "properties": {
+        "observation_id": { "type": "string", "pattern": "^obs_[0-9a-f]{16}$" },
+        "reaction_id": { "type": "string", "minLength": 1 },
+        "outcome_id": { "type": "string", "minLength": 1 },
+        "product_id": { "type": ["string", "null"] },
+        "metric": { "enum": ["yield", "selectivity"] },
+        "status": { "const": "verified" },
+        "decision_event_id": { "type": ["string", "null"] },
+        "evidence_ids": { "type": "array", "items": { "type": "string" } },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence_ref" } },
+        "qty": { "$ref": "#/$defs/qty" },
+        "basis": { "type": ["string", "null"] },
+        "scope": { "type": ["string", "null"] },
+        "selectivity": { "$ref": "#/$defs/selectivity" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "metric": { "const": "yield" } } },
+          "then": { "required": ["qty", "basis", "scope"] }
+        },
+        {
+          "if": { "properties": { "metric": { "const": "selectivity" } } },
+          "then": { "required": ["selectivity"] }
+        }
+      ]
+    }
+  }
+}

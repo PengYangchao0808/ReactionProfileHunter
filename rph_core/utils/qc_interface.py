@@ -31,6 +31,7 @@ import logging
 
 import numpy as np
 from rph_core.utils.keyword_translator import KeywordTranslator
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.utils.path_compat import is_toxic_path as is_path_toxic
 
 logger = logging.getLogger(__name__)
@@ -914,6 +915,8 @@ class GaussianRunner:
         Raises:
             GaussianError: If execution fails
         """
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.qc_interface.GaussianRunner.run", "qc")
         # Write input file
         input_file = sandbox_path / "input.gjf"
         with open(input_file, 'w', newline='\n') as f:
@@ -1537,6 +1540,8 @@ class CRESTInterface:
         Returns:
             Path to best structure or ensemble file
         """
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.qc_interface.CRESTInterface.run_conformer_search", "qc")
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1656,6 +1661,8 @@ class CRESTInterface:
         Returns:
             Path to optimized ensemble file (crest_ensemble.xyz)
         """
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.qc_interface.CRESTInterface.run_batch_optimization", "qc")
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1717,6 +1724,10 @@ def try_formchk(chk_path: Path) -> Optional[Path]:
     Returns:
         Path to .fchk file if conversion succeeds, None otherwise
     """
+    # No external program may start without a qc launch permit (plan §11.1).
+    # This guard sits outside the broad ``except Exception`` below so a missing
+    # permit can never be swallowed into a silent ``None`` result.
+    require_launch_permit("utils.qc_interface.try_formchk", "qc")
     if not chk_path.exists():
         logger.warning(f"Checkpoint file not found, skipping formchk: {chk_path}")
         return None
@@ -1877,6 +1888,8 @@ class GaussianInterface:
         charge: Optional[int] = None,
         spin: Optional[int] = None
     ) -> QCResult:
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.qc_interface.GaussianInterface.optimize", "qc")
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2070,6 +2083,10 @@ class GaussianInterface:
         route: Optional[str] = None,
         timeout: Optional[int] = None
     ) -> QCResult:
+        # No external program may start without a qc launch permit (plan §11.1).
+        # The guard must stay outside this method's broad ``except Exception``
+        # so a forbidden launch is never converted into a failed QCResult.
+        require_launch_permit("utils.qc_interface.GaussianInterface.constrained_optimize", "qc")
         from rph_core.utils.file_io import read_xyz
 
         output_dir = Path(output_dir)

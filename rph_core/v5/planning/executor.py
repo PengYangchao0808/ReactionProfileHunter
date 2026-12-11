@@ -34,6 +34,8 @@ import logging
 import re
 import shutil
 import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -42,9 +44,11 @@ from rdkit import Chem
 from rdkit.Chem import rdDetermineBonds
 
 from rph_core.utils import qc_jobs
+from rph_core.utils.launch_guard import QC_LAUNCH_SITES, mint_qc_permit
 from rph_core.utils.qc_models import IRCJobSpec, QCJobSpec, SurfaceScanCoordinate, SurfaceScanSpec
 from rph_core.v5 import contracts
 from rph_core.v5.planning import geometry as geometry_module
+from rph_core.v5.planning import integrity as integrity_module
 from rph_core.v5.planning import ts_seed as ts_seed_module
 
 logger = logging.getLogger(__name__)
@@ -62,6 +66,70 @@ _FINAL_ENERGY_RE = re.compile(r"FINAL SINGLE POINT ENERGY\s+([-+]?\d+\.\d+(?:[Ee
 
 class ExecutionError(RuntimeError):
     """Raised when a real job cannot be dispatched at all."""
+
+
+#: Error code of the rule-A4 dispatch gate (design section 2 A4).
+IDENTITY_UNRESOLVED = "identity_unresolved"
+
+
+class IdentityUnresolved(ExecutionError):
+    """Raised when a real dispatch has no explicit charge/multiplicity (rule A4).
+
+    This is a *planning-layer* error (D-019), deliberately distinct from the
+    contract-level :class:`rph_core.v5.contracts.IdentityConflict`: it fires
+    before any ``QCJobSpec`` is built, before a job directory is created and
+    before the launch permits of a real execution are minted.
+    """
+
+    code = IDENTITY_UNRESOLVED
+
+
+def _declared_identity_value(value: Any) -> int | None:
+    """Return an obligation's declared charge/spin, or ``None`` if unresolved."""
+
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _outcome_identity(obligation: Mapping[str, Any]) -> dict[str, int]:
+    """Resolved ``charge``/``multiplicity`` as keyword arguments (rule A4)."""
+
+    charge, multiplicity = _resolved_identity(obligation)
+    return {"charge": charge, "multiplicity": multiplicity}
+
+
+def _resolved_identity(obligation: Mapping[str, Any]) -> tuple[int, int]:
+    """Return ``(charge, multiplicity)`` or raise :class:`IdentityUnresolved`.
+
+    Rule A4: ``charge`` and ``multiplicity`` must be explicit on the obligation.
+    A missing or ``null`` value means the species identity is unresolved, so a
+    real QC dispatch must be refused instead of silently defaulting to 0/1.
+    """
+
+    charge = _declared_identity_value(obligation.get("charge"))
+    multiplicity = _declared_identity_value(obligation.get("multiplicity"))
+    unresolved = [
+        name
+        for name, value in (("charge", charge), ("multiplicity", multiplicity))
+        if value is None
+    ]
+    if unresolved:
+        raise IdentityUnresolved(
+            f"{IDENTITY_UNRESOLVED}: obligation {obligation.get('obligation_id')!r} "
+            f"has no explicit {'/'.join(unresolved)} (job_key "
+            f"{obligation.get('job_key')!r}); rule A4 refuses a real dispatch "
+            "without a resolved electronic state"
+        )
+    if multiplicity < 1:
+        raise IdentityUnresolved(
+            f"{IDENTITY_UNRESOLVED}: obligation {obligation.get('obligation_id')!r} "
+            f"declares multiplicity {multiplicity}; it must be >= 1"
+        )
+    return charge, multiplicity
 
 
 @dataclass
@@ -83,12 +151,65 @@ class JobOutcome:
     evidence: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
     wall_time_s: float = 0.0
-    charge: int = 0
-    multiplicity: int = 1
+    #: Identity null semantics (design section 6.5): an outcome defaults to an
+    #: unresolved electronic state instead of silently claiming neutral/singlet.
+    charge: int | None = None
+    multiplicity: int | None = None
+    #: Rule-A2 provenance captured by the handler: the exact rendered input deck
+    #: (decision D-017), the attempt directory and the engine's normal-termination
+    #: record.  ``input_deck`` is what makes an asset verifiably reproducible.
+    input_deck: Path | None = None
+    job_directory: Path | None = None
+    terminated_normally: bool | None = None
+    #: Raw engine status string (``complete``/``partial``/``failed``) as returned
+    #: by the qc layer; kept for audit, never used as a scientific verdict.
+    engine_status: str | None = None
 
     @property
     def imaginary_frequencies(self) -> list[float]:
         return [value for value in self.frequencies_cm1 if value < 0.0]
+
+
+#: Input-deck file suffixes the QC layer renders inside a job directory.  The
+#: newest rendered file wins; when an engine takes no input file at all (CREST
+#: and xTB are driven by command-line arguments) the handler's declared deck
+#: (``input_deck.json``) is the recorded input artifact.
+_RENDERED_DECK_SUFFIXES = (".inp", ".gjf", ".com")
+#: Artifact role per extra-file kind copied into a real asset.
+_EXTRA_FILE_ROLES = {
+    "endpoint_forward": "endpoint",
+    "endpoint_reverse": "endpoint",
+    "conformer_ensemble": "ensemble",
+    "conformer_energies": "ensemble_energies",
+}
+
+
+def terminated_normally(result: Any, output_file: Path | None = None) -> bool:
+    """Return whether the engine finished the calculation normally.
+
+    This is *execution* semantics (rule A2 ``engine_reported.terminated_normally``
+    / rule A7 ``not_terminated``), never a scientific judgement (G-1): a
+    partially converged optimisation that terminated normally is still a normal
+    termination (negative case A-1).
+    """
+
+    if bool(getattr(result, "timed_out", False)):
+        return False
+    returncode = getattr(result, "returncode", None)
+    if returncode is not None:
+        try:
+            if int(returncode) != 0:
+                return False
+        except (TypeError, ValueError):  # pragma: no cover - defensive
+            return False
+    if output_file is not None and Path(output_file).is_file():
+        try:
+            text = Path(output_file).read_text(encoding="utf-8", errors="ignore")
+        except OSError:  # pragma: no cover - unreadable output
+            text = ""
+        if "TERMINATED NORMALLY" in text or "Normal termination" in text:
+            return True
+    return str(getattr(result, "status", "")) in {"complete", "partial"}
 
 
 def last_scf_energy(path: Path | None) -> float | None:
@@ -188,6 +309,9 @@ def _qc_spec(
         # ORCA refuses CPCM/PCM with the XTB Hamiltonians; ALPB is the
         # documented semi-empirical solvent model.
         solvent_model = "ALPB"
+    # Rule A4: no ``or 0`` / ``or 1`` fallback.  An unresolved identity raises
+    # here too, so no QCJobSpec can ever be built with a defaulted state.
+    charge, multiplicity = _resolved_identity(obligation)
     return QCJobSpec(
         engine=str(options.get("engine") or obligation.get("engine") or "orca"),
         task=task or str(options.get("task") or obligation.get("task") or "sp"),
@@ -201,8 +325,8 @@ def _qc_spec(
         grid=options.get("grid"),
         scf=options.get("scf"),
         max_cycles=max_cycles if max_cycles is not None else options.get("max_cycles"),
-        charge=int(obligation.get("charge") or 0),
-        multiplicity=int(obligation.get("multiplicity") or 1),
+        charge=charge,
+        multiplicity=multiplicity,
         timeout=timeout if timeout is not None else options.get("timeout"),
         allow_unconverged_geometry=bool(allow_unconverged),
         bond_constraints=tuple((int(a), int(b), (None if c is None else float(c))) for a, b, c in bond_constraints),
@@ -273,6 +397,7 @@ class RealExecutor:
         run_dir: Path,
         prior_dirs: Sequence[Path] = (),
         seed: int = geometry_module.DEFAULT_SEED,
+        run_id: str | None = None,
     ) -> None:
         self.graph = graph
         self.config = config
@@ -298,6 +423,14 @@ class RealExecutor:
             self._load_prior(Path(prior))
         self.resources = dict((config.get("v5", {}) or {}).get("resources", {}) or {})
         self.default_timeout = int(self.resources.get("timeout_seconds") or 864000)
+        # Launch permits (plan §11.1): RealExecutor.execute is the only qc-permit
+        # signing site in the repository.
+        self._run_id = str(run_id) if run_id else None
+        self._fallback_run_id = contracts.new_run_id("v5")
+        #: Attempt number of the obligation currently being dispatched.  Every
+        #: job directory is ``work/jobs/<obligation_id>/attempt-<n>/`` so a retry
+        #: can never overwrite the artefacts of a previous attempt (rule C2).
+        self._current_attempt = 1
 
     # -- prior-level geometry cache --------------------------------------
     def _load_prior(self, directory: Path) -> None:
@@ -442,11 +575,193 @@ class RealExecutor:
         self.outputs_by_key[("ts", step_id)] = guessed
         return guessed
 
+    # -- input fingerprint / attempt directory (rules A3, C2) --------------
+    def expected_engine_version(self, obligation: Mapping[str, Any]) -> str | None:
+        """Return the *configured expected* engine version label of a job.
+
+        Rule A3 (decision D-017): the fingerprint uses the engine label plus the
+        configured expected version; the run-time observed version is recorded
+        separately on the asset and never enters the fingerprint.
+        """
+
+        options = _job_options(obligation)
+        value = str(
+            obligation.get("engine_version")
+            or options.get("engine_version")
+            or ""
+        ).strip()
+        return value or None
+
+    def preview_input_geometry(self, obligation: Mapping[str, Any]) -> Path | None:
+        """Resolve the input geometry a dispatch would use, without launching.
+
+        The runner calls this before dispatch to recompute the rule-A3
+        fingerprint.  ``None`` means the geometry cannot be known before the job
+        runs (a TS guess needs a constrained pre-optimisation), so reuse is
+        refused and the obligation is dispatched normally.
+        """
+
+        try:
+            return self._input_for(obligation, allow_guess=False)
+        except Exception:  # noqa: BLE001 - unknown input means "not reusable"
+            logger.debug(
+                "could not resolve the pre-dispatch input geometry for %r",
+                obligation.get("obligation_id"),
+                exc_info=True,
+            )
+            return None
+
+    def _attempt_directory(self, obligation: Mapping[str, Any]) -> Path:
+        """Return ``work/jobs/<obligation_id>/attempt-<n>/`` for this attempt."""
+
+        return (
+            self.work_dir
+            / "jobs"
+            / str(obligation.get("obligation_id") or "")
+            / f"attempt-{int(self._current_attempt)}"
+        )
+
+    def _prepare_declared_deck(
+        self,
+        obligation: Mapping[str, Any],
+        directory: Path,
+        input_geometry: Path | None,
+    ) -> Path:
+        """Write the deterministic declared input deck of one attempt.
+
+        For engines that render a real input file (ORCA/Gaussian) this document
+        is only a fallback: the handler prefers the byte-exact rendered file once
+        the qc layer has written it.  For engines driven purely by command-line
+        arguments (CREST, xTB scan) this declared document *is* the input
+        artifact, so the asset still records exactly what was requested.
+        """
+
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        options = _job_options(obligation)
+        payload: dict[str, Any] = {
+            "schema_version": "input_deck.v1",
+            "obligation_id": str(obligation.get("obligation_id") or ""),
+            "job_key": str(obligation.get("job_key") or ""),
+            "job_type": str(obligation.get("job_type") or ""),
+            "job_spec": str(obligation.get("job_spec") or ""),
+            "level": str(obligation.get("level") or ""),
+            "profile_id": str(obligation.get("profile_id") or ""),
+            "engine": str(obligation.get("engine") or options.get("engine") or ""),
+            "task": str(options.get("task") or obligation.get("task") or ""),
+            "charge": obligation.get("charge"),
+            "multiplicity": obligation.get("multiplicity"),
+            "job_options": dict(options),
+            "input_geometry_sha256": (
+                contracts.sha256_file(input_geometry)
+                if input_geometry is not None and Path(input_geometry).is_file()
+                else None
+            ),
+        }
+        path = directory / "input_deck.json"
+        contracts.write_json(path, payload)
+        return path
+
+    def _resolve_input_deck(
+        self, directory: Path, declared: Path | None
+    ) -> tuple[Path | None, str]:
+        """Return ``(deck_path, source)`` for the attempted job.
+
+        ``source`` is ``rendered`` for the byte-exact QC input file, ``declared``
+        for the deterministic fallback document, ``missing`` when neither exists.
+        """
+
+        directory = Path(directory)
+        if directory.is_dir():
+            rendered = [
+                path
+                for suffix in _RENDERED_DECK_SUFFIXES
+                for path in directory.glob(f"*{suffix}")
+                if path.is_file()
+            ]
+            if rendered:
+                rendered.sort(key=lambda path: (path.stat().st_mtime, path.name))
+                return rendered[-1], "rendered"
+        if declared is not None and Path(declared).is_file():
+            return Path(declared), "declared"
+        return None, "missing"
+
+    # -- launch permits (design section 11.1) ------------------------------
+    def _permit_run_id(self) -> str:
+        """Run identity recorded on launch permits.
+
+        ``runner.run_pending`` owns the authoritative ``run_id`` but does not
+        pass it to the executor (the runner module is outside this change's
+        write scope), so read it back from the run directory once the runner has
+        flushed its first asset and fall back to a per-executor identity before
+        that.
+        """
+
+        if self._run_id:
+            return self._run_id
+        for file_name in (contracts.FILE_RUN_MANIFEST, contracts.FILE_QC_ASSET):
+            path = self.run_dir / file_name
+            if not path.is_file():
+                continue
+            try:
+                payload = contracts.read_json_mapping(path)
+            except Exception:  # pragma: no cover - corrupt/partial run metadata
+                continue
+            candidate = str(payload.get("run_id") or "").strip()
+            if candidate:
+                return candidate
+        return self._fallback_run_id
+
+    @contextmanager
+    def _launch_permits(
+        self, obligation: Mapping[str, Any], *, attempt: int
+    ) -> Iterator[None]:
+        """Mint the qc launch permits for one real obligation attempt.
+
+        A single obligation can fan out to several lower-level launch sites
+        (e.g. a constrained TS pre-optimisation, then the optimised TS job, then
+        a frequency job), so every registered QC site gets a permit scoped to
+        exactly this obligation attempt.  Nothing is minted on dry-run,
+        skeleton or reuse paths: those never reach ``RealExecutor.execute``.
+        """
+
+        permit_fields = {
+            "run_id": self._permit_run_id(),
+            "obligation_id": str(obligation.get("obligation_id") or ""),
+            "job_key": str(obligation.get("job_key") or ""),
+            "attempt": int(attempt),
+            "execution_mode": "real",
+        }
+        with ExitStack() as stack:
+            for site in QC_LAUNCH_SITES:
+                stack.enter_context(mint_qc_permit(site=site, **permit_fields))
+            yield
+
     # -- dispatch ---------------------------------------------------------
-    def execute(self, obligation: Mapping[str, Any]) -> JobOutcome:
+    def execute(
+        self,
+        obligation: Mapping[str, Any],
+        *,
+        run_id: str | None = None,
+        attempt: int = 1,
+    ) -> JobOutcome:
         job_type = str(obligation.get("job_type") or "")
         level = str(obligation.get("level") or "")
         obligation_id = str(obligation.get("obligation_id") or "")
+        if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
+            raise ValueError("attempt must be a positive integer")
+        if run_id is not None:
+            self._run_id = str(run_id)
+        # Rule A4 dispatch gate (design section 2 A4).  It sits at the *entry*
+        # point so it covers every handler (IRC does not build a QCJobSpec at
+        # all), and it runs before the launch permits are minted: an unresolved
+        # identity creates no job directory, builds no QCJobSpec, touches no qc
+        # layer and takes no permit.
+        _resolved_identity(obligation)
+        # Attempt directory (rule C2): every handler writes into
+        # ``work/jobs/<obligation_id>/attempt-<n>/`` so a retry never overwrites
+        # the artefacts that an earlier attempt left behind.
+        self._current_attempt = int(attempt)
         handler = {
             "geometry_opt": self._run_geometry_opt,
             "ts_opt": self._run_ts_opt,
@@ -467,7 +782,8 @@ class RealExecutor:
             )
         started = time.monotonic()
         try:
-            outcome = handler(obligation)
+            with self._launch_permits(obligation, attempt=attempt):
+                outcome = handler(obligation)
         except Exception as exc:  # noqa: BLE001 - one failure must not abort the batch
             logger.exception("real execution failed for %s", obligation_id)
             outcome = JobOutcome(
@@ -486,7 +802,7 @@ class RealExecutor:
         return outcome
 
     # -- individual job types --------------------------------------------
-    def _input_for(self, obligation: Mapping[str, Any]) -> Path:
+    def _input_for(self, obligation: Mapping[str, Any], *, allow_guess: bool = True) -> Path:
         for dependency in obligation.get("depends_on") or []:
             path = self.outputs_by_obligation.get(str(dependency))
             if path is not None and Path(path).is_file():
@@ -501,6 +817,10 @@ class RealExecutor:
             cached = self._step_geometry(step_id)
             if cached is not None:
                 return cached
+            if not allow_guess:
+                raise ExecutionError(
+                    f"TS geometry for step {step_id!r} is not available before dispatch"
+                )
             return self._ts_guess(obligation)
         if species_id:
             path, _map = self._species_geometry(species_id)
@@ -509,17 +829,42 @@ class RealExecutor:
             cached = self._step_geometry(step_id)
             if cached is not None:
                 return cached
+            if not allow_guess:
+                raise ExecutionError(
+                    f"TS geometry for step {step_id!r} is not available before dispatch"
+                )
             return self._ts_guess(obligation)
         raise ExecutionError(f"cannot resolve input geometry for {obligation.get('obligation_id')!r}")
 
     def _run_geometry_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
-        spec = _qc_spec(obligation, task="opt", timeout=self.default_timeout)
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
+        # Rule A-1: normal termination with complete files is ``done`` even when
+        # the geometry did not converge; ``engine_reported.optimization_converged``
+        # carries that fact and F decides whether the numbers are usable (R3-5).
+        spec = _qc_spec(
+            obligation,
+            task="opt",
+            timeout=self.default_timeout,
+            allow_unconverged=True,
+        )
         result = qc_jobs.run_optimization(spec, base, directory, self.config)
         energy = last_scf_energy(result.output_file)
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
+        completed = result.status in {"complete", "partial"}
+        ok = completed and terminated and result.output_xyz is not None
+        if result.status == "complete":
+            converged: bool | None = True if result.optimization_converged is None else bool(
+                result.optimization_converged
+            )
+        else:
+            converged = False if result.optimization_converged is None else bool(
+                result.optimization_converged
+            )
         outcome = JobOutcome(
-            status="done" if result.status == "complete" and result.output_xyz else "failed",
+            status="done" if ok else "failed",
             job_type=str(obligation.get("job_type")),
             level=str(obligation.get("level")),
             obligation_id=str(obligation.get("obligation_id")),
@@ -527,12 +872,21 @@ class RealExecutor:
             result_geometry=Path(result.output_xyz) if result.output_xyz else base,
             output_file=Path(result.output_file) if result.output_file else None,
             energy_hartree=energy,
-            converged=bool(result.optimization_converged),
+            converged=converged,
             orca_version=result.orca_version,
             error=result.error,
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
+        outcome.evidence["input_deck_source"] = deck_source
+        if not ok and result.error is None:
+            outcome.error = (
+                f"optimisation did not produce a usable record "
+                f"(status={result.status!r}, terminated_normally={terminated})"
+            )
         if outcome.status == "done":
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
             species_id = str(obligation.get("species_id") or "")
@@ -545,7 +899,8 @@ class RealExecutor:
 
     def _run_ts_opt(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         # OptTS + Freq: the frequency evidence is part of the TS asset contract.
         # A calculated initial Hessian is what makes OptTS follow the *right*
         # mode; with the default model Hessian a 26-atom floppy substrate just
@@ -563,6 +918,8 @@ class RealExecutor:
         imaginary = [value for value in frequencies if value < 0.0]
         converged = bool(result.optimization_converged)
         ok = result.status == "complete" and converged and len(imaginary) == 1
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="ts_opt",
@@ -576,10 +933,15 @@ class RealExecutor:
             converged=converged,
             orca_version=result.orca_version,
             error=result.error or (None if ok else f"expected exactly one imaginary mode, got {len(imaginary)}"),
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
-        outcome.evidence.update({"n_imag": len(imaginary), "ts_mode_valid": len(imaginary) == 1})
+        outcome.evidence.update(
+            {"n_imag": len(imaginary), "ts_mode_valid": len(imaginary) == 1, "input_deck_source": deck_source}
+        )
         # Keep the refined saddle even when the mode count is wrong: it is a
         # far better starting point for the next level / IRC than the scan peak.
         step_id = str(obligation.get("step_id") or "")
@@ -593,7 +955,8 @@ class RealExecutor:
 
     def _run_frequency(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
         result = qc_jobs.run_frequency(spec, base, directory, self.config)
         frequencies = tuple(float(value) for value in (result.frequencies_cm1 or ()))
@@ -601,6 +964,8 @@ class RealExecutor:
         role = str(obligation.get("role") or "")
         expected = 1 if role == "ts" else 0
         ok = result.status == "complete" and bool(frequencies) and len(imaginary) == expected
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="frequency",
@@ -614,10 +979,13 @@ class RealExecutor:
             converged=True,
             orca_version=result.orca_version,
             error=result.error or (None if ok else f"expected {expected} imaginary modes, got {len(imaginary)}"),
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
-        outcome.evidence.update({"n_imag": len(imaginary)})
+        outcome.evidence.update({"n_imag": len(imaginary), "input_deck_source": deck_source})
         if role == "ts" and frequencies:
             # The contract requires a TS asset to state whether the imaginary
             # mode really is *the* target mode.  Deriving it from the parsed
@@ -692,6 +1060,7 @@ class RealExecutor:
         if opt_result.output_xyz is None:
             return None
         freq_dir = directory / "recovery_freq"
+        recovery_deck = self._prepare_declared_deck(obligation, freq_dir, Path(opt_result.output_xyz))
         freq_spec = _qc_spec(obligation, task="freq", timeout=self.default_timeout)
         freq_result = qc_jobs.run_frequency(freq_spec, Path(opt_result.output_xyz), freq_dir, self.config)
         frequencies = tuple(float(value) for value in (freq_result.frequencies_cm1 or ()))
@@ -710,8 +1079,11 @@ class RealExecutor:
             converged=True,
             orca_version=freq_result.orca_version,
             error=None if ok else f"still {len(imaginary)} imaginary modes after mode following",
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=self._resolve_input_deck(freq_dir, recovery_deck)[0],
+            job_directory=directory,
+            terminated_normally=terminated_normally(freq_result, freq_result.output_file),
+            engine_status=freq_result.status,
+            **_outcome_identity(obligation),
         )
         recovered.evidence.update(
             {
@@ -733,10 +1105,13 @@ class RealExecutor:
 
     def _run_single_point(self, obligation: Mapping[str, Any]) -> JobOutcome:
         base = self._input_for(obligation)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         spec = _qc_spec(obligation, task="sp", timeout=self.default_timeout)
         result = qc_jobs.run_single_point(spec, base, directory, self.config)
         ok = result.status == "complete" and result.energy_hartree is not None
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type=str(obligation.get("job_type")),
@@ -749,9 +1124,13 @@ class RealExecutor:
             converged=True,
             orca_version=result.orca_version,
             error=result.error,
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
+        outcome.evidence["input_deck_source"] = deck_source
         if outcome.status == "done":
             self.outputs_by_obligation[str(obligation["obligation_id"])] = outcome.result_geometry
         return outcome
@@ -777,6 +1156,8 @@ class RealExecutor:
             base, map_table = self._step_complex_geometry(step_id)
         else:
             map_table = self._map_table(species_id) if species_id else {}
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         options = _job_options(obligation)
         bonds = obligation.get("reaction_center_bonds") or []
         pairs: list[tuple[int, int]] = []
@@ -809,8 +1190,7 @@ class RealExecutor:
             # low-level solvent in ``resolve_surface_scan_spec``.
             solvent=scan_solvent,
             solvent_model=solvent_model,
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            **_outcome_identity(obligation),
             max_cycles=int(options.get("max_cycles") or 100),
             timeout=self.default_timeout,
             coordinates=tuple(
@@ -821,8 +1201,10 @@ class RealExecutor:
             full_scan=True,
             scan_ts=False,
         )
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
         result = qc_jobs.run_surface_scan(spec, base, directory, self.config)
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
         extra = result.extra or {}
         frames = [Path(str(item)) for item in (extra.get("frames") or []) if item]
         energies = [float(value) for value in (extra.get("energies_hartree") or []) if value is not None]
@@ -874,8 +1256,11 @@ class RealExecutor:
             converged=True,
             orca_version=result.orca_version,
             error=result.error,
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
         ts_seed_evidence = seed_decision.to_dict()
         if seed_decision.rejection_reason is not None:
@@ -894,6 +1279,7 @@ class RealExecutor:
                 "ts_seed_frame_index": selected_index,
                 "ts_seed_selection_mode": seed_decision.selection_mode,
                 "ts_seed_fallback_reason": fallback_reason,
+                "input_deck_source": deck_source,
             }
         )
         if outcome.status == "done" and step_id:
@@ -905,7 +1291,8 @@ class RealExecutor:
         from rph_core.utils.qc_interface import CRESTInterface  # local import: optional dependency
 
         base = self._input_for(obligation)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         options = _job_options(obligation)
         crest_solvent = str(options.get("solvent") or "").strip() or None
         runner = CRESTInterface(
@@ -916,6 +1303,7 @@ class RealExecutor:
             energy_window_kcal=options.get("energy_window_kcal"),
         )
         ensemble = runner.run_conformer_search(base, directory)
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
         # CREST writes crest_conformers.xyz sorted by energy (lowest first).
         lines = Path(ensemble).read_text(encoding="utf-8").splitlines()
         best: list[str] = []
@@ -934,13 +1322,17 @@ class RealExecutor:
             result_geometry=geometry_path,
             output_file=Path(ensemble),
             converged=True,
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=True,
+            engine_status="complete",
+            **_outcome_identity(obligation),
         )
         outcome.evidence.update(
             {
                 "conformer_source": "crest_conformers.xyz (lowest-energy frame)",
                 "engine": "crest",
+                "input_deck_source": deck_source,
             }
         )
         # Declare the full ensemble CREST actually wrote so downstream
@@ -953,6 +1345,16 @@ class RealExecutor:
         if not ensemble_path.is_file():
             ensemble_path = Path(ensemble)
         energies_path = directory / "crest.energies"
+        if outcome.energy_hartree is None and energies_path.is_file():
+            # CREST writes one GFN2-xTB energy per conformer (Eh); the lowest is
+            # the ensemble reference energy.  Recorded explicitly so the asset
+            # energy is a computed number rather than "not reported".
+            try:
+                values = [float(token) for token in energies_path.read_text().split()]
+            except (OSError, ValueError):
+                values = []
+            if values:
+                outcome.energy_hartree = min(values)
         outcome.evidence["conformer_ensemble"] = {
             "geometry_file": _run_relative(self.run_dir, ensemble_path),
             "energy_file": (
@@ -961,6 +1363,14 @@ class RealExecutor:
             "energy_method": "GFN2-xTB",
             "n_conformers": _count_xyz_frames(ensemble_path),
         }
+        # The conformer ensemble members are declared as first-class file
+        # artifacts (rule A2): F2 must be able to read every conformer from the
+        # asset instead of falling back to the run directory layout (R3-5 removes
+        # that fallback).
+        if ensemble_path.is_file():
+            outcome.extra_files["conformer_ensemble.xyz"] = ensemble_path
+        if energies_path.is_file():
+            outcome.extra_files["conformer_energies.dat"] = energies_path
         self.outputs_by_obligation[str(obligation["obligation_id"])] = geometry_path
         species_id = str(obligation.get("species_id") or "")
         if species_id:
@@ -968,10 +1378,15 @@ class RealExecutor:
         return outcome
 
     def _run_irc(self, obligation: Mapping[str, Any]) -> JobOutcome:
+        # IRC does not go through ``_qc_spec`` (it renders an ``IRCJobSpec``), so
+        # it resolves the identity explicitly here as well as at the execute()
+        # gate -- rule A4 covers every handler.
+        charge, multiplicity = _resolved_identity(obligation)
         base = self._input_for(obligation)
         step_id = str(obligation.get("step_id") or "")
         ts_output = self.ts_output_files.get(step_id)
-        directory = self.work_dir / "jobs" / str(obligation.get("obligation_id"))
+        directory = self._attempt_directory(obligation)
+        declared_deck = self._prepare_declared_deck(obligation, directory, base)
         options = _job_options(obligation)
         # Reuse the TS Hessian: IRC with ``InitHess read`` and no filename
         # aborts (documented ORCA behaviour), and recomputing an analytic
@@ -999,8 +1414,8 @@ class RealExecutor:
             base,
             directory,
             self.config,
-            charge=int(obligation.get("charge") or 0),
-            spin=int(obligation.get("multiplicity") or 1),
+            charge=charge,
+            spin=multiplicity,
             # ``""`` = gas phase: without this the IRC interface inherits the V4
             # low-level solvation profile and silently re-solvates the run.
             solvent=irc_solvent,
@@ -1019,7 +1434,7 @@ class RealExecutor:
             endpoint_a,
             endpoint_b,
             step_id,
-            charge=int(obligation.get("charge") or 0),
+            charge=charge,
             source_names=source_names,
         )
         forward = endpoints.get("forward")
@@ -1029,6 +1444,8 @@ class RealExecutor:
         )
         identity_ok = bool(endpoints.get("identity_ok"))
         ok = endpoint_ok and identity_ok
+        deck, deck_source = self._resolve_input_deck(directory, declared_deck)
+        terminated = terminated_normally(result, result.output_file)
         outcome = JobOutcome(
             status="done" if ok else "failed",
             job_type="irc",
@@ -1041,9 +1458,13 @@ class RealExecutor:
             converged=True,
             orca_version=result.orca_version,
             error=result.error or (None if ok else "IRC endpoints could not be assigned to the step species"),
-            charge=int(obligation.get("charge") or 0),
-            multiplicity=int(obligation.get("multiplicity") or 1),
+            input_deck=deck,
+            job_directory=directory,
+            terminated_normally=terminated,
+            engine_status=result.status,
+            **_outcome_identity(obligation),
         )
+        outcome.evidence["input_deck_source"] = deck_source
         outcome.evidence["irc_endpoints"] = endpoints
         outcome.evidence["endpoint_ok"] = endpoint_ok
         outcome.evidence["identity_ok"] = identity_ok
@@ -1251,6 +1672,83 @@ def _energy_reference(options: Mapping[str, Any]) -> str:
     return f"{model.lower()}({solvent.lower()})"
 
 
+def _asset_atom_order_ref(
+    graph: Mapping[str, Any], obligation: Mapping[str, Any]
+) -> str:
+    """Return a deterministic reference to the atom order of the input geometry.
+
+    Rule A2 requires ``atom_order_ref`` so a consumer can tell which atom order
+    a geometry/energy pair is expressed in.  V5 keeps the mapped SMILES order
+    (map number -> XYZ index); the reference hashes the declaration that fixes
+    it -- the species' mapped SMILES or the step's reactant composition.
+    """
+
+    species = {
+        str(item.get("species_id")): item
+        for item in graph.get("species") or []
+        if isinstance(item, Mapping)
+    }
+    steps = {
+        str(item.get("step_id")): item
+        for item in graph.get("steps") or []
+        if isinstance(item, Mapping)
+    }
+    species_id = str(obligation.get("species_id") or "")
+    step_id = str(obligation.get("step_id") or "")
+    payload: dict[str, Any] = {"schema_version": "atom_order_ref.v1"}
+    if species_id and species_id in species:
+        payload["species"] = {
+            "species_id": species_id,
+            "mapped_smiles": str(species[species_id].get("mapped_smiles") or ""),
+        }
+    elif step_id and step_id in steps:
+        reactant_ids = [str(item) for item in steps[step_id].get("reactants") or []]
+        payload["step"] = {
+            "step_id": step_id,
+            "mapped_smiles": [
+                str((species.get(reactant_id) or {}).get("mapped_smiles") or "")
+                for reactant_id in reactant_ids
+            ],
+        }
+    else:
+        payload["obligation_id"] = str(obligation.get("obligation_id") or "")
+    return "sha256:" + contracts.hash_json(payload)
+
+
+def real_energy_payload(
+    obligation: Mapping[str, Any],
+    energy_hartree: float | None,
+    options: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Build the rule-A2 energy record of a real asset.
+
+    The A2 triple ``kind``/``reference``/``ensemble_scope`` tells downstream
+    consumers what the number is; the legacy ``method``/``basis``/``hartree``
+    keys are kept so the existing F reader keeps working until R3-5 moves to the
+    new fields.  This function labels a computed electronic energy -- it never
+    decides whether the value is scientifically usable (G-1).
+    """
+
+    if energy_hartree is None:
+        return None
+    job_type = str(obligation.get("job_type") or "")
+    return {
+        "value": float(energy_hartree),
+        "unit": contracts.UNITS["energy_hartree"],
+        "kind": "electronic_energy",
+        "model_profile_ref": str(
+            obligation.get("profile_id") or obligation.get("job_spec") or ""
+        ),
+        "reference": _energy_reference(options),
+        "ensemble_scope": (
+            "conformer_ensemble" if job_type == "conformer_search" else "single_conformer"
+        ),
+        "method": _normalize_method(str(options.get("method") or "")),
+        "basis": options.get("basis") or None,
+        "hartree": float(energy_hartree),
+    }
+
+
 def build_real_asset(
     *,
     obligation: Mapping[str, Any],
@@ -1260,37 +1758,79 @@ def build_real_asset(
     outcome: JobOutcome,
     out_dir: Path,
     asset_id: str,
+    upstream_assets: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Build a ``qc_asset.v1`` entry from a real job outcome."""
+    """Build a ``qc_asset.v1`` entry from a real job outcome.
 
-    from rph_core.v5.planning import assets as asset_module
+    Rule A2 (decision D-020): a real asset records its ``execution_mode``, the
+    input/output digests, the deterministic input fingerprint, the *observed*
+    engine version (``null`` when the engine printed none -- there is no
+    ``"6.1.1"`` fallback), the explicit electronic state, the engine's reported
+    completion record and the complete file list.  The rendered input deck is
+    copied as a first-class ``input_deck`` artifact (decision D-017); when a
+    handler could not capture the deck bytes the asset may not claim ``done`` --
+    it is recorded as failed with an ``integrity_error`` instead.
+    """
 
     out_dir = Path(out_dir)
     asset_dir = out_dir / "assets" / asset_id
     asset_dir.mkdir(parents=True, exist_ok=True)
     files: list[dict[str, Any]] = []
 
-    def _keep(kind: str, source: Path | None, name: str, role: str | None = None) -> None:
+    def _keep(kind: str, source: Path | None, name: str, role: str) -> None:
         if source is None or not Path(source).is_file():
             return
         destination = asset_dir / name
         if Path(source).resolve() != destination.resolve():
             shutil.copyfile(source, destination)
-        entry = {
-            "kind": kind,
-            "path": contracts.ensure_relative_path(f"assets/{asset_id}/{name}", label=f"{asset_id}/{name}"),
-            "sha256": contracts.sha256_file(destination),
-        }
-        if role:
-            entry["role"] = role
-        files.append(entry)
+        files.append(
+            {
+                "artifact_ref": f"{asset_id}:{name}",
+                "kind": kind,
+                "path": contracts.ensure_relative_path(
+                    f"assets/{asset_id}/{name}", label=f"{asset_id}/{name}"
+                ),
+                "sha256": contracts.sha256_file(destination),
+                "size_bytes": int(destination.stat().st_size),
+                "mime_type": contracts.mime_type_for(name),
+                "role": role,
+            }
+        )
 
-    _keep("input_xyz", outcome.input_geometry, "input.xyz", "input")
-    if outcome.result_geometry is not None and outcome.job_type in {"geometry_opt", "ts_opt", "conformer_search", "peb_scan"}:
+    input_geometry = Path(outcome.input_geometry) if outcome.input_geometry else None
+    if input_geometry is not None and input_geometry.is_file():
+        _keep("input_xyz", input_geometry, "input.xyz", "input")
+    input_geometry_sha = (
+        contracts.sha256_file(input_geometry)
+        if input_geometry is not None and input_geometry.is_file()
+        else None
+    )
+
+    input_deck = Path(outcome.input_deck) if outcome.input_deck else None
+    if input_deck is not None and input_deck.is_file():
+        deck_suffix = input_deck.suffix.lower() or ".json"
+        deck_name = "input_deck.json" if deck_suffix == ".json" else f"input{deck_suffix}"
+        _keep("input_deck", input_deck, deck_name, "deck")
+    input_deck_sha = (
+        contracts.sha256_file(input_deck)
+        if input_deck is not None and input_deck.is_file()
+        else None
+    )
+
+    if outcome.result_geometry is not None and outcome.job_type in {
+        "geometry_opt",
+        "ts_opt",
+        "conformer_search",
+        "peb_scan",
+    }:
         _keep("opt_xyz", outcome.result_geometry, "opt.xyz", "optimized")
-    _keep("log", outcome.output_file, "output.out", "log")
+    if outcome.output_file is not None and Path(outcome.output_file).is_file():
+        output_suffix = Path(outcome.output_file).suffix.lower()
+        output_name = "output.out" if output_suffix in {".out", ".log", ""} else f"output{output_suffix}"
+        _keep("log", outcome.output_file, output_name, "log")
     for name, path in outcome.extra_files.items():
-        _keep(name.split(".")[0], path, name)
+        kind = name.split(".")[0]
+        _keep(kind, path, name, _EXTRA_FILE_ROLES.get(kind, "evidence"))
 
     options = _job_options(obligation)
     units = {
@@ -1298,25 +1838,112 @@ def build_real_asset(
         "distance": contracts.UNITS["distance_angstrom"],
     }
     geometry_source = outcome.result_geometry or outcome.input_geometry
+    geometry_sha = (
+        contracts.sha256_file(geometry_source)
+        if geometry_source is not None and Path(geometry_source).is_file()
+        else ""
+    )
+    result_geometry_sha = (
+        contracts.sha256_file(outcome.result_geometry)
+        if outcome.result_geometry is not None and Path(outcome.result_geometry).is_file()
+        else None
+    )
+    input_digest = (
+        "sha256:"
+        + contracts.hash_json(
+            {
+                "input_geometry_sha256": input_geometry_sha,
+                "input_deck_sha256": input_deck_sha,
+            }
+        )
+        if input_geometry_sha is not None and input_deck_sha is not None
+        else None
+    )
+    output_entries = sorted(
+        (entry["kind"], entry["sha256"])
+        for entry in files
+        if entry["kind"] not in {"input_xyz", "input_deck"}
+    )
+    output_digest = (
+        "sha256:"
+        + contracts.hash_json(
+            {
+                "artifacts": output_entries,
+                "result_geometry_sha256": result_geometry_sha,
+            }
+        )
+        if output_entries
+        else None
+    )
+    input_fingerprint = integrity_module.input_fingerprint(
+        obligation,
+        input_geometry_sha256=input_geometry_sha,
+        upstream_assets=upstream_assets,
+    )
+
+    charge = outcome.charge if outcome.charge is not None else obligation.get("charge")
+    multiplicity = (
+        outcome.multiplicity
+        if outcome.multiplicity is not None
+        else obligation.get("multiplicity")
+    )
+    terminated = outcome.terminated_normally
+    if terminated is None:
+        terminated = outcome.status == "done"
     energy_hartree = outcome.energy_hartree
-    try:
-        natoms = geometry_module.xyz_atom_count(geometry_source) if geometry_source else 0
-    except Exception:
-        natoms = int(obligation.get("expected_atom_count") or 0)
-    evidence = {
-        "natoms": natoms,
-        "atom_count": natoms,
+    n_imaginary = len(outcome.imaginary_frequencies)
+
+    integrity_errors: list[str] = []
+    if outcome.status == "done":
+        if input_deck_sha is None:
+            integrity_errors.append("input_deck_unavailable")
+        if input_geometry_sha is None:
+            integrity_errors.append("input_geometry_unavailable")
+        if input_digest is None:
+            integrity_errors.append("input_digest_unavailable")
+        if output_digest is None:
+            integrity_errors.append("output_digest_unavailable")
+        if input_fingerprint is None:
+            integrity_errors.append("input_fingerprint_unavailable")
+        if not isinstance(charge, int) or isinstance(charge, bool):
+            integrity_errors.append("electronic_state_unresolved")
+        if not isinstance(multiplicity, int) or isinstance(multiplicity, bool) or multiplicity < 1:
+            integrity_errors.append("electronic_state_unresolved")
+        if not terminated:
+            integrity_errors.append("not_terminated")
+    status = "done" if outcome.status == "done" and not integrity_errors else "failed"
+    error = outcome.error
+    if not error and integrity_errors:
+        error = "integrity_error: " + ",".join(integrity_errors)
+
+    evidence: dict[str, Any] = {
+        "natoms": (
+            int(geometry_module.xyz_atom_count(geometry_source))
+            if geometry_source is not None and Path(geometry_source).is_file()
+            else int(obligation.get("expected_atom_count") or 0)
+        ),
+        "atom_count": (
+            int(geometry_module.xyz_atom_count(geometry_source))
+            if geometry_source is not None and Path(geometry_source).is_file()
+            else int(obligation.get("expected_atom_count") or 0)
+        ),
         "converged": bool(outcome.converged),
         "synthetic": False,
         "wall_time_s": outcome.wall_time_s,
         "energy_source": "last FINAL SINGLE POINT ENERGY",
+        "engine_status": outcome.engine_status,
         **outcome.evidence,
     }
     if outcome.frequencies_cm1:
         evidence["frequencies_cm1"] = list(outcome.frequencies_cm1)
         evidence["imaginary_frequencies_cm1"] = outcome.imaginary_frequencies
-        evidence["n_imag"] = len(outcome.imaginary_frequencies)
-    asset = {
+        evidence["n_imag"] = n_imaginary
+    if integrity_errors:
+        evidence["integrity_errors"] = list(integrity_errors)
+    if outcome.status != "done" and outcome.error:
+        evidence["error"] = outcome.error
+
+    asset: dict[str, Any] = {
         "asset_id": asset_id,
         "job_key": str(obligation.get("job_key") or ""),
         "obligation_id": str(obligation.get("obligation_id") or ""),
@@ -1331,35 +1958,51 @@ def build_real_asset(
         "job_spec": str(obligation.get("job_spec") or ""),
         "job_spec_options": options,
         "role": str(obligation.get("role") or ""),
-        "status": "done" if outcome.status == "done" else "failed",
-        "geometry_sha256": contracts.sha256_file(geometry_source) if geometry_source else "",
-        "engine": str(options.get("engine") or "orca"),
-        "engine_version": outcome.orca_version or "6.1.1",
+        "status": status,
+        "attempt": int(attempt),
+        # Rule A2 / D-015: execution_mode is the authoritative real-data marker;
+        # synthetic stays for the legacy reader and is derived from it.
+        "execution_mode": "real",
+        "synthetic": False,
+        "geometry_sha256": geometry_sha,
+        "geometry_ref": geometry_sha or None,
+        "atom_order_ref": _asset_atom_order_ref(graph, obligation),
+        "input_digest": input_digest,
+        "output_digest": output_digest,
+        "input_fingerprint": input_fingerprint,
+        "observed_engine_version": (
+            str(outcome.orca_version).strip() if outcome.orca_version else None
+        ),
+        "engine": str(options.get("engine") or obligation.get("engine") or "orca"),
+        # No "6.1.1" fallback: the observed version is what the engine printed
+        # (or null); the configured expected version lives in the fingerprint.
+        "engine_version": (
+            str(outcome.orca_version).strip() if outcome.orca_version else None
+        ),
+        "electronic_state": {"charge": charge, "multiplicity": multiplicity},
+        "engine_reported": {
+            "terminated_normally": bool(terminated),
+            "optimization_converged": outcome.converged,
+            "n_imaginary": n_imaginary,
+        },
         "units": units,
         "files": files,
-        "energy": (
-            None
-            if energy_hartree is None
-            else {
-                "method": _normalize_method(options.get("method") or ""),
-                "basis": options.get("basis") or None,
-                "hartree": float(energy_hartree),
-                "reference": _energy_reference(options),
-            }
-        ),
+        "energy": real_energy_payload(obligation, energy_hartree, options),
         "evidence": evidence,
-        "synthetic": False,
+        "error": error,
     }
-    if outcome.status != "done" and outcome.error:
-        evidence["error"] = outcome.error
     return asset
 
 
 __all__ = [
     "ExecutionError",
+    "IDENTITY_UNRESOLVED",
+    "IdentityUnresolved",
     "JobOutcome",
     "RealExecutor",
     "build_real_asset",
     "identify_irc_endpoints",
     "last_scf_energy",
+    "real_energy_payload",
+    "terminated_normally",
 ]

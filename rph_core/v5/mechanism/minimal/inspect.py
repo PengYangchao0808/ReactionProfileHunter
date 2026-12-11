@@ -390,10 +390,11 @@ def _adjust_multiplicity(species: Mapping[str, Any], multiplicity: int) -> dict[
 
     adjusted = dict(species)
     multiplicity = int(multiplicity)
-    if multiplicity == int(adjusted.get("multiplicity") or 1):
+    current = adjusted.get("multiplicity")
+    if current is not None and multiplicity == int(current):
         return adjusted
     species_id = models.species_id_for(
-        str(adjusted["smiles"]), int(adjusted["charge"]), multiplicity
+        str(adjusted["smiles"]), adjusted.get("charge"), multiplicity
     )
     atom_total = molecule.atom_count(str(adjusted["smiles"]))
     adjusted["multiplicity"] = multiplicity
@@ -417,7 +418,12 @@ def _parse_components(
         role = str(compound.get("role") or "")
         smiles = str(compound.get("smiles") or "")
         try:
-            species = molecule.build_species(smiles, role)
+            species = molecule.build_species(
+                smiles,
+                role,
+                declared_charge=compound.get("charge"),
+                declared_multiplicity=compound.get("multiplicity"),
+            )
         except (ValueError, contracts.ContractError) as exc:
             diagnostics.append(
                 models.diagnostic(
@@ -471,15 +477,20 @@ def _check_declared_metadata(
         )
         declared_charge = None
         invalid = True
-    if declared_charge is not None and declared_charge != int(species["charge"]):
+    species_charge = species.get("charge")
+    if (
+        declared_charge is not None
+        and species_charge is not None
+        and declared_charge != int(species_charge)
+    ):
         diagnostics.append(
             models.diagnostic(
                 models.DIAG_CHARGE_DIFFERENCE,
                 f"{label}: declared charge {declared_charge} does not match the "
-                f"structure charge {species['charge']}",
+                f"structure charge {species_charge}",
                 severity="error",
                 scope=label,
-                evidence={"declared_charge": declared_charge, "structure_charge": species["charge"]},
+                evidence={"declared_charge": declared_charge, "structure_charge": species_charge},
             )
         )
         invalid = True
@@ -549,6 +560,29 @@ def _check_declared_metadata(
             )
         )
         invalid = True
+    unresolved = [
+        field
+        for field in ("charge", "multiplicity")
+        if species.get(field) is None
+    ]
+    if unresolved:
+        # Identity null semantics (design section 6.5): the structure is usable
+        # but its electronic-state identity is not resolved.  This is an
+        # informational note; the real-dispatch gate (rule A4) refuses it later.
+        diagnostics.append(
+            models.diagnostic(
+                models.DIAG_IDENTITY_UNRESOLVED,
+                f"{label}: {'/'.join(unresolved)} is null; the species identity is "
+                "unresolved and a real QC dispatch is gated (rule A4)",
+                severity="info",
+                scope=label,
+                evidence={
+                    "unresolved_fields": unresolved,
+                    "declared_charge": compound.get("charge"),
+                    "declared_multiplicity": compound.get("multiplicity"),
+                },
+            )
+        )
     return species, invalid
 
 
@@ -918,8 +952,20 @@ def _build_balance(
     adjusted_delta = _element_delta(
         _element_delta(reactant_elements, product_elements), byproduct_elements
     )
-    charge_delta = _charge_total(reactant_species) - _charge_total([product]) - _charge_total(byproducts)
-    spin_delta = _spin_units(reactant_species) - _spin_units([product]) - _spin_units(byproducts)
+    # Identity null semantics (design section 6.5): an undeclared reactant
+    # charge/spin makes the charge/spin balance unknowable.  Report it instead of
+    # pretending the null is neutral (the species layer already emitted the
+    # IDENTITY_UNRESOLVED info diagnostics).
+    charge_unresolved = any(item.get("charge") is None for item in reactant_species)
+    spin_unresolved = any(item.get("multiplicity") is None for item in reactant_species)
+    if charge_unresolved:
+        charge_delta: int | None = None
+    else:
+        charge_delta = _charge_total(reactant_species) - _charge_total([product]) - _charge_total(byproducts)
+    if spin_unresolved:
+        spin_delta: int | None = None
+    else:
+        spin_delta = _spin_units(reactant_species) - _spin_units([product]) - _spin_units(byproducts)
 
     leaving = _declared_leaving_species(candidate_rules)
     candidates = _match_reagent_delta(raw_delta, leaving)
@@ -933,17 +979,22 @@ def _build_balance(
         }
         for item in byproducts
     ]
-    balanced = (
-        not adjusted_delta
-        and int(charge_delta) == 0
-        and int(spin_delta) == 0
-    )
-    if balanced and raw_delta:
-        state = "explained_by_declared_byproducts"
-    elif balanced:
-        state = "closed"
+    balanced: bool | None
+    if charge_delta is None or spin_delta is None:
+        balanced = None
+        state = "identity_unresolved"
     else:
-        state = "open"
+        balanced = (
+            not adjusted_delta
+            and int(charge_delta) == 0
+            and int(spin_delta) == 0
+        )
+        if balanced and raw_delta:
+            state = "explained_by_declared_byproducts"
+        elif balanced:
+            state = "closed"
+        else:
+            state = "open"
     balance.update(
         {
             "observed_product": {
@@ -958,9 +1009,9 @@ def _build_balance(
             "element_delta": raw_delta,
             "declared_byproduct_elements": byproduct_elements,
             "adjusted_element_delta": adjusted_delta,
-            "charge_delta": int(charge_delta),
-            "spin_delta": int(spin_delta),
-            "balanced": bool(balanced),
+            "charge_delta": None if charge_delta is None else int(charge_delta),
+            "spin_delta": None if spin_delta is None else int(spin_delta),
+            "balanced": None if balanced is None else bool(balanced),
             "state": state,
             "missing_reagent_candidates": candidates,
         }
@@ -1051,9 +1102,9 @@ def inspect_reaction(record: Mapping[str, Any], *, mode: str = "predict") -> dic
     if mode not in models.MODES:
         raise contracts.ContractError(f"mode must be one of {list(models.MODES)}, got {mode!r}")
     contracts.require_mapping(record, "record")
+    # Mode/declared-mode consistency plus the frozen contract and the rule-B1
+    # PREDICT white list (single implementation, see models.validate_record).
     _enforce_mode_consistency(record, mode)
-    # Frozen contract validation: PREDICT records must never carry result chemistry.
-    models.validate_record(record)
 
     diagnostics: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
@@ -1311,23 +1362,21 @@ def inspect_reaction(record: Mapping[str, Any], *, mode: str = "predict") -> dic
 
 
 def _enforce_mode_consistency(record: Mapping[str, Any], mode: str) -> None:
+    """Check the requested mode against the record and run the shared B1 gate.
+
+    The rule-B1 whitelist lives in :func:`models.validate_record`; this helper
+    only adds the "requested mode == declared mode" check and then calls the one
+    implementation, so inspection and transformation can never drift apart into
+    two different leakage rules (S2-2).
+    """
+
     declared_mode = str(record.get("mode") or "").strip()
     if declared_mode and declared_mode != mode:
         raise contracts.ContractError(
             f"record mode {declared_mode!r} does not match requested mode {mode!r}"
         )
-    if mode == "predict":
-        observed = record.get("observed")
-        if isinstance(observed, Mapping):
-            forbidden = [
-                key
-                for key in ("product_smiles", "product_smiles_main", "products")
-                if observed.get(key)
-            ]
-            if forbidden:
-                raise contracts.ContractError(
-                    f"predict inspection must not receive observed product chemistry: {forbidden}"
-                )
+    # Frozen contract validation, including the rule-B1 PREDICT white list.
+    models.validate_record(record)
 
 
 __all__ = [

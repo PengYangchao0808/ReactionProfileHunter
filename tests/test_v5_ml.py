@@ -248,11 +248,14 @@ def _write_feature_bundle(directory: Path, imported: dict) -> Path:
 
 
 def test_classify_yield_vocabulary() -> None:
-    point = classify_yield(0.41, "0%")
+    point = classify_yield(0.41, "0%", legacy_import=True)
     assert point.value_kind == "point"
     assert point.value == pytest.approx(41.0)
     assert point.units == "percent"
     assert point.raw_text == "0.41"
+    # J-4: the legacy x100 conversion is recorded with the E-layer Qty rule.
+    assert point.conversion_record["rule"] == "fraction_times_100"
+    assert point.conversion_record["schema_version"] == "qty_conversion.v1"
 
     already_percent = classify_yield(55, "General")
     assert already_percent.value == pytest.approx(55.0)
@@ -277,6 +280,36 @@ def test_classify_yield_vocabulary() -> None:
     assert missing.value_kind == "missing"
     assert missing.inclusion_reason == "no_yield_value"
     assert classify_yield(None).value_kind in VALUE_KINDS
+
+
+def test_classify_yield_new_path_refuses_unrecorded_x100() -> None:
+    """J-4: only the legacy workbook-import path may scale a 0-1 cell by 100."""
+
+    from rph_core.v5.contracts import ContractError
+
+    with pytest.raises(ContractError, match="yield_scale_undocumented"):
+        classify_yield(0.41, "0%")
+    with pytest.raises(ContractError, match="yield_scale_undocumented"):
+        classify_yield("0.41")
+
+
+def test_classify_yield_range_keeps_bounds_and_never_midpoints() -> None:
+    """J-3: a reported range keeps lower/upper; the midpoint is never computed."""
+
+    ranged = classify_yield("50-60%")
+    assert ranged.value_kind == "missing"
+    assert ranged.value is None
+    assert ranged.lower == pytest.approx(50.0)
+    assert ranged.upper == pytest.approx(60.0)
+    assert ranged.conversion_record["value_kind"] == "range"
+
+    ranged_no_percent = classify_yield("40-80")
+    assert ranged_no_percent.value is None
+    assert (ranged_no_percent.lower, ranged_no_percent.upper) == (40.0, 80.0)
+
+    # Unreported values stay null, never 0.
+    assert classify_yield("n.r.").value is None
+    assert classify_yield("n.d.").value is None
 
 
 def test_classify_dr_and_temperature() -> None:

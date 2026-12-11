@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:validation_result.v1",
+  "title": "ValidationResult",
+  "x-schema-id": "validation_result.v1",
+  "x-extra-fields": "extensions",
+  "description": "PES2TS ValidationResult field semantics (E:/Calculations/AI4S_ML_Studys/PES2TS/pes2ts_core/contracts/core.py, read-only reference; no PES2TS code is imported). A ValidationResult binds the outcome of the four validation stages (optts, frequency, irc_forward, irc_reverse) to the exact proposal frame that was validated. Its `status` values are the canonical validation_state axis: `not_run`, `incomplete`, `passed`, `failed`. A `passed` result must be bound to its inputs (path digest, proposal digest, source frame, source geometry). NOT re-expressed here (enforced by the PES2TS validator): a passed result requires a converged first-order saddle, exactly one imaginary mode, matched R/P IRC endpoints and per-stage protocol / manifest digests. Execution completion of a stage is never a validation pass by itself. Unknown top-level fields are rejected except the namespaced `extensions` object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_name", "schema_version", "object_id", "created_at", "producer", "input_refs", "content_sha256", "status", "reaction_id", "case_id", "path_id", "proposal_id", "optts", "frequency", "irc_forward", "irc_reverse", "validation_note"],
+  "properties": {
+    "schema_name": {"const": "ValidationResult"},
+    "schema_version": {"const": "pes2ts_contracts_v1"},
+    "object_id": {"type": "string", "minLength": 1},
+    "created_at": {"type": "string", "format": "date-time"},
+    "producer": {"type": "object", "additionalProperties": true},
+    "input_refs": {"type": "array"},
+    "content_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "PES2TS scientific-content digest (seal_document). Computed with PES2TS stable_json_dumps + SHA-256, which is not acp.canonical-json.v1."},
+    "status": {"$ref": "#/$defs/ValidationStatus"},
+    "reaction_id": {"type": "string", "minLength": 1},
+    "case_id": {"type": "string", "minLength": 1},
+    "path_id": {"type": "string", "minLength": 1, "description": "Identity of the validated PathBundle."},
+    "proposal_id": {"type": "string", "minLength": 1, "description": "Identity of the validated SeedProposal."},
+    "path_content_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "Content digest of the validated PathBundle; required for a passed result."},
+    "proposal_content_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "Content digest of the validated SeedProposal; required for a passed result."},
+    "source_frame_id": {"type": ["string", "null"], "minLength": 1, "description": "Identity of the proposal frame the OptTS started from; required for a passed result."},
+    "source_geometry_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "Digest of that frame's geometry; required for a passed result."},
+    "optts": {"$ref": "#/$defs/StageEvidence", "description": "OptTS stage evidence."},
+    "frequency": {"$ref": "#/$defs/StageEvidence", "description": "Frequency stage evidence."},
+    "irc_forward": {"$ref": "#/$defs/StageEvidence", "description": "Forward IRC stage evidence."},
+    "irc_reverse": {"$ref": "#/$defs/StageEvidence", "description": "Reverse IRC stage evidence."},
+    "validation_note": {"type": ["string", "null"]},
+    "extensions": {"type": "object", "additionalProperties": true}
+  },
+  "allOf": [
+    {
+      "x-rule-id": "passed_is_bound_to_its_inputs",
+      "description": "A passed validation is bound to the exact content it validated: path digest, proposal digest, source frame and source geometry are all present.",
+      "if": {"properties": {"status": {"const": "passed"}}},
+      "then": {"required": ["path_content_sha256", "proposal_content_sha256", "source_frame_id", "source_geometry_sha256"], "properties": {"path_content_sha256": {"type": "string"}, "proposal_content_sha256": {"type": "string"}, "source_frame_id": {"type": "string"}, "source_geometry_sha256": {"type": "string"}}}
+    }
+  ],
+  "x-equal-fields": [
+    {
+      "id": "source_frame_matches_optts_source",
+      "a": "source_frame_id",
+      "b": "optts.source_frame_id",
+      "description": "The validated frame is the frame the OptTS started from."
+    }
+  ],
+  "$defs": {
+    "Sha256Hex": {
+      "title": "Sha256Hex",
+      "description": "Lowercase hexadecimal SHA-256 digest: exactly 64 characters in [0-9a-f]. No `sha256:` prefix.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ValidationStatus": {
+      "title": "ValidationStatus",
+      "description": "PES2TS ValidationResult statuses, reused verbatim as the canonical validation_state axis: `not_run`, `incomplete`, `passed`, `failed`.",
+      "type": "string",
+      "enum": ["not_run", "incomplete", "passed", "failed"]
+    },
+    "StageEvidence": {
+      "title": "StageEvidence",
+      "description": "Evidence of one validation stage. The well-known keys are typed; producers may add more. A stage status such as converged / passed / matched is stage evidence; the overall verdict is the ValidationResult status.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "status": {"type": "string", "minLength": 1, "description": "Stage status, for example not_run, converged, passed, matched, failed."},
+        "acp_task_id": {"type": ["string", "null"], "description": "ACP task that ran the stage, or null."},
+        "execution_id": {"type": ["string", "null"], "description": "Execution identity; required for a successful stage when acp_task_id is absent."},
+        "attempt_id": {"type": ["string", "null"], "description": "Immutable attempt identity; required for a successful stage when acp_task_id is absent."},
+        "result_manifest_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "Digest of the result manifest of a successful stage."},
+        "protocol_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "Digest of the executed protocol."},
+        "source_ts_geometry_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "For frequency / IRC stages: digest of the TS geometry the stage started from (the OptTS output)."},
+        "source_frame_id": {"type": ["string", "null"], "description": "For OptTS: the proposal frame the optimization started from."},
+        "optimized_geometry_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "For OptTS: digest of the optimized structure."},
+        "first_order_saddle": {"type": ["boolean", "null"], "description": "For OptTS: whether the stationary point is a first-order saddle."},
+        "imaginary_mode_count": {"type": ["integer", "null"], "minimum": 0, "description": "For the frequency stage: number of imaginary modes."},
+        "endpoint_reached": {"type": ["string", "null"], "description": "For an IRC stage: the endpoint reached (reactant or product)."}
+      }
+    }
+  }
+}

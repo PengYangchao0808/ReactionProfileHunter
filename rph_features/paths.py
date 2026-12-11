@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -142,6 +142,9 @@ class StepFeatureResult:
     #: ``graph_ts_species`` | ``step_ts_asset`` | ``none``
     ts_source: str = "none"
     ts_asset_ids: tuple[str, ...] = ()
+    #: Aggregated execution mode of the assets that backed this step's features
+    #: (design section 8.4); ``unknown`` when nothing could be cited.
+    execution_mode: str = "unknown"
     #: Whether structured TS evidence (frequency/mode) validates the step when
     #: no refinement manifest is declared.
     evidence_ok: bool | None = None
@@ -425,10 +428,11 @@ def _first_ts_evidence(
 
 
 def _collect_frequencies(
+    ctx: sources.AssetContext,
     ts_assets: Sequence[Mapping[str, Any]],
     manifest_structure: Mapping[str, Any] | None,
 ) -> tuple[list[float] | None, list[float] | None]:
-    for asset in ts_assets:
+    for asset in _structure_assets(ctx, ts_assets):
         evidence = sources.asset_evidence(asset)
         for key in ("frequencies_cm1", "canonical_frequencies_cm1"):
             values = _float_list(evidence.get(key))
@@ -445,26 +449,30 @@ def _collect_frequencies(
 
 
 def _structure_assets(
+    ctx: sources.AssetContext,
     ts_assets: Sequence[Mapping[str, Any]],
 ) -> tuple[Mapping[str, Any], ...]:
-    """Order TS assets by how trustworthy their geometry is for F3 contacts.
+    """Order the feature-usable TS assets by geometry trustworthiness.
 
-    The forming-bond pairs are resolved in the geometry the TS optimisation
-    started from, so the usable ``ts_opt`` asset is the one that defines them.
-    Support jobs on the same edge (same-geometry bridge single points,
-    frequencies, PEB scans, IRC) are only fallbacks -- otherwise an
-    ``single_point`` asset can out-sort the TS structure and measure a
+    Rule A5: only assets that pass :func:`rph_features.sources.asset_feature_usable`
+    may supply evidence.  The forming-bond pairs are resolved in the geometry
+    the TS optimisation started from, so the usable ``ts_opt`` asset is the one
+    that defines them.  Support jobs on the same edge (same-geometry bridge
+    single points, frequencies, PEB scans, IRC) are only fallbacks -- otherwise
+    an ``single_point`` asset can out-sort the TS structure and measure a
     different geometry.  Within a group the caller's deterministic order is
     preserved.
     """
 
+    usable = [asset for asset in ts_assets if sources.asset_feature_usable(ctx, asset)]
+
     def _rank(asset: Mapping[str, Any]) -> tuple[int, int]:
         return (
-            0 if sources.asset_is_usable(asset) else 1,
+            0 if sources.asset_terminated_normally(asset) is True else 1,
             0 if sources.asset_job_type(asset) == "ts_opt" else 1,
         )
 
-    return tuple(sorted(ts_assets, key=_rank))
+    return tuple(sorted(usable, key=_rank))
 
 
 def _collect_distances(
@@ -472,15 +480,15 @@ def _collect_distances(
     ts_assets: Sequence[Mapping[str, Any]],
     pairs: Sequence[tuple[int, int]],
 ) -> tuple[tuple[float, ...] | None, str | None, Mapping[str, Any] | None]:
-    """Resolve TS forming-bond distances from evidence or a declared geometry."""
+    """Resolve TS forming-bond distances from declared evidence/geometry (A5)."""
 
-    for asset in _structure_assets(ts_assets):
+    for asset in _structure_assets(ctx, ts_assets):
         evidence = sources.asset_evidence(asset)
         for key in ("forming_distances_angstrom", "center_distances_angstrom"):
             values = _float_list(evidence.get(key))
             if values:
                 return tuple(values), "evidence", asset
-    for asset in _structure_assets(ts_assets):
+    for asset in _structure_assets(ctx, ts_assets):
         geometry, path = sources.asset_geometry(ctx, asset)
         if geometry is None or not pairs:
             continue
@@ -517,10 +525,12 @@ def _endpoint_ok_from_evidence(
 
 
 def _ts_level(
-    ts_assets: Sequence[Mapping[str, Any]], specs_bundle: Mapping[str, Any]
+    ctx: sources.AssetContext,
+    ts_assets: Sequence[Mapping[str, Any]],
+    specs_bundle: Mapping[str, Any],
 ) -> str:
     for asset in ts_assets:
-        if sources.asset_is_usable(asset):
+        if sources.asset_feature_usable(ctx, asset):
             return sources.asset_level(asset)
     if ts_assets:
         return sources.asset_level(ts_assets[0])
@@ -543,6 +553,28 @@ def _ts_job_rank(job_type: str, reactant_job_types: Sequence[str]) -> int:
     return order.index(job_type) if job_type in order else len(order)
 
 
+def _reference_reason(
+    reference: sources.ReferenceResolution, default: str
+) -> str:
+    """Translate a reference-resolution reason into the F3 missing vocabulary.
+
+    ``reference_mismatch`` is the resolver's generic "no common method/level"
+    reason; in F3 it means the energies may not be subtracted (A-4) and is
+    reported as ``energy_reference_mismatch``.  The dedicated A5/A4 reasons
+    (execution mode, legacy, integrity, energy kind, undeclared reference) pass
+    through unchanged so the negative cases stay distinguishable.
+    """
+
+    reason = reference.reason
+    if reason is None:
+        return default
+    if reason == "reference_mismatch":
+        return "energy_reference_mismatch"
+    if reason == "no_asset":
+        return default
+    return reason
+
+
 def _step_ts_barrier(
     ctx: sources.AssetContext,
     reactants: Sequence[str],
@@ -555,19 +587,23 @@ def _step_ts_barrier(
 ]:
     """Compute a step barrier from step-level TS assets (no graph TS species).
 
-    The reactant reference fixes method/level/reference; the TS asset must agree
-    on all three (and, when recorded, on ``profile_id``).  A disagreement is a
-    hard ``energy_reference_mismatch`` rather than a silently mixed value.
+    Rule A-4/A5: the reactant reference fixes method/level/reference/energy-kind
+    and the TS asset must agree on all of them (and, when recorded, on
+    ``profile_id``); only single-molecule electronic energies may be subtracted.
+    A disagreement is a hard ``energy_reference_mismatch`` /
+    ``energy_kind_mismatch`` rather than a silently mixed value; a non-converged
+    or non-real TS asset is reported with its A5 reason (``not_converged``,
+    ``execution_mode_not_real``, ...).
     """
 
     reference = sources.resolve_reference_energies(ctx, list(reactants))
     if not reference.ok:
-        reason = (
-            "energy_reference_mismatch"
-            if reference.reason == "reference_mismatch"
-            else "missing_reactant_energy"
+        return (
+            None,
+            _reference_reason(reference, "missing_reactant_energy"),
+            None,
+            reference,
         )
-        return None, reason, None, reference
     reactant_energies = [reference.energy(species_id) for species_id in reactants]
     if any(energy is None for energy in reactant_energies):
         return None, "missing_reactant_energy", None, reference
@@ -582,11 +618,15 @@ def _step_ts_barrier(
             if profile:
                 reactant_profiles.add(profile)
 
+    gated_ts = [asset for asset in ts_assets if sources.asset_feature_usable(ctx, asset)]
+    if not gated_ts:
+        reason = sources.first_gate_reason(ctx, ts_assets) or "missing_ts_energy"
+        return None, reason, None, reference
+
     compatible: list[Mapping[str, Any]] = []
     incompatible: list[Mapping[str, Any]] = []
-    for asset in ts_assets:
-        if not sources.asset_is_usable(asset):
-            continue
+    gate_reasons: list[str] = []
+    for asset in gated_ts:
         energy = sources.asset_energy_hartree(asset)
         if energy is None:
             continue
@@ -594,6 +634,8 @@ def _step_ts_barrier(
         method = sources.asset_energy_method(asset)
         energy_reference = sources.asset_energy_reference(asset)
         profile = sources.asset_profile_id(asset)
+        kind = sources.asset_energy_kind(asset)
+        scope = sources.asset_ensemble_scope(asset)
         level_ok = not reference.level or level == reference.level
         method_ok = not reference.method or method in (None, reference.method)
         reference_ok = (
@@ -605,12 +647,34 @@ def _step_ts_barrier(
             or not reactant_profiles
             or profile in reactant_profiles
         )
-        if level_ok and method_ok and reference_ok and profile_ok:
+        kind_ok = (
+            kind == "electronic_energy"
+            and (
+                reference.energy_kind is None
+                or kind == reference.energy_kind
+            )
+        )
+        scope_ok = scope == "single_conformer"
+        if level_ok and method_ok and reference_ok and profile_ok and kind_ok and scope_ok:
             compatible.append(asset)
         else:
             incompatible.append(asset)
     if not compatible:
-        reason = "energy_reference_mismatch" if incompatible else "missing_ts_energy"
+        if incompatible:
+            # Distinguish a kind/scope mismatch from a method/level/reference one.
+            kinds = {
+                (sources.asset_energy_kind(asset), sources.asset_ensemble_scope(asset))
+                for asset in incompatible
+            }
+            if all(
+                kind == "electronic_energy" and scope == "single_conformer"
+                for kind, scope in kinds
+            ):
+                reason = "energy_reference_mismatch"
+            else:
+                reason = "energy_kind_mismatch"
+        else:
+            reason = "missing_ts_energy"
         return None, reason, None, reference
     compatible.sort(
         key=lambda asset: (
@@ -631,6 +695,16 @@ def _step_ts_barrier(
             sources.asset_id(chosen),
             *reference.source_asset_ids(),
         ),
+        execution_mode=sources.aggregate_execution_mode(
+            [
+                sources.asset_execution_mode(chosen),
+                *(
+                    sources.asset_execution_mode(ctx.asset_by_id(entry[4]))
+                    for entry in (reference.entries or {}).values()
+                    if ctx.asset_by_id(entry[4]) is not None
+                ),
+            ]
+        ),
     )
     return feature, None, sources.asset_id(chosen), reference
 
@@ -647,7 +721,34 @@ def compute_step_features(
 
     ts_species_id = resolve_ts_species_id(step, graph)
     ts_assets = resolve_ts_assets(ctx, step, ts_species_id)
-    ts_level = _ts_level(ts_assets, specs_bundle)
+    ts_level = _ts_level(ctx, ts_assets, specs_bundle)
+    # Rule A5: only feature-usable assets may back a numeric F3 value.  The
+    # aggregate mode of *all* assets relevant to the step is still propagated to
+    # every row (design section 8.4), so a dry-run/skeleton step is visibly
+    # non-real even when its data features are missing.
+    step_assets: list[Mapping[str, Any]] = list(ts_assets)
+    step_species_ids = [
+        *(step.get("reactants") or ()),
+        *(step.get("products") or ()),
+    ]
+    for species_id in step_species_ids:
+        step_assets.extend(sources.assets_for_species(ctx, species_id))
+    usable_step_assets = [
+        asset for asset in step_assets if sources.asset_feature_usable(ctx, asset)
+    ]
+    mode = sources.aggregate_execution_mode(
+        sources.asset_execution_mode(asset)
+        for asset in (usable_step_assets or step_assets)
+    )
+    derivation = sources.graph_derivation_mode(graph)
+    step_gate_reason = (
+        None if usable_step_assets or not step_assets else sources.first_gate_reason(ctx, step_assets)
+    )
+    ts_gate_reason = (
+        sources.first_gate_reason(ctx, ts_assets)
+        if ts_assets and not any(sources.asset_feature_usable(ctx, asset) for asset in ts_assets)
+        else None
+    )
     gate, manifest_payload = _build_manifest_gate(
         ctx, step, pathway, ts_assets, specs_bundle
     )
@@ -680,10 +781,34 @@ def compute_step_features(
     def manifest_missing(reason: str) -> dict[str, specs.FeatureValue]:
         for feature_id in _F3_DATA_FEATURE_IDS:
             results[feature_id] = _MISSING(
-                reason, level=ts_level, source_asset_ids=()
+                reason,
+                level=ts_level,
+                source_asset_ids=(),
+                execution_mode=mode,
+                derivation=derivation,
             )
-        results["F3.pathway_step_index"] = _OK(step_index, level=ts_level)
+        results["F3.pathway_step_index"] = _OK(
+            step_index,
+            level=ts_level,
+            execution_mode=mode,
+            derivation=derivation,
+        )
         return results
+
+    if step_gate_reason is not None:
+        # Rule A5: the step has assets but none may back a real feature value
+        # (dry_run / skeleton / legacy / integrity / non-converged).  Even a
+        # declared-and-valid manifest belongs to such an asset, so every data
+        # feature degrades to the same gate reason.
+        return StepFeatureResult(
+            features=manifest_missing(step_gate_reason),
+            manifest=gate,
+            level=ts_level,
+            ts_source="none",
+            ts_asset_ids=(),
+            execution_mode=mode,
+            evidence_ok=None,
+        )
 
     if gate.invalid:
         return StepFeatureResult(
@@ -695,9 +820,10 @@ def compute_step_features(
                 sorted(
                     sources.asset_id(asset)
                     for asset in ts_assets
-                    if sources.asset_is_usable(asset)
+                    if sources.asset_feature_usable(ctx, asset)
                 )
             ),
+            execution_mode=mode,
             evidence_ok=False,
         )
 
@@ -716,6 +842,8 @@ def compute_step_features(
     level: str | None = None
     if not reactants:
         barrier_reason = "missing_reactant_energy"
+    elif step_gate_reason is not None:
+        barrier_reason = step_gate_reason
     else:
         species_ts_assets = (
             sources.assets_for_species(ctx, ts_species_id) if ts_species_id else ()
@@ -725,11 +853,7 @@ def compute_step_features(
                 ctx, [ts_species_id, *reactants]
             )
             if not reference.ok:
-                barrier_reason = (
-                    "energy_reference_mismatch"
-                    if reference.reason == "reference_mismatch"
-                    else (reference.reason or "reference_mismatch")
-                )
+                barrier_reason = _reference_reason(reference, "energy_reference_mismatch")
             else:
                 ts_energy = reference.energy(ts_species_id)
                 reactant_energies = [
@@ -775,9 +899,11 @@ def compute_step_features(
                 sorted(
                     sources.asset_id(asset)
                     for asset in ts_assets
-                    if sources.asset_is_usable(asset)
+                    if sources.asset_feature_usable(ctx, asset)
                 )
             ),
+            execution_mode=mode,
+            derivation=derivation,
         )
 
     # --- reaction energy ----------------------------------------------
@@ -785,18 +911,30 @@ def compute_step_features(
         results["F3.reaction_energy_kcal"] = _MISSING(
             "missing_product_energy" if not products else "missing_reactant_energy",
             level=level or ts_level,
+            execution_mode=mode,
+            derivation=derivation,
+        )
+    elif step_gate_reason is not None:
+        results["F3.reaction_energy_kcal"] = _MISSING(
+            step_gate_reason, level=ts_level, execution_mode=mode, derivation=derivation
         )
     else:
         reference = sources.resolve_reference_energies(ctx, [*reactants, *products])
         if not reference.ok:
             results["F3.reaction_energy_kcal"] = _MISSING(
-                reference.reason or "reference_mismatch", level=ts_level
+                _reference_reason(reference, "reference_mismatch"),
+                level=ts_level,
+                execution_mode=mode,
+                derivation=derivation,
             )
         else:
             values = [reference.energy(species_id) for species_id in reactants + products]
             if any(value is None for value in values):
                 results["F3.reaction_energy_kcal"] = _MISSING(
-                    "missing_product_energy", level=ts_level
+                    "missing_product_energy",
+                    level=ts_level,
+                    execution_mode=mode,
+                    derivation=derivation,
                 )
             else:
                 reactant_total = sum(reference.energy(species_id) for species_id in reactants)  # type: ignore[arg-type]
@@ -806,6 +944,8 @@ def compute_step_features(
                     level=reference.level or ts_level,
                     method=reference.method,
                     source_asset_ids=reference.source_asset_ids(),
+                    execution_mode=mode,
+                    derivation=derivation,
                 )
                 if method is None:
                     method = reference.method
@@ -818,11 +958,15 @@ def compute_step_features(
         {
             sources.asset_id(asset)
             for asset in ts_assets
-            if sources.asset_is_usable(asset)
+            if sources.asset_feature_usable(ctx, asset)
         }
         | ({sources.asset_id(distance_asset)} if distance_asset else set())
     ))
-    if not pairs:
+    if ts_assets and not any(
+        sources.asset_feature_usable(ctx, asset) for asset in ts_assets
+    ):
+        distance_reason = ts_gate_reason or step_gate_reason or "asset_not_usable"
+    elif not pairs:
         distance_reason = pairs_reason or "no_reaction_center_definition"
     elif distances is None:
         distance_reason = "geometry_unavailable"
@@ -876,12 +1020,12 @@ def compute_step_features(
             )
 
     # --- frequencies / target mode ------------------------------------
-    frequencies, imaginary = _collect_frequencies(ts_assets, manifest_structure)
+    frequencies, imaginary = _collect_frequencies(ctx, ts_assets, manifest_structure)
     frequency_ids = tuple(
         sorted(
             sources.asset_id(asset)
             for asset in ts_assets
-            if sources.asset_is_usable(asset)
+            if sources.asset_feature_usable(ctx, asset)
         )
     )
     if frequencies is not None:
@@ -892,7 +1036,9 @@ def compute_step_features(
         n_imaginary = None
     if n_imaginary is None:
         results["F3.ts_n_imaginary_frequencies"] = _MISSING(
-            "missing_frequency_evidence", level=ts_level, source_asset_ids=frequency_ids
+            ts_gate_reason or "missing_frequency_evidence",
+            level=ts_level,
+            source_asset_ids=frequency_ids,
         )
     else:
         results["F3.ts_n_imaginary_frequencies"] = _OK(
@@ -900,11 +1046,13 @@ def compute_step_features(
         )
 
     mode_flag = _mode_valid_flag(
-        ts_assets, manifest_structure, n_imaginary, specs_bundle
+        ctx, ts_assets, manifest_structure, n_imaginary, specs_bundle
     )
     if mode_flag is None:
         results["F3.ts_mode_valid"] = _MISSING(
-            "missing_frequency_evidence", level=ts_level, source_asset_ids=frequency_ids
+            ts_gate_reason or "missing_frequency_evidence",
+            level=ts_level,
+            source_asset_ids=frequency_ids,
         )
     else:
         results["F3.ts_mode_valid"] = _OK(
@@ -915,11 +1063,13 @@ def compute_step_features(
 
     # --- IRC endpoint evidence ----------------------------------------
     endpoint_flag, endpoint_source_ids = _endpoint_flag(
-        ts_assets, manifest_structure
+        ctx, ts_assets, manifest_structure
     )
     if endpoint_flag is None:
         results["F3.irc_endpoint_ok"] = _MISSING(
-            "missing_irc_evidence", level=ts_level, source_asset_ids=frequency_ids
+            ts_gate_reason or "missing_irc_evidence",
+            level=ts_level,
+            source_asset_ids=frequency_ids,
         )
     else:
         results["F3.irc_endpoint_ok"] = _OK(
@@ -928,12 +1078,28 @@ def compute_step_features(
             source_asset_ids=endpoint_source_ids or frequency_ids,
         )
 
-    results["F3.pathway_step_index"] = _OK(step_index, level=ts_level)
+    results["F3.pathway_step_index"] = _OK(
+        step_index, level=ts_level, execution_mode=mode, derivation=derivation
+    )
     for feature_id in _F3_FEATURE_IDS:
         results.setdefault(
             feature_id,
-            _MISSING("not_computed", level=ts_level, source_asset_ids=()),
+            _MISSING(
+                "not_computed",
+                level=ts_level,
+                source_asset_ids=(),
+                execution_mode=mode,
+                derivation=derivation,
+            ),
         )
+    # Round-3 traceability (design section 8.4): every F3 row of one step carries
+    # the step's aggregated execution mode and the graph's research derivation.
+    for feature_id in _F3_FEATURE_IDS:
+        value = results[feature_id]
+        if value.execution_mode != mode or value.derivation != derivation:
+            results[feature_id] = replace(
+                value, execution_mode=mode, derivation=derivation
+            )
     if gate.status == "valid":
         evidence_ok: bool | None = True
     elif mode_flag is not None:
@@ -947,17 +1113,19 @@ def compute_step_features(
         level=level or ts_level,
         ts_source=ts_source,
         ts_asset_ids=ts_asset_ids,
+        execution_mode=mode,
         evidence_ok=evidence_ok,
     )
 
 
 def _mode_valid_flag(
+    ctx: sources.AssetContext,
     ts_assets: Sequence[Mapping[str, Any]],
     manifest_structure: Mapping[str, Any] | None,
     n_imaginary: int | None,
     specs_bundle: Mapping[str, Any],
 ) -> bool | None:
-    value, _asset = _first_ts_evidence(ts_assets, "ts_mode_valid")
+    value, _asset = _first_ts_evidence(_structure_assets(ctx, ts_assets), "ts_mode_valid")
     if isinstance(value, bool):
         return value
     if manifest_structure is not None:
@@ -978,23 +1146,20 @@ def _mode_valid_flag(
 
 
 def _endpoint_flag(
+    ctx: sources.AssetContext,
     ts_assets: Sequence[Mapping[str, Any]],
     manifest_structure: Mapping[str, Any] | None,
 ) -> tuple[bool | None, tuple[str, ...]]:
     """Return ``(endpoint_ok, source_asset_ids)`` for the step's IRC evidence.
 
-    Usable (``status="done"``) assets are consulted first: a failed attempt can
-    still record ``endpoint_ok=false`` -- or none at all -- and must never pin
-    ``F3.irc_endpoint_ok`` to ``0`` merely because its ``asset_id`` sorts before
-    the genuine done entry.  Only when no usable asset carries an endpoint flag
-    do the remaining assets decide, which keeps the existing reason resolution
-    for genuinely failed/absent evidence.  The returned asset id is the one the
-    value actually came from, so ``source_asset_ids`` stays truthful.
+    Rule A5: only assets that pass the feature gate may pin an endpoint flag.  A
+    failed attempt's leftover ``endpoint_ok`` evidence is not data (negative case
+    A-5/A-7) -- the value is ``None`` and F3 emits ``missing`` instead.  The
+    returned asset id is the one the value actually came from, so
+    ``source_asset_ids`` stays truthful.
     """
 
-    usable = [asset for asset in ts_assets if sources.asset_is_usable(asset)]
-    unusable = [asset for asset in ts_assets if not sources.asset_is_usable(asset)]
-    for asset in (*usable, *unusable):
+    for asset in _structure_assets(ctx, ts_assets):
         evidence = sources.asset_evidence(asset)
         flag = _endpoint_ok_from_evidence(evidence)
         if flag is not None:

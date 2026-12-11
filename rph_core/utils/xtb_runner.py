@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from rph_core.utils.file_io import split_multixyz
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.utils.log_manager import LoggerMixin
 from rph_core.utils.data_types import QCResult, ScanResult, PathSearchResult
 
@@ -241,6 +242,8 @@ class XTBRunner(LoggerMixin):
         Returns:
             QCResult object with optimization results
         """
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.xtb_runner.XTBRunner.optimize", "qc")
         structure = Path(structure)
         if not structure.exists():
             return QCResult(
@@ -472,6 +475,8 @@ class XTBRunner(LoggerMixin):
         return frequencies
 
     def _run_command(self, cmd: List[str], log_file: Optional[Path] = None) -> subprocess.CompletedProcess[str]:
+        # No external program may start without a qc launch permit (plan §11.1).
+        require_launch_permit("utils.xtb_runner.XTBRunner._run_command", "qc")
         try:
             result = subprocess.run(
                 cmd,

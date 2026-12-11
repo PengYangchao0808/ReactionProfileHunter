@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rph-e:schema:literature_graph.v1",
+  "title": "literature_graph.v1",
+  "description": "RPH-E literature graph: verified ChemEx V2 reactions projected into observed-structure nodes and condition/outcome hyperedges. Additive RPH-E object (decision D-008); it does not modify any ChemEx V2 object.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "graph_id",
+    "project_id",
+    "paper_id",
+    "created_at",
+    "hash_algorithm",
+    "source",
+    "nodes",
+    "hyperedges",
+    "exclusions",
+    "digest"
+  ],
+  "properties": {
+    "schema_version": { "const": "literature_graph.v1" },
+    "graph_id": { "type": "string", "pattern": "^lg_[0-9a-f]{24}$" },
+    "project_id": { "type": "string", "minLength": 1 },
+    "paper_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "minLength": 1 },
+    "hash_algorithm": { "const": "rfc8785-jcs+sha-256" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["journal_seq", "journal_last_sha256"],
+      "properties": {
+        "journal_seq": { "type": "integer", "minimum": 0 },
+        "journal_last_sha256": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          ]
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "hyperedges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/hyperedge" }
+    },
+    "exclusions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pending", "flagged", "rejected", "non_verified"],
+      "properties": {
+        "pending": { "type": "integer", "minimum": 0 },
+        "flagged": { "type": "integer", "minimum": 0 },
+        "rejected": { "type": "integer", "minimum": 0 },
+        "non_verified": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "digest": { "$ref": "#/$defs/digest" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "canonical_sha256"],
+      "properties": {
+        "algorithm": { "const": "rfc8785-jcs+sha-256" },
+        "canonical_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "node_kind", "smiles", "observed_roles"],
+      "properties": {
+        "node_id": { "type": "string", "pattern": "^mol_[0-9a-f]{16}$" },
+        "node_kind": { "const": "observed_structure" },
+        "smiles": { "type": "string", "minLength": 1 },
+        "observed_roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": ["substrate", "reagent", "catalyst", "additive", "product", "byproduct", "other"]
+          }
+        }
+      }
+    },
+    "evidence_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "source_id", "anchor", "entry_label"],
+      "properties": {
+        "evidence_id": { "type": "string", "minLength": 1 },
+        "source_id": { "type": ["string", "null"] },
+        "anchor": { "type": "object" },
+        "entry_label": { "type": ["string", "null"] }
+      }
+    },
+    "participants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reactants", "reagents", "products", "unresolved"],
+      "properties": {
+        "reactants": { "type": "array", "items": { "type": "string" } },
+        "reagents": { "type": "array", "items": { "type": "string" } },
+        "products": { "type": "array", "items": { "type": "string" } },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["participant_id", "role", "label"],
+            "properties": {
+              "participant_id": { "type": "string" },
+              "role": { "type": "string" },
+              "label": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "actor_id", "at", "tag"],
+      "properties": {
+        "event_id": { "type": ["string", "null"] },
+        "actor_id": { "type": ["string", "null"] },
+        "at": { "type": ["string", "null"] },
+        "tag": { "type": ["string", "null"] },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "hyperedge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "edge_id",
+        "reaction_id",
+        "version",
+        "status",
+        "decision",
+        "participants",
+        "conditions",
+        "outcomes",
+        "evidence_refs",
+        "source_crop_ids"
+      ],
+      "properties": {
+        "edge_id": { "type": "string", "pattern": "^he_[0-9a-f]{16}$" },
+        "reaction_id": { "type": "string", "minLength": 1 },
+        "entry_label": { "type": ["string", "null"] },
+        "scheme_label": { "type": ["string", "null"] },
+        "template_ref": { "type": ["string", "null"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "status": { "const": "verified" },
+        "decision": { "$ref": "#/$defs/decision" },
+        "participants": { "$ref": "#/$defs/participants" },
+        "conditions": { "type": "object" },
+        "outcomes": { "type": "array", "items": { "type": "object" } },
+        "evidence_refs": { "type": "array", "items": { "$ref": "#/$defs/evidence_ref" } },
+        "source_crop_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

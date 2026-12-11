@@ -7,19 +7,28 @@
 **产物驱动的 DFT 反应机理探索流水线 (S0-S4)**
 
 [![Version](https://img.shields.io/badge/version-4.0.0-blue.svg)](https://github.com/PengYangchao0808/ReactionProfileHunter)
-[![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Code Style](https://img.shields.io/badge/code%20style-agents%20ready-success.svg)](AGENTS.md)
 
 </div>
 
-> **项目统计：** ~50k 行代码，198 个 Python 文件 | **开发指南：** 参见 [AGENTS.md](AGENTS.md) 了解代码规范
+> **项目统计：** 五个 RPH 包（`rph_core`、`rph_e`、`rph_features`、`rph_ml`、`rph_service`，共 247 个 Python 文件）约 10.1 万行第一方产品源码，2026-12-10 按非空、非注释行计量（计入 Tier-0 内核之前），另加三个 Tier-0 内核 | **开发指南：** 参见 [AGENTS.md](AGENTS.md) 了解代码规范
+
+## 首屏速览（First screen）
+
+| 问题 | 回答 |
+|---|---|
+| **这是什么？** | ReactionProfileHunter (RPH) 是产物驱动的 DFT 反应机理流水线（冻结的 V4，S0-S4），也是 V5 后端包的所在仓库：机理（RPH-P）、规划/执行（RPH-C）、特征提取（RPH-F）、标签/训练（RPH-ML）、RPH-E、本地 RPH Service 与三个 Tier-0 内核；它是唯一的科学后端，ACP 是前端。 |
+| **如何安装？** | 在 checkout 内：`pip install -e .`（核心：`rph-p` + `rph-c`）、`pip install -e ".[cli-f]"`、`".[cli-t]"`、`".[service]"`（增加 `rph-serve` 与 `rph-compute`）、`".[v4-legacy]"`、`".[full]"`、`".[test]"`。三个 Tier-0 内核自动打包在内。依赖齐备时，直接克隆、不安装也可运行（`python -m ...` 与 `bin/` 封装会把仓库根目录加入 `sys.path`）。 |
+| **一条受支持的命令**（无需 QC 二进制、无需数据根、无需输入文件） | `python -m rph_service.compute_cli --json capabilities`——在 stdout 上只打印一行 JSON。领域 CLI 示例（仓库自带合成反应图）：`bin/rph-c plan --graph tests/v5_fixtures/planning/synthetic_graph.json --level L2 --out <dir>`。 |
+| **源码归谁所有？** | QCcalc Team（`pyproject.toml` 的 `[project] authors`）；仓库 <https://github.com/PengYangchao0808/ReactionProfileHunter>。 |
 
 ---
 
 ## 项目简介
 
-ReactionProfileHunter (RPH) 是一个**产物驱动**的自动化 DFT 反应机理探索流水线（S0-S4），专注于有机反应的过渡态搜索与几何优化。特征提取与 ML 训练由配套的 `RPH_Postprocess` 包独立完成。
+ReactionProfileHunter (RPH) 是一个**产物驱动**的自动化 DFT 反应机理探索流水线（S0-S4），专注于有机反应的过渡态搜索与几何优化。自第 3/4 轮起，它同时承载本仓库的 V5 层后端包——RPH-E、RPH-P、RPH-C、特征提取（RPH-F：`rph_features/`、`rph-f`）、标签与训练（RPH-ML：`rph_ml/`、`rph-t`）——以及本地 RPH Service，并自 2026-12-10 起包含三个 Tier-0 内核。因此特征提取与 ML 训练是本仓库的一等公民包；V4 时代的外部配套包 `RPH_Postprocess` 已成为历史（见下文"特征提取与 ML 训练"）。
 
 ### 核心功能
 
@@ -36,7 +45,7 @@ ReactionProfileHunter (RPH) 是一个**产物驱动**的自动化 DFT 反应机�
 - 有机反应机理研究（环加成、重排、取代等）
 - 过渡态结构预测与验证
 - 反应数据库构建与高通量筛选
-- 反应性质的机器学习研究（通过 RPH_Postprocess）
+- 反应性质的机器学习研究（特征由本仓库的 `rph-f` / `rph_features` 提取，标签与训练由 `rph-t` / `rph_ml` 完成）
 
 ---
 
@@ -66,9 +75,14 @@ CSV 反应记录 -> S0（机理） -> S1（CENSO-LITE） -> S2（PEB）
                                       S4（M062X OPT + wB97M-V SP）
                                                       |
                                                       v
-                                      RPH_Postprocess（外部）
-                                        -> 特征提取、ML 数据集
+                                      RPH-F / RPH-ML（本仓库内；V4 时代的
+                                        外部 RPH_Postprocess 已成为历史）
+                                        -> 特征（`rph-f`）、ML 数据集（`rph-t`）
 ```
+
+历史说明：V4 时代 S4 之后的步骤由外部配套包 `RPH_Postprocess`（命令 `rph-features extract`）承担。自第 3/4 轮起，
+特征提取与 ML 训练是本仓库的一等公民包（`rph_features/` / `bin/rph-f`、`rph_ml/` / `bin/rph-t`）；
+受支持的命令是下文"V5 第一阶段"与"特征提取与 ML 训练"列出的 V5 命令。
 
 ### 已移除的 V3 功能
 
@@ -115,14 +129,28 @@ ReactionProfileHunter/
 │       ├── v4_checkpoint.py    # V4 基于清单的检查点
 │       ├── qc_jobs.py          # QC 作业规范映射
 │       └── qc_models.py        # QC 数据模型
+├── rph_e/                # RPH-E：文献图、工作区、评审、映射（库）
+├── rph_features/         # RPH-F：本征特征（bin/rph-f）
+├── rph_ml/               # RPH-ML：标签、折划分、训练（bin/rph-t）
+├── rph_service/          # RPH Service：科研数据的唯一写入者（rph-serve、rph-compute）
+├── acp_contracts/        # Tier-0 内核：契约（规范化、crosswalk、遗留哈希包装）
+├── acp_chem_core/        # Tier-0 内核：单位、几何、身份、AtomUID 映射、原子映射处理
+├── acp_qc_io/            # Tier-0 内核：只读 ORCA 文本解析
+├── contracts/            # acp_contracts 的跨语言 schema 源（JSON Schema、向量、crosswalk）
+├── packages/             # 三个内核的分发项目（packages/acp-*）
 ├── bin/                  # CLI 封装（sys.path + main()）
-│   ├── rph_run           # V4 主入口
-│   ├── rph_watch         # WSL 实时状态查看器
-│   └── rph               # 短别名
+│   ├── rph-p, rph-c, rph-f, rph-t   # V5 领域 CLI（安装后为 console script）
+│   ├── rph-serve         # 本地服务（FastAPI/uvicorn，/api/rph/v1）
+│   ├── rph-compute       # ComputePort 命令行（仅离线回放 / dry run）
+│   ├── rph-flow          # 仅限 checkout 的组合脚本（E -> P -> C -> F -> ML）
+│   ├── rph_run           # 冻结的 V4 入口（仅用于复现历史运行）
+│   └── rph_watch         # WSL 实时状态查看器（冻结的 V4）
+│   # 说明：bin/rph 短别名入口已于 2026-12-10 退役（它 import 的 rph_core.orchestrator
+│   # 已随 V3 清理删除，无法运行）；请使用 bin/rph_run 或 python -m rph_core。
 ├── config/               # 运行时配置（唯一数据源）
 │   ├── defaults.yaml     # 所有配置键
 │   └── templates/        # Gaussian .gjf/.com 模板
-├── tests/                # pytest 测试套件（约 82 个文件）
+├── tests/                # pytest 测试套件（扁平布局；见 tests/AGENTS.md）
 │   ├── conftest.py       # 将仓库根目录加入 sys.path
 │   └── fixtures/         # 静态测试数据
 ├── scripts/              # 工具脚本与 CI 工具
@@ -146,7 +174,7 @@ ReactionProfileHunter/
 | 组件 | 要求 |
 |------|------|
 | 操作系统 | Linux（推荐 Ubuntu 20.04+ 或 CentOS 7+） |
-| Python | 3.8 或更高版本 |
+| Python | 3.11 或更高版本（由 `pyproject.toml` 强制） |
 | 内存 | 至少 16 GB（推荐 64 GB） |
 | CPU | 多核处理器（推荐 16 核以上） |
 
@@ -166,10 +194,33 @@ V4 完整运行 S0-S4 需要以下全部软件：
    cd ReactionProfileHunter
    ```
 
-2. **安装 Python 依赖（若已配置打包文件）**
+2. **以可编辑模式安装包（Python 3.11+）**。每个命令行入口有独立的依赖档位，领域 CLI 不需要整套
+   Web/ML 依赖即可运行：
    ```bash
-   pip install -e .
+   pip install -e .                 # 核心：rph-p + rph-c
+   pip install -e ".[cli-f]"        # + rph-f（pandas/pyarrow 表格）
+   pip install -e ".[cli-t]"        # + rph-t（pandas/pyarrow/scikit-learn/openpyxl）
+   pip install -e ".[service]"      # + rph-serve、rph-compute 及全部科研命令
+   pip install -e ".[v4-legacy]"    # 冻结 V4 入口的依赖（在 checkout 内运行 bin/rph_run；不导出）
+   pip install -e ".[full]"         # 完整运行依赖（拆分前的完整安装）
+   pip install -e ".[test]"         # + pytest（可与其他档位组合）
    ```
+
+   推荐使用可编辑安装：流水线按仓库位置解析 `config/defaults.yaml`，因此仓库目录必须是执行位置；
+   安装后的 CLI 可显式传入 `--config`。`pip install -r requirements.txt`（不安装打包元数据）仍然可用，
+   该文件由基础依赖与 `[full]` + `[test]` 档位生成。
+
+   安装的发行版名为 `reaction-profile-hunter`，提供 `rph_core`、`rph_e`、`rph_features`、
+   `rph_ml`、`rph_service` 五个包与三个 Tier-0 内核（`acp_contracts`、`acp_chem_core`、
+   `acp_qc_io`；由同一份源码自动打包，无需单独安装），以及 `rph-p`、`rph-c`、`rph-f`、`rph-t`、
+   `rph-serve`、`rph-compute`
+   命令行入口（后两者的依赖由 `[service]` 档位提供；`rph_benchmark/` 为仓库内部基准，不随包发布）。`bin/rph-flow` 是**仅限 checkout** 的
+   组合入口：它不是安装后的 console script，必须在仓库内以 `python bin/rph-flow ...` 运行。
+
+   C-3 规则：`rph-p`、`rph-c`、`rph-f`、`rph-t` 与 `bin/rph-flow` 拒绝写入由运行中
+   `rph-serve` 持有的数据根（`forbidden_writer`，退出码 2）；临时开发目录仍可写。该检查位于
+   `rph_core/utils/write_guard.py`，不依赖 Web 框架。ComputePort（`rph-compute`）使用自己的
+   退出类别 0-5：同一条件（`WriteForbidden`）在那里映射为退出码 **5**，而不是 2（见下文"ComputePort"）。
 
 3. **配置量子化学软件路径**
 
@@ -259,7 +310,7 @@ if result.get("success"):
 | 方式 | 命令 | 说明 |
 |------|------|------|
 | CLI 脚本 | `bin/rph_run --csv <file> --rx-id <id> --output <dir>` | 自动将仓库根目录加入 sys.path |
-| 短别名 | `bin/rph --csv <file> --rx-id <id> --output <dir>` | 与 rph_run 功能相同 |
+| 已退役 | `bin/rph`（原 V4 短别名） | 2026-12-10 退役：原实现 import 已删除的 `rph_core.orchestrator`；请使用 `bin/rph_run` |
 | Python 模块 | `python -m rph_core --csv <file> --rx-id <id> --output <dir>` | 相同参数，依赖 Python 路径 |
 | 程序化调用 | `V4Orchestrator().run()` | 完全控制，返回 dict |
 
@@ -303,7 +354,7 @@ pipeline.result.json -- 最终摘要
 | S1 清单 | S2 | `selected.xyz`、构象能量 |
 | S2 清单 | S3 | `peb_peak`（TS 初猜）、`intermediate_seed`、forming_bonds（XYZ 索引） |
 | S3 清单 | S4 | 每结构 opt/sp/freq 结果、opt_xyz、状态、usable_for_ml |
-| S4 清单 | RPH_Postprocess | 高精度能量、优化几何、频率数据 |
+| S4 清单 | 历史：外部 `RPH_Postprocess`（V4 时代） | 高精度能量、优化几何、频率数据。当前受支持的仓库内特征路径是 V5 路径（RPH-F 的 `bin/rph-f extract` 读取 `qc_asset.v1.json` 资产），见下文"特征提取与 ML 训练" |
 
 ### 理论协议
 
@@ -394,22 +445,27 @@ Output/RXN_000001/
 │       └── sp/
 ```
 
-### 特征提取（外部）
+### 特征提取与 ML 训练（本仓库内）
 
-特征提取不属于 RPH V4 流水线。由配套的 `RPH_Postprocess` 包处理，它消费 S4 清单并生成 ML 就绪的特征数据集。
-
-在 RPH 完成后运行：
+自第 3/4 轮起，特征提取与标签/训练是本仓库的一等公民包：RPH-F（`rph_features/`、`bin/rph-f`）与
+RPH-ML（`rph_ml/`、`bin/rph-t`）。它们读取 V5 交换文件（`reaction_graph.v1.json`、`qc_asset.v1.json`、
+`observations.parquet`），因此不需要单独的软件包，也不需要外部配套包：
 
 ```bash
-rph-features extract --rph-run ./Output/RXN_000001 --output ./Output/RXN_000001/S4_Data
+bin/rph-f extract --graph <reaction_graph.v1.json> --assets <qc_asset.v1.json> --out <dir>
+bin/rph-t import-workbook --workbook <workbook.xlsx> --out <dir>
+bin/rph-t fit     --observations <observations.parquet> --features <feature-dir> --out <dir>
 ```
 
-RPH_Postprocess 生成：
-- `features_raw.csv` - 所有提取的特征
-- `features_mlr.csv` - ML 就绪特征矩阵
-- `feature_meta.json` - 溯源和配置元数据
+`rph-f extract` 写出 `features.v1.json`、`feature_provenance.v1.json` 以及
+`species_features.parquet` / `path_features.parquet` / `pair_features.parquet` 表；`rph-t` 写出
+`observations.parquet`、折分配与折外预测表、`coverage.v1.json` 与 `models.v1.json`
+（见下文"V5 第一阶段"及 [`AGENTS.md`](AGENTS.md) 的"Final architecture"）。
 
-这种分离使 RPH 专注于 DFT 计算，而 RPH_Postprocess 处理所有后期分析。
+历史说明：V4 时代这些步骤交给外部配套包 `RPH_Postprocess`（命令
+`rph-features extract --rph-run <run> --output <dir>`，产物为
+`features_raw.csv` / `features_mlr.csv` / `feature_meta.json`）。该配套包不属于本仓库，
+也不再是受支持的路径；受支持的是上面的命令。
 
 ### V5 第一阶段 — 硝酮 [3+2] 全表机理计算与训练
 
@@ -445,6 +501,82 @@ python scripts/v5/m0_demo.py --out .v5_local/m0_demo
 （计划）、[`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md)
 （交换格式）、[`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md)
 （实现状态与 M0 验证）。
+
+### Tier-0 内核（runbook T04）
+
+三个导入包位于仓库根目录，与 `rph_core`、`rph_e`、`rph_features`、`rph_ml`、`rph_service` 并列，
+因此纯 checkout 无需安装即可使用（`python -m ...` 与 `bin/` 封装都能看到它们）。它们承载的是
+**搬移过来的**既有纯函数——不引入新化学，不做重新哈希。
+
+| 内核 | 是什么 |
+|---|---|
+| `acp_contracts/` | 契约：具名规范化算法 `acp.canonical-json.v1+sha256`、数据驱动的遗留 ID/状态 crosswalk、生成的 Pydantic 模型，以及逐字复现三种 LEGACY 算法（JCS / V5 canonical / service sorted JSON）的具名包装。既有 ID 与摘要绝不重新哈希。 |
+| `acp_chem_core/` | 化学与几何：CODATA 2018 单位、三维几何（Kabsch，默认 `allow_reflection=False`）、六级身份（`charge=None` / `multiplicity=None` 保持为 `None`）、AtomUID <-> 源位置 <-> XYZ 的可逆映射、纯原子映射处理。RDKit 只在 `acp_chem_core.topology` 中导入。 |
+| `acp_qc_io/` | 只读 ORCA 文本解析：每个解析器返回 `ParseResult[T]`，带 `parse_state`（`complete` / `partial` / `failed`）、`source_sha256`、诊断与终止证据。截断或缺失的段落绝不会伪造 `0.0` / `None` 成功；热化学必须显式给出 `ThermoProtocol`；解析器从不给出科学裁决。 |
+
+- **纯净度。** 内核不导入任何 `rph_*` 包，也不使用 `subprocess`、`sqlite3`、`argparse` / `click`、
+  环境变量、`print`、网络或相对父目录路径。分层门禁允许的内核间依赖只有
+  `acp_chem_core -> acp_contracts` 与 `acp_qc_io -> acp_contracts` / `acp_chem_core`，
+  且各自在自己的 `pyproject.toml` 中声明。领域包可以导入内核，反向绝不成立。
+  由 `tests/test_kernel_layering.py` 与各内核自己的纯净度测试共同强制。
+- **位置。** `packages/acp-contracts/`、`packages/acp-chem-core/`、`packages/acp-qc-io/` 是三个
+  可独立构建的分发项目（`pyproject.toml`，其中 `package-dir = {"" = "../.."}`，以及 README、测试）；
+  跨语言 schema 源是 `contracts/`（JSON Schema、黄金向量、
+  `crosswalk/legacy-status-crosswalk.v1.json`）。根发行版
+  （`pip install reaction-profile-hunter`）从这同一份源码打包三个内核。独立内核 **sdist 目前
+  不是受支持的产物**（仅 wheel）。模块与函数名见 `packages/<name>/README.md`。
+- **测试**（各内核自己的套件；根目录 `tests/` 套件不收集它们，只保留分层门禁）：
+
+  ```bash
+  python -m pytest -q packages/acp-contracts/tests
+  python -m pytest -q packages/acp-chem-core/tests
+  python -m pytest -q packages/acp-qc-io/tests
+  ```
+
+### ComputePort（runbook T06）
+
+`rph-compute`（console script `rph_service.compute_cli:main`，checkout 封装 `bin/rph-compute`，
+也可 `python -m rph_service.compute_cli`）是 RPH Service 控制面的协议前端：六个命令
+`capabilities` / `status` / `collect` / `submit` / `resume` / `cancel`。
+
+- **仅离线回放与 dry run。** `real` 被拒绝（退出类别 2）；ComputePort 没有通往真实计算的许可路径，
+  `rph-compute` 自身从不启动计算任务。
+- **唯一写入口。** 每次状态变更都经 `rph_service.application.execute_command`；一个静态提供方
+  （`rph-c`），无回退。按 `request_id` 幂等：同一载荷重放已记录的结果，同一 id 配不同载荷即为冲突
+  （退出类别 2）。
+- **信封。** `--json` 在 stdout 上只打印一行 JSON，含七个顶层键（`schema_version`、`command`、`ok`、
+  `exit_code`、`error`、`request_id`、`data`）；日志走 stderr。
+- **进程内 CLI 是短寿命的单写入者。** `rph-serve` 持有数据根期间，`submit` / `resume` / `cancel`
+  返回退出码 4（请改用 HTTP）；`status` / `collect` 以只读方式工作，可与运行中的服务并存。
+- **HTTP。** `POST /api/rph/v1/compute` 与 `GET /api/rph/v1/compute/capabilities`，
+  位于与其余 `/api/rph/v1` 相同的 FastAPI 接口上；HTTP 状态码跟随退出类别
+  （0 -> 200、1 -> 500、2 -> 400（特定错误码为 401 / 403 / 404 / 409）、3 -> 422、4 -> 503、5 -> 410）。
+
+```bash
+# 无需数据根、无需输入文件、无需 QC 二进制
+python -m rph_service.compute_cli --json capabilities
+
+# 其余五个命令面向某个服务数据根
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> \
+    submit --request-id req-1 --capability-id qc.geometry_opt@L2 --execution-mode dry_run --graph graph.json
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> status --request-id req-1
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> collect --request-id req-1
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> \
+    cancel --request-id stop-1 --run-id req-1 --reason "..."
+```
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 命令已被处理——**不等于**"科学上通过"（结果在 `data` 中） |
+| 1 | 程序错误（保留日志，不要自动重试） |
+| 2 | 契约或参数错误（JSON 无效、未知命令/能力、被拒绝的执行模式、请求冲突） |
+| 3 | 科学校验失败；禁止自动重试 |
+| 4 | 暂时的外部故障（数据根被占用、数据库被锁）：可用同一 `request_id` 重试 |
+| 5 | 退役写入者的写操作被禁止（`WriteForbidden`）。领域 CLI `rph-p` / `rph-c` / `rph-f` / `rph-t` / `rph-flow` 在同一条件下仍为退出码 2。 |
+
+`rph-compute` 随 `[service]` 档位安装（其写命令会触达 F/ML API）；`capabilities` 这一条命令
+本身在基础依赖上即可运行。实施记录：
+[`docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md`](docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md)。
 
 ---
 
@@ -708,6 +840,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md`](docs/RPH_POST_STAGE1_RESEARCH_ROADMAP.md) | V5 之后的科学研究大纲：WP0–WP10 工作包、H1–H6 假设、M0–M6 阶段门与 Phorbol 前瞻验证 |
 | [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | 五模块 Agent 架构开发总纲：E/P/C/F/M 边界、六条铁律、三级物理方程 IR、Orchestrator 与 Blackboard |
 | [`docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md`](docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md) | RPH-P V5.2 开发方案：极简反应分类、核心竞争图、有效终态数学模型、残差驱动递归计算与 `rph-p/5.2` 契约 |
+| [`docs/CLI_SERVICE_INDEPENDENCE_2026-12-10.md`](docs/CLI_SERVICE_INDEPENDENCE_2026-12-10.md) | CLI / Service 依赖倒置、安装档位与入口裁定（2026-12-10） |
+| [`docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md`](docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md) | 三个 Tier-0 内核与 ComputePort 的实施记录（2026-12-10） |
 
 ---
 

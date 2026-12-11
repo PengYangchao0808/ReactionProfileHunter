@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""rph-compute: ComputePort command line (offline replay / dry run only; never real QC).
+
+Thin wrapper matching ``bin/rph-serve``: insert the repo root on ``sys.path`` and
+delegate to :func:`rph_service.compute_cli.main`.
+
+ComputePort (runbook T06) has six commands -- ``capabilities``, ``status``, ``collect``,
+``submit``, ``resume``, ``cancel`` -- and its own exit classes 0-5 (0 command succeeded,
+1 program error, 2 contract/parameter error, 3 science validation failed, 4 transient
+external failure, 5 retired-writer write forbidden).  Every state-changing command goes
+through ``rph_service.application.execute_command``; ``real`` execution is refused.
+"""
+
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from rph_service.compute_cli import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -162,6 +162,31 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _declared_int(value: Any, *, label: str) -> tuple[int | None, str | None]:
+    """Validate one declared ``charge``/``multiplicity`` field.
+
+    Returns ``(value, problem)``: ``None``/``None`` for an explicit null,
+    ``(int, None)`` for a valid integer, and ``(None, message)`` for anything
+    else (a null identity is legal; a non-integer declaration is not).
+    """
+
+    if value is None:
+        return None, None
+    if isinstance(value, bool):
+        return None, f"declared {label} must be an integer or null, got {value!r}"
+    if isinstance(value, int):
+        return int(value), None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None, f"declared {label} must be an integer or null, got {value!r}"
+        return int(value), None
+    text = str(value).strip()
+    digits = text[1:] if text[:1] in ("+", "-") else text
+    if digits.isdigit():
+        return int(text), None
+    return None, f"declared {label} must be an integer or null, got {value!r}"
+
+
 def _scope(*parts: str) -> str:
     return ":".join(str(part) for part in parts)
 
@@ -217,6 +242,26 @@ def _element_isotope_counts(molecule_obj: Chem.Mol) -> dict[str, int]:
 
 def _radical_electrons(molecule_obj: Chem.Mol) -> int:
     return sum(int(atom.GetNumRadicalElectrons()) for atom in molecule_obj.GetAtoms())
+
+
+def _declared_charge_total(species_payloads: Sequence[Mapping[str, Any]]) -> int | None:
+    """Sum the declared charges, or ``None`` when any declaration is unresolved.
+
+    Identity null semantics (design section 6.5): a null charge means "not
+    resolved", so a declared-charge comparison must be skipped rather than
+    silently summing it as neutral.
+    """
+
+    total = 0
+    for payload in species_payloads:
+        raw = payload.get("charge")
+        if raw is None:
+            return None
+        try:
+            total += int(raw)
+        except (TypeError, ValueError):
+            return None
+    return total
 
 
 def _combine_molecules(molecules: Sequence[Chem.Mol]) -> Chem.Mol:
@@ -399,28 +444,31 @@ def _check_species(state: _State, species_payload: Mapping[str, Any]) -> None:
         state.fail(CHECK_SPECIES_IDENTITY, scope=scope, message="cannot verify identity without a parsable SMILES")
         return
     natoms = mol.GetNumAtoms()
-    charge = species_payload.get("charge")
-    multiplicity = species_payload.get("multiplicity")
-    try:
-        charge_int = int(charge)
-    except (TypeError, ValueError):
-        charge_int = 0
-    try:
-        multiplicity_int = int(multiplicity)
-    except (TypeError, ValueError):
-        multiplicity_int = 1
+    charge_int, charge_problem = _declared_int(species_payload.get("charge"), label="charge")
+    multiplicity_int, multiplicity_problem = _declared_int(
+        species_payload.get("multiplicity"), label="multiplicity"
+    )
 
-    # identity
-    expected_id = models.species_id_for(smiles, charge_int, multiplicity_int)
-    if expected_id == species_id:
-        state.ok(CHECK_SPECIES_IDENTITY, scope=scope, message="species_id matches canonical smiles/charge/multiplicity")
-    else:
+    # identity (identity null semantics: an undeclared charge/spin enters the
+    # content identity as ``null``; it is never silently folded into 0/1)
+    identity_problems = [item for item in (charge_problem, multiplicity_problem) if item]
+    if identity_problems:
         state.fail(
             CHECK_SPECIES_IDENTITY,
             scope=scope,
-            message="species_id is not the content identity of the declared species",
-            details={"declared": species_id, "expected": expected_id},
+            message="cannot verify the species identity: " + "; ".join(identity_problems),
         )
+    else:
+        expected_id = models.species_id_for(smiles, charge_int, multiplicity_int)
+        if expected_id == species_id:
+            state.ok(CHECK_SPECIES_IDENTITY, scope=scope, message="species_id matches canonical smiles/charge/multiplicity")
+        else:
+            state.fail(
+                CHECK_SPECIES_IDENTITY,
+                scope=scope,
+                message="species_id is not the content identity of the declared species",
+                details={"declared": species_id, "expected": expected_id},
+            )
 
     # canonical SMILES
     try:
@@ -454,36 +502,54 @@ def _check_species(state: _State, species_payload: Mapping[str, Any]) -> None:
         )
 
     # charge
-    try:
-        actual_charge = molecule.formal_charge(smiles)
-    except ValueError:  # pragma: no cover
-        actual_charge = 0
-    if actual_charge == charge_int:
-        state.ok(CHECK_SPECIES_CHARGE, scope=scope, message="declared charge matches the SMILES")
-    else:
-        state.fail(
+    if charge_problem is not None:
+        state.fail(CHECK_SPECIES_CHARGE, scope=scope, message=charge_problem)
+    elif charge_int is None:
+        state.skip(
             CHECK_SPECIES_CHARGE,
             scope=scope,
-            message="declared charge does not match the SMILES formal charge",
-            details={"declared": charge_int, "recomputed": actual_charge},
+            message="charge is not declared (null identity; real dispatch is gated by rule A4)",
         )
+    else:
+        try:
+            actual_charge = molecule.formal_charge(smiles)
+        except ValueError:  # pragma: no cover
+            actual_charge = 0
+        if actual_charge == charge_int:
+            state.ok(CHECK_SPECIES_CHARGE, scope=scope, message="declared charge matches the SMILES")
+        else:
+            state.fail(
+                CHECK_SPECIES_CHARGE,
+                scope=scope,
+                message="declared charge does not match the SMILES formal charge",
+                details={"declared": charge_int, "recomputed": actual_charge},
+            )
 
     # multiplicity vs radical electrons (frozen convention: multiplicity 1 for
     # closed-shell species; a multiplet must have unpaired electrons)
-    radicals = _radical_electrons(mol)
-    if radicals == 0:
-        valid_multiplicity = multiplicity_int == 1
-    else:
-        valid_multiplicity = multiplicity_int == radicals + 1
-    if valid_multiplicity:
-        state.ok(CHECK_SPECIES_MULTIPLICITY, scope=scope, message="multiplicity is consistent with the spin state")
-    else:
-        state.fail(
+    if multiplicity_problem is not None:
+        state.fail(CHECK_SPECIES_MULTIPLICITY, scope=scope, message=multiplicity_problem)
+    elif multiplicity_int is None:
+        state.skip(
             CHECK_SPECIES_MULTIPLICITY,
             scope=scope,
-            message="multiplicity is inconsistent with the unpaired electrons in the SMILES",
-            details={"declared": multiplicity_int, "radical_electrons": radicals},
+            message="multiplicity is not declared (null identity; real dispatch is gated by rule A4)",
         )
+    else:
+        radicals = _radical_electrons(mol)
+        if radicals == 0:
+            valid_multiplicity = multiplicity_int == 1
+        else:
+            valid_multiplicity = multiplicity_int == radicals + 1
+        if valid_multiplicity:
+            state.ok(CHECK_SPECIES_MULTIPLICITY, scope=scope, message="multiplicity is consistent with the spin state")
+        else:
+            state.fail(
+                CHECK_SPECIES_MULTIPLICITY,
+                scope=scope,
+                message="multiplicity is inconsistent with the unpaired electrons in the SMILES",
+                details={"declared": multiplicity_int, "radical_electrons": radicals},
+            )
 
     # stereo_defined flag (frozen: canonical isomeric != canonical non-isomeric)
     try:
@@ -1072,19 +1138,18 @@ def _replay_step(
                 f"applying charge_changes breaks valence/sanitisation: {exc}"
             )
         return result
-    declared_charge = 0
-    for species_id in product_ids:
-        payload = species_by_id.get(species_id) or {}
-        try:
-            declared_charge += int(payload.get("charge") or 0)
-        except (TypeError, ValueError):
-            declared_charge += 0
-    replayed_charge = int(Chem.GetFormalCharge(replayed))
-    if replayed_charge != declared_charge:
-        result.charge_issues.append(
-            f"replayed product carries total charge {replayed_charge} but the declared "
-            f"product carries {declared_charge}"
-        )
+    # Identity null semantics: a declared-null product charge skips the
+    # declared-vs-replayed comparison instead of treating null as neutral.
+    declared_charge = _declared_charge_total(
+        [species_by_id.get(species_id) or {} for species_id in product_ids]
+    )
+    if declared_charge is not None:
+        replayed_charge = int(Chem.GetFormalCharge(replayed))
+        if replayed_charge != declared_charge:
+            result.charge_issues.append(
+                f"replayed product carries total charge {replayed_charge} but the declared "
+                f"product carries {declared_charge}"
+            )
 
     product_mols: list[Chem.Mol] = []
     for species_id in product_ids:

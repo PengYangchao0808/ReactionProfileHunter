@@ -1,0 +1,248 @@
+{
+  "schema_version": "legacy-status-crosswalk.v1",
+  "description": "Formal ID/status crosswalk (runbook T04-A, closing blocker B11). Data, not code: acp_contracts.crosswalk evaluates this table. It maps legacy status literals of the existing systems onto the orthogonal axes of states.v1. The rules are: (1) legacy statuses of different systems are never interchangeable by name; (2) a record without complete reviewer + time + content hash + event evidence is `unreviewed` and keeps its old status only in legacy_provenance; (3) a historical dry_run / skeleton / unknown asset is never `real`; (4) an execution that completed is never thereby scientifically validated. No legacy-status-crosswalk.v0.json exists in this checkout, so this v1 table was derived from the runbook rules and the source literals cited per source; it was NOT reconciled against a T03 v0 table.",
+  "canonical_axes": {
+    "lifecycle_stage": ["draft", "in_review", "decided"],
+    "review_verdict": ["unreviewed", "flagged", "verified", "rejected"],
+    "execution_state": ["pending", "running", "completed", "failed", "cancelled", "skipped", "unknown"],
+    "validation_state": ["not_run", "incomplete", "passed", "failed"],
+    "execution_mode": ["real", "dry_run", "skeleton", "unknown"]
+  },
+  "evidence_slots": ["reviewer", "reviewed_at", "content_sha256", "event_id"],
+  "rules": [
+    "A legacy status is mapped only by a rule of its own source system. No two systems share a rule, however similar the literals look.",
+    "Review evidence is complete only when reviewer, reviewed_at, content_sha256 and event_id are all present and well-formed.",
+    "Without complete evidence a review record is lifecycle_stage=draft / review_verdict=unreviewed, whatever its legacy status says.",
+    "A legacy literal no rule covers maps fail-closed: unreviewed for review records, unknown / not_run for computation records, with the note unmapped_legacy_status.",
+    "execution_mode is `real` only when the legacy record literally says `real` under an explicit rule; dry_run, skeleton, an absent mode and an unrecognized value are never upgraded.",
+    "execution_state=completed never implies validation_state=passed."
+  ],
+  "non_interchangeable": ["chemex_v2.verified", "chemex_v1.human_confirmed", "acp_studio.accepted", "litscout.ACCEPTED"],
+  "sources": [
+    {
+      "source_system": "chemex_v2",
+      "kind": "review",
+      "description": "ChemEx V2 / RPH-E reaction review status (`status` on a Reaction row).",
+      "status_field": "status",
+      "known_statuses": ["pending", "verified", "flagged", "rejected"],
+      "evidence_fields": {
+        "reviewer": "last_decision.actor_id",
+        "reviewed_at": "last_decision.at",
+        "content_sha256": "content_sha256",
+        "event_id": "last_decision.event_id"
+      },
+      "evidence_notes": {
+        "content_sha256": "Not carried by the frozen V2 Reaction row. The exporter supplies the `rfc8785-jcs+sha-256` digest of the decided content version; the V2 ReviewEvent binds the decision to its base version through baseline_sha256. Without it the record is unreviewed."
+      },
+      "source_refs": [
+        "RPH/rph_e/workspace/native_ingest.py:41",
+        "RPH/rph_e/contracts/v2/schemas/model.reaction.schema.json:133",
+        "RPH/rph_e/review/operations.py:266",
+        "RPH/rph_e/contracts/v2/schemas/model.review-event.schema.json:54"
+      ],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "chemex_v1",
+      "kind": "review",
+      "description": "ChemEx DSH V1 review package status (`status` on an experiment or an outcome row).",
+      "status_field": "status",
+      "known_statuses": ["machine", "imported", "needs_review", "human_confirmed", "human_rejected"],
+      "human_guard": {"field": "actor", "equals": "human"},
+      "evidence_fields": {
+        "reviewer": "actorId",
+        "reviewed_at": "createdAt",
+        "content_sha256": "content_sha256",
+        "event_id": "eventId"
+      },
+      "evidence_notes": {
+        "reviewer": "Taken from the V1 ReviewEvent that decided the target; an event whose actor is not `human` is not human evidence.",
+        "content_sha256": "V1 carries no content digest; the exporter supplies the digest of the confirmed content version. Without it the record is unreviewed."
+      },
+      "source_refs": [
+        "dsh-plugin-chemdata/contracts/review-package.schema.json:133",
+        "dsh-plugin-chemdata/contracts/review-package.schema.json:160",
+        "dsh-plugin-chemdata/contracts/review-event.schema.json:30"
+      ],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "litscout",
+      "kind": "review",
+      "description": "LitScout paper screening state (`status` on a papers row). It classifies a PAPER for the discovery layer; it is not a review of extracted reaction content.",
+      "status_field": "status",
+      "known_statuses": ["DISCOVERED", "PENDING", "ANCHOR", "ACCEPTED", "EXCLUDED"],
+      "evidence_fields": {"reviewer": null, "reviewed_at": null, "content_sha256": null, "event_id": null},
+      "evidence_notes": {
+        "reviewer": "The screening state carries no reviewer identity, time stamp, content digest or event id. Every LitScout state therefore maps to unreviewed."
+      },
+      "source_refs": ["lit-scout/scripts/db.py:90", "lit-scout/scripts/db.py:91"],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "acp_studio",
+      "kind": "review",
+      "description": "ACP Studio IndexedDB asset review state (browser-local store acp-studio-assets-v1).",
+      "status_field": null,
+      "known_statuses": ["accepted", "changesRequested"],
+      "evidence_fields": {"reviewer": "reviewer", "reviewed_at": "reviewed_at", "content_sha256": "content_sha256", "event_id": "event_id"},
+      "evidence_notes": {
+        "reviewer": "Adapter-supplied under the canonical slot names. The Studio carrier field names and the status field were NOT read in this checkout (the Studio source tree is not available here); the literals come from the T00 writer registry."
+      },
+      "source_refs": ["research/audits/acp-v3-t00-20261209/WRITER_REGISTRY.yaml:204"],
+      "source_verified": "cited_only"
+    },
+    {
+      "source_system": "rph_mechanism",
+      "kind": "review",
+      "description": "RPH-P mechanism review status (`mechanism_review_status` of a projected reaction graph).",
+      "status_field": "mechanism_review_status",
+      "known_statuses": ["machine_candidate", "human_approved"],
+      "evidence_fields": {"reviewer": "reviewer", "reviewed_at": "reviewed_at", "content_sha256": "content_sha256", "event_id": "event_id"},
+      "evidence_notes": {
+        "reviewer": "Adapter-supplied: no command in this tree produces human_approved (decision D-013), so no native evidence carrier exists yet."
+      },
+      "source_refs": [
+        "RPH/rph_core/v5/mechanism/minimal/models.py:125",
+        "RPH/rph_service/projections.py:685"
+      ],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "rph_core_v5.asset",
+      "kind": "computation",
+      "description": "RPH-C computation asset entry (`status` lifecycle status, `execution_mode`).",
+      "status_field": "status",
+      "known_statuses": ["pending", "running", "done", "failed", "missing", "superseded", "skipped"],
+      "source_refs": [
+        "RPH/rph_core/v5/contracts.py:152",
+        "RPH/rph_core/v5/contracts.py:181",
+        "RPH/rph_core/v5/contracts.py:183",
+        "RPH/rph_core/v5/planning/runner.py:511"
+      ],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "rph_core_v5.integrity",
+      "kind": "computation",
+      "description": "RPH-C integrity status of one asset entry in integrity_report.v1 (rule A7: files present and hash-matching, normal termination).",
+      "status_field": "status",
+      "known_statuses": ["verified", "failed", "legacy_unverified", "not_real"],
+      "source_refs": ["RPH/rph_core/v5/planning/integrity.py:57"],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "rph_service.command",
+      "kind": "computation",
+      "description": "RPH Service operation-log status of a command.",
+      "status_field": "status",
+      "known_statuses": ["accepted", "running", "succeeded", "failed"],
+      "source_refs": [
+        "RPH/rph_service/application.py:63",
+        "RPH/rph_service/application.py:62",
+        "RPH/rph_service/errors.py:37"
+      ],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "pes2ts.execution_record",
+      "kind": "computation",
+      "description": "PES2TS ExecutionRecord status.",
+      "status_field": "status",
+      "known_statuses": ["queued", "running", "completed", "failed", "cancelled"],
+      "source_refs": ["PES2TS/pes2ts_core/contracts/core.py:27"],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "pes2ts.validation_result",
+      "kind": "computation",
+      "description": "PES2TS ValidationResult status (the source of the canonical validation_state values).",
+      "status_field": "status",
+      "known_statuses": ["not_run", "incomplete", "passed", "failed"],
+      "source_refs": ["PES2TS/pes2ts_core/contracts/core.py:30"],
+      "source_verified": "read"
+    },
+    {
+      "source_system": "compute_port.policy",
+      "kind": "computation",
+      "description": "Requested execution mode of a ComputePort request (execution_policy.execution_mode of a ComputeSpec).",
+      "status_field": null,
+      "known_statuses": [],
+      "source_refs": ["research/audits/acp-v3-t00-20261209/COMPUTE_PORT_MAPPING.md:114"],
+      "source_verified": "read"
+    }
+  ],
+  "review_rules": [
+    {"id": "chemex_v2.pending", "source_system": "chemex_v2", "legacy_status": "pending", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "No human decision is recorded."},
+    {"id": "chemex_v2.verified", "source_system": "chemex_v2", "legacy_status": "verified", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "verified"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Produced by the human-only verify operation (literature.verify needs a trusted human reviewer). The literal `verified` alone is not evidence: the record must carry reviewer, time, content digest and event id."},
+    {"id": "chemex_v2.flagged", "source_system": "chemex_v2", "legacy_status": "flagged", "decision_kind": "non_final", "with_complete_evidence": {"lifecycle_stage": "in_review", "review_verdict": "flagged"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "A flag records a decision tag; agents may flag through literature.patch, so it is never a final verdict."},
+    {"id": "chemex_v2.rejected", "source_system": "chemex_v2", "legacy_status": "rejected", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "rejected"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Produced by the human-only reject operation."},
+    {"id": "chemex_v1.machine", "source_system": "chemex_v1", "legacy_status": "machine", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Machine extraction."},
+    {"id": "chemex_v1.imported", "source_system": "chemex_v1", "legacy_status": "imported", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Imported from a file; not reviewed."},
+    {"id": "chemex_v1.needs_review", "source_system": "chemex_v1", "legacy_status": "needs_review", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Review requested, no decision recorded."},
+    {"id": "chemex_v1.human_confirmed", "source_system": "chemex_v1", "legacy_status": "human_confirmed", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "verified"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Written by the DSH V1 store, a different writer and content model from V2. It is not ChemEx V2 `verified`; it maps to `verified` only through its own evidence."},
+    {"id": "chemex_v1.human_rejected", "source_system": "chemex_v1", "legacy_status": "human_rejected", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "rejected"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Human rejection in the V1 store."},
+    {"id": "litscout.DISCOVERED", "source_system": "litscout", "legacy_status": "DISCOVERED", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Paper discovered, not screened."},
+    {"id": "litscout.PENDING", "source_system": "litscout", "legacy_status": "PENDING", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Screening pending."},
+    {"id": "litscout.ANCHOR", "source_system": "litscout", "legacy_status": "ANCHOR", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Anchor paper of the discovery layer; not a content review."},
+    {"id": "litscout.ACCEPTED", "source_system": "litscout", "legacy_status": "ACCEPTED", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Paper-level screening acceptance counted toward the original-research target. It can be assigned by a label projection (DIRECT maps to ACCEPTED) and is never a review of extracted reaction content. ACCEPTED is not verified."},
+    {"id": "litscout.EXCLUDED", "source_system": "litscout", "legacy_status": "EXCLUDED", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Paper excluded from the literature set; not a rejection of reviewed content."},
+    {"id": "acp_studio.accepted", "source_system": "acp_studio", "legacy_status": "accepted", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "verified"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "A browser-local state. It maps to `verified` only when the export carries reviewer, time, content digest and event id; the literal `accepted` is not ChemEx V2 `verified`."},
+    {"id": "acp_studio.changesRequested", "source_system": "acp_studio", "legacy_status": "changesRequested", "decision_kind": "non_final", "with_complete_evidence": {"lifecycle_stage": "in_review", "review_verdict": "flagged"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Changes requested; a non-final decision."},
+    {"id": "rph_mechanism.machine_candidate", "source_system": "rph_mechanism", "legacy_status": "machine_candidate", "decision_kind": "none", "with_complete_evidence": null, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "Machine-projected mechanism."},
+    {"id": "rph_mechanism.human_approved", "source_system": "rph_mechanism", "legacy_status": "human_approved", "decision_kind": "final", "with_complete_evidence": {"lifecycle_stage": "decided", "review_verdict": "verified"}, "without_complete_evidence": {"lifecycle_stage": "draft", "review_verdict": "unreviewed"}, "note": "May only be produced by a human command (D-013); no such command exists in this tree yet, so today the record carries no evidence."}
+  ],
+  "execution_state_rules": [
+    {"id": "rph_core_v5.asset.pending", "source_system": "rph_core_v5.asset", "legacy_status": "pending", "execution_state": "pending", "note": "Planned, nothing executed yet."},
+    {"id": "rph_core_v5.asset.running", "source_system": "rph_core_v5.asset", "legacy_status": "running", "execution_state": "running"},
+    {"id": "rph_core_v5.asset.done", "source_system": "rph_core_v5.asset", "legacy_status": "done", "execution_state": "completed", "note": "The engine finished and the declared bytes are there (rule A7). Not a validation verdict."},
+    {"id": "rph_core_v5.asset.failed", "source_system": "rph_core_v5.asset", "legacy_status": "failed", "execution_state": "failed"},
+    {"id": "rph_core_v5.asset.skipped", "source_system": "rph_core_v5.asset", "legacy_status": "skipped", "execution_state": "skipped", "note": "Deliberately not run (lease busy, optional obligation)."},
+    {"id": "rph_core_v5.asset.missing", "source_system": "rph_core_v5.asset", "legacy_status": "missing", "execution_state": "unknown", "note": "A lifecycle literal of the contract that no runner in this tree writes on an asset; no execution outcome is recorded."},
+    {"id": "rph_core_v5.asset.superseded", "source_system": "rph_core_v5.asset", "legacy_status": "superseded", "execution_state": "completed", "note": "Only a done asset is superseded (runner._supersede_prior). Kept for provenance; not a current result."},
+    {"id": "rph_core_v5.integrity.*.execution_state", "source_system": "rph_core_v5.integrity", "legacy_status": "*", "execution_state": "unknown", "note": "An integrity status describes files, not execution."},
+    {"id": "rph_service.command.failed.cancelled", "source_system": "rph_service.command", "legacy_status": "failed", "when": {"field": "error.code", "equals": "cancelled"}, "execution_state": "cancelled", "note": "Cooperative cancellation reached the job."},
+    {"id": "rph_service.command.failed.interrupted", "source_system": "rph_service.command", "legacy_status": "failed", "when": {"field": "error.code", "equals": "interrupted"}, "execution_state": "cancelled", "note": "A service restart stopped the command and it was not re-executed (rule C-5); not a failure of the computation."},
+    {"id": "rph_service.command.accepted", "source_system": "rph_service.command", "legacy_status": "accepted", "execution_state": "pending", "note": "Accepted and queued (HTTP 202); not started."},
+    {"id": "rph_service.command.running", "source_system": "rph_service.command", "legacy_status": "running", "execution_state": "running"},
+    {"id": "rph_service.command.succeeded", "source_system": "rph_service.command", "legacy_status": "succeeded", "execution_state": "completed", "note": "The command completed. `succeeded` is the operation-log status of the command, never a statement about the science."},
+    {"id": "rph_service.command.failed", "source_system": "rph_service.command", "legacy_status": "failed", "execution_state": "failed"},
+    {"id": "pes2ts.execution_record.queued", "source_system": "pes2ts.execution_record", "legacy_status": "queued", "execution_state": "pending"},
+    {"id": "pes2ts.execution_record.running", "source_system": "pes2ts.execution_record", "legacy_status": "running", "execution_state": "running"},
+    {"id": "pes2ts.execution_record.completed", "source_system": "pes2ts.execution_record", "legacy_status": "completed", "execution_state": "completed"},
+    {"id": "pes2ts.execution_record.failed", "source_system": "pes2ts.execution_record", "legacy_status": "failed", "execution_state": "failed"},
+    {"id": "pes2ts.execution_record.cancelled", "source_system": "pes2ts.execution_record", "legacy_status": "cancelled", "execution_state": "cancelled"},
+    {"id": "pes2ts.validation_result.*.execution_state", "source_system": "pes2ts.validation_result", "legacy_status": "*", "execution_state": "unknown", "note": "A ValidationResult records the validation, not the execution; the execution state lives on the referenced ExecutionRecord."},
+    {"id": "compute_port.policy.*.execution_state", "source_system": "compute_port.policy", "legacy_status": "*", "execution_state": "unknown", "note": "A policy is a request, not an outcome."}
+  ],
+  "validation_state_rules": [
+    {"id": "rph_core_v5.asset.*.validation_state", "source_system": "rph_core_v5.asset", "legacy_status": "*", "validation_state": "not_run", "note": "A lifecycle status carries no validation verdict."},
+    {"id": "rph_core_v5.integrity.verified", "source_system": "rph_core_v5.integrity", "legacy_status": "verified", "validation_state": "incomplete", "note": "Every declared file exists and matches its SHA-256 and the engine terminated normally: necessary, not sufficient, for a scientific validation."},
+    {"id": "rph_core_v5.integrity.failed", "source_system": "rph_core_v5.integrity", "legacy_status": "failed", "validation_state": "failed", "note": "A missing file, hash mismatch or abnormal termination fails any validation."},
+    {"id": "rph_core_v5.integrity.legacy_unverified", "source_system": "rph_core_v5.integrity", "legacy_status": "legacy_unverified", "validation_state": "not_run"},
+    {"id": "rph_core_v5.integrity.not_real", "source_system": "rph_core_v5.integrity", "legacy_status": "not_real", "validation_state": "not_run"},
+    {"id": "rph_service.command.*.validation_state", "source_system": "rph_service.command", "legacy_status": "*", "validation_state": "not_run", "note": "A command status says whether the command ran, not whether its result is valid."},
+    {"id": "pes2ts.execution_record.*.validation_state", "source_system": "pes2ts.execution_record", "legacy_status": "*", "validation_state": "not_run"},
+    {"id": "pes2ts.validation_result.not_run", "source_system": "pes2ts.validation_result", "legacy_status": "not_run", "validation_state": "not_run"},
+    {"id": "pes2ts.validation_result.incomplete", "source_system": "pes2ts.validation_result", "legacy_status": "incomplete", "validation_state": "incomplete"},
+    {"id": "pes2ts.validation_result.passed", "source_system": "pes2ts.validation_result", "legacy_status": "passed", "validation_state": "passed"},
+    {"id": "pes2ts.validation_result.failed", "source_system": "pes2ts.validation_result", "legacy_status": "failed", "validation_state": "failed"},
+    {"id": "compute_port.policy.*.validation_state", "source_system": "compute_port.policy", "legacy_status": "*", "validation_state": "not_run"}
+  ],
+  "execution_mode_rules": [
+    {"id": "rph_core_v5.asset.execution_mode", "source_system": "rph_core_v5.asset", "field": "execution_mode", "legacy_values": {"real": "real", "dry_run": "dry_run", "skeleton": "skeleton"}, "otherwise": "unknown", "note": "An explicit valid mode wins (contracts.execution_mode_of). An absent or unrecognized mode is the adapted historical value `unknown` and is never real."},
+    {"id": "rph_service.command.execution_mode", "source_system": "rph_service.command", "field": "execution_mode", "legacy_values": {"real": "real", "dry_run": "dry_run", "skeleton": "skeleton"}, "otherwise": "unknown"},
+    {"id": "compute_port.policy.execution_mode", "source_system": "compute_port.policy", "field": "execution_mode", "legacy_values": {"dry_run": "dry_run", "real": "real", "offline-replay": "unknown"}, "otherwise": "unknown", "note": "A replay launches nothing: its evidence mode is that of the replayed artifact's provenance and is unknown unless independently established."}
+  ],
+  "execution_mode_contradictions": [
+    {"id": "rph_core_v5.asset.synthetic_with_real", "source_system": "rph_core_v5.asset", "field": "synthetic", "equals": true, "legacy_mode": "real", "execution_mode": "unknown", "note": "contradictory_provenance: execution_mode=real together with the derived flag synthetic=true (validate_qc_asset rejects the combination) is not real evidence."}
+  ],
+  "excluded_lookalikes": [
+    {"source_system": "rph_service.command", "literal": "accepted", "not_a": "review_verdict", "reason": "An accepted asynchronous command (HTTP 202) is a queue state, not a review decision."},
+    {"source_system": "rph_service.ingest", "literal": "verified", "not_a": "review_verdict", "reason": "Ingest-saga step meaning the staged parts were hashed and assembled (rph_service/ingest.py INGEST_STATES), not a review verdict."},
+    {"source_system": "rph_core_v5.integrity", "literal": "verified", "not_a": "validation_state", "reason": "Files present and hash-matching; not a scientific validation."},
+    {"source_system": "pes2ts.execution_record", "literal": "completed", "not_a": "validation_state", "reason": "The execution finished; that is never a validation pass."},
+    {"source_system": "pes2ts.seed_proposal", "literal": "accepted", "not_a": "review_verdict", "reason": "A ranking or validation selection (selection_source may be `ranking`); not a human review."},
+    {"source_system": "rph_core_v5.graph", "literal": "approved", "not_a": "review_verdict", "reason": "Per-pathway / per-step review_status of a projected reaction graph; pathways stay approved by template projection while the mechanism itself is machine_candidate (rph_core/v5/mechanism/minimal/models.py)."}
+  ]
+}

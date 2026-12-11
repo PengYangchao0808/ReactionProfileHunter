@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:compute_spec.v1",
+  "title": "ComputeSpec",
+  "x-schema-id": "compute_spec.v1",
+  "x-draft": true,
+  "x-extra-fields": "forbid",
+  "description": "ComputePort request (ComputeSpec v0), the shape fixed by COMPUTE_PORT_MAPPING.md section 5. DRAFT (x-draft): the first provider/consumer is landing concurrently; the lead reconciles before freezing. `compute_spec.v1` is the schema id; the wire `schema_version` literal is `1.0` exactly as that document specifies. Unknown fields are rejected (the service rejects unknown CommandRequest fields too): a misspelled field must fail loudly, never be ignored. `request_id` is opaque and non-empty; `sha256` is 64 lowercase hex; `relative_path` is a safe relative POSIX path (no `..`, not absolute, no backslash). A ComputeSpec is a request: it says nothing about whether a computation ran or whether its result is scientifically valid.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "capability_id", "execution_policy", "inputs", "required_evidence", "output"],
+  "properties": {
+    "schema_version": {"const": "1.0", "description": "Wire version of the ComputeSpec document (COMPUTE_PORT_MAPPING.md section 5)."},
+    "request_id": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Opaque, non-empty request identity. Same request_id with the same payload is idempotent; same request_id with a different payload is a conflict. No structure is imposed."
+    },
+    "capability_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Registered capability identifier, for example `qc.singlepoint`. The capability registry is owned by the ComputePort, not by this schema."
+    },
+    "execution_policy": {"$ref": "#/$defs/ExecutionPolicy"},
+    "inputs": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/InputArtifact"},
+      "description": "Content-addressed input artifacts. Large files travel as a relative path plus SHA-256, never inline."
+    },
+    "required_evidence": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "\\S"},
+      "description": "Evidence kinds the caller requires, for example electronic_energy, geometry_identity, method_provenance. Naming a kind is a request for evidence; it is not evidence."
+    },
+    "output": {"$ref": "#/$defs/OutputLocation"}
+  },
+  "$defs": {
+    "Sha256Hex": {
+      "title": "Sha256Hex",
+      "description": "Lowercase hexadecimal SHA-256 digest: exactly 64 characters in [0-9a-f]. No `sha256:` prefix.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "SafeRelativePath": {
+      "title": "SafeRelativePath",
+      "description": "Portable relative POSIX path for new protocol documents: segments of ASCII letters, digits, `_`, `.`, `+`, `-`, each starting with a letter, digit or `_`, joined by `/`; an optional trailing `/` marks a directory. No leading `/`, no backslash, no drive letter, no empty, `.` or `..` segment.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.+-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*/?$"
+    },
+    "ExecutionPolicy": {
+      "title": "ExecutionPolicy",
+      "description": "How and by whom the capability is executed. `provider`, `implementation_version` and `protocol_sha256` identify the exact implementation; `execution_mode` is the requested mode. This is the request-side mode; the evidence-side mode of a produced asset is `execution_mode` in states.v1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "implementation_version", "protocol_sha256", "execution_mode"],
+      "properties": {
+        "provider": {"type": "string", "pattern": "\\S", "description": "Static provider id, e.g. `rph-c`. One capability_id + protocol_version has exactly one provider; there is no silent fallback to another one."},
+        "implementation_version": {"type": "string", "pattern": "\\S", "description": "Version of the provider implementation that will run the request."},
+        "protocol_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "SHA-256 of the protocol the request is bound to."},
+        "execution_mode": {
+          "enum": ["dry_run", "offline-replay", "real"],
+          "description": "Requested mode: `dry_run` (deterministic synthetic executor), `offline-replay` (replays recorded outputs, launches nothing), `real` (real QC; only when the control plane enables it). These are ComputePort policy literals; the RPH asset modes are real/dry_run/skeleton."
+        }
+      }
+    },
+    "InputArtifact": {
+      "title": "InputArtifact",
+      "description": "One content-addressed input file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "relative_path", "sha256"],
+      "properties": {
+        "artifact_id": {"type": "string", "pattern": "\\S", "description": "Stable artifact identity (for example an RPH asset_id)."},
+        "relative_path": {"$ref": "#/$defs/SafeRelativePath", "description": "Path of the file relative to the request root."},
+        "sha256": {"$ref": "#/$defs/Sha256Hex", "description": "SHA-256 of the exact input bytes."}
+      }
+    },
+    "OutputLocation": {
+      "title": "OutputLocation",
+      "description": "Where the provider writes results, relative to the request root.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relative_path"],
+      "properties": {
+        "relative_path": {"$ref": "#/$defs/SafeRelativePath"}
+      }
+    }
+  }
+}

@@ -1,0 +1,188 @@
+# Packaging metadata for ReactionProfileHunter (plan 14.18 / R3-7; CLI
+# independence split 2026-12-10).
+#
+# Scope: this file only makes the existing packages installable/importable and
+# exposes the supported CLI entry points.  It adds no business logic.
+#
+# Install profiles (the CLI independence contract; see README "Installation"):
+#
+#   pip install reaction-profile-hunter            -> rph-p, rph-c (runtime core)
+#   pip install "reaction-profile-hunter[cli-f]"   -> adds rph-f (parquet tables)
+#   pip install "reaction-profile-hunter[cli-t]"   -> adds rph-t (labels/fit/evaluate)
+#   pip install "reaction-profile-hunter[service]" -> rph-serve + rph-compute + all research commands
+#   pip install "reaction-profile-hunter[v4-legacy]" -> dependencies of the frozen V4 entries
+#                                                     (run bin/rph_run from the checkout;
+#                                                      not exported as console scripts)
+#   pip install "reaction-profile-hunter[full]"    -> every runtime dependency
+#                                                     (the pre-split complete install)
+#   pip install "reaction-profile-hunter[test]"    -> pytest + TestClient httpx
+#
+#   - ``dependencies`` is the shared core of every profile; the extras are the
+#     per-entry-point requirement sets verified by
+#     ``tests/test_packaging_manifest.py`` from the real import graph.
+#   - This file is the single edit source for the direct runtime dependencies.
+#     ``requirements.txt`` is the generated developer/complete install list
+#     (base + [full] + [test]) and is checked against this file in CI.
+#   - The checkout (``config/``, ``bin/``, ``scripts/``, ``data/``) remains the
+#     execution location for default configuration: the V4/V5 pipelines resolve
+#     ``config/defaults.yaml`` relative to the source tree.  The installed CLIs
+#     accept explicit input/config paths; frozen rules that packages read at
+#     runtime ship as package data.
+#   - ``rph_benchmark/`` is intentionally not packaged: its ``confsearch/`` and
+#     ``dft_theory/`` directories are not packages and several benchmark stage
+#     modules still import V3 modules that were deleted (``rph_core.orchestrator``,
+#     ``rph_core.steps.step3_opt``); it is a repository-internal benchmark tree,
+#     not an installable package.
+#
+# - Tier-0 kernels (runbook T04): ``acp_contracts``, ``acp_chem_core`` and ``acp_qc_io``
+#   live at the repository root next to the first-party packages and are bundled here as
+#   their single source.  Their independently buildable distribution projects are
+#   ``packages/acp-contracts``, ``packages/acp-chem-core`` and ``packages/acp-qc-io``
+#   (pyproject + README + tests); the cross-language schema source is ``contracts/``.
+#   ``tests/test_kernel_layering.py`` enforces the dependency direction and purity.
+
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reaction-profile-hunter"
+dynamic = ["version"]
+description = "ReactionProfileHunter: product-driven DFT reaction mechanism pipeline (V4 S0-S4) and V5/RPH-C stage-1 packages"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "QCcalc Team" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+]
+
+# Shared runtime core: every console script needs these (numpy/rdkit for the
+# chemistry and geometry contracts, pyyaml for config loading, rich for the
+# rph-c planning surface).  Nothing Web-/ML-/V4-specific belongs here: those
+# live in the extras below so a domain CLI can be installed on its own.
+dependencies = [
+    "numpy>=1.20",
+    "rdkit>=2021.09",
+    "pyyaml>=6.0",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+# rph-f: intrinsic features -> pandas tables + parquet (pyarrow engine).
+cli-f = [
+    "pandas>=2.0",
+    "pyarrow>=12.0",
+]
+# rph-t: labels/folds/fit/evaluate + workbook import.
+cli-t = [
+    "pandas>=2.0",
+    "pyarrow>=12.0",
+    "scikit-learn>=1.3",
+    "openpyxl>=3.1",
+]
+# rph-serve: local HTTP control plane.  Its command workers reuse the F/ML
+# libraries in-process, so the ML group is part of this profile; pypdfium2 is
+# the optional (but declared) PDF page raster for /papers/{id}/pages/{n}.png.
+service = [
+    "pydantic>=2.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pypdfium2>=4.0",
+    "pandas>=2.0",
+    "pyarrow>=12.0",
+    "scikit-learn>=1.3",
+    "openpyxl>=3.1",
+]
+# Dependencies of the frozen V4 entries: ``bin/rph_run`` and ``bin/rph_watch`` are checkout
+# scripts and are deliberately not exported; they are not the supported way to start new
+# work, they are kept for reproducing past runs.  The extra is deliberately not
+# named "v4": an extra name that parses as a PEP 440 version ("==v4") breaks
+# pip's metadata-consistency check for the other extras.
+v4-legacy = [
+    "pydantic>=2.0",
+    "matplotlib>=3.5",
+]
+# The pre-split complete runtime install (also covers [cli-f]/[cli-t]/[service]/
+# [v4-legacy]).  scipy is intentionally not a direct pin: no first-party module imports
+# it, and scikit-learn still brings it transitively.
+full = [
+    "pydantic>=2.0",
+    "matplotlib>=3.5",
+    "pandas>=2.0",
+    "pyarrow>=12.0",
+    "scikit-learn>=1.3",
+    "openpyxl>=3.1",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "pypdfium2>=4.0",
+]
+# Tests only: fastapi.testclient (TestClient) needs httpx.
+test = [
+    "pytest>=7.0",
+    "httpx>=0.27",
+]
+
+# Console scripts are thin wrappers around the existing ``main()`` functions;
+# each mirrors the corresponding ``bin/`` script (no logic is copied here).
+# Install the matching extra (see the header) for the heavy entry points.
+# The frozen V4 entries (``bin/rph_run``, ``bin/rph_watch``) are deliberately not
+# exported; the stale ``bin/rph`` shim (deleted ``rph_core.orchestrator``) was
+# retired on 2026-12-10 -- use ``bin/rph_run`` or ``rph-c``.
+#
+# ``rph-compute`` is the ComputePort command line (runbook T06): capabilities / status /
+# collect / submit / resume / cancel.  It is offline replay and dry run only, goes only
+# through ``rph_service.application.execute_command``, and uses its own exit classes 0-5
+# (``WriteForbidden`` is 5 here and stays 2 on the domain CLIs).
+[project.scripts]
+rph-p = "rph_core.v5.mechanism.cli:main"
+rph-c = "rph_core.v5.planning.cli:main"
+rph-f = "rph_features.cli:main"
+rph-t = "rph_ml.cli:main"
+rph-serve = "rph_service.cli:main"
+rph-compute = "rph_service.compute_cli:main"
+
+[project.urls]
+Repository = "https://github.com/PengYangchao0808/ReactionProfileHunter"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.dynamic]
+version = { attr = "rph_core.version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "rph_core*",
+    "rph_e*",
+    "rph_features*",
+    "rph_ml*",
+    "rph_service*",
+    # Tier-0 kernels: single source at the repository root, bundled with RPH.
+    "acp_contracts*",
+    "acp_chem_core*",
+    "acp_qc_io*",
+]
+exclude = [
+    "rph_benchmark*",
+    "scripts*",
+    "tests*",
+    # Kernel distribution projects (pyproject + README + tests) are metadata, not packages.
+    "packages*",
+]
+
+# Data files that the packages read at runtime via ``Path(__file__)``; a plain
+# ``pip install`` would otherwise ship the code without its frozen artefacts.
+[tool.setuptools.package-data]
+"acp_contracts" = ["py.typed"]
+"acp_qc_io" = ["py.typed"]
+"rph_core.v5.mechanism.minimal" = ["rules/*.yaml", "rules/*.md"]
+"rph_e.contracts" = ["README.md", "v2/*.json", "v2/*.py", "v2/schemas/*.json", "v2/fixtures/*.json"]
+"rph_e.schemas" = ["*.schema.json"]

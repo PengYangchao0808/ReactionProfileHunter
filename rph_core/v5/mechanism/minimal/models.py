@@ -70,6 +70,9 @@ SCHEMA_RULE = "rph_p_rule.v1"
 SCHEMA_COMPUTE_SPEC = "compute_spec.v1"
 SCHEMA_FEATURE_SPEC = "feature_spec.v1"
 SCHEMA_MODEL_SPEC = "model_spec.v1"
+#: Deterministic provenance receipt of an automatic ``reaction_graph.v1``
+#: projection (design section 6.6 / R8: no timestamps, no run ids).
+SCHEMA_PROJECTION_RECEIPT = "projection_receipt.v1"
 
 RULE_SET_VERSION = "rph-p-minimal-rules-1.0.0"
 
@@ -81,6 +84,7 @@ FILE_COMPLETED_GRAPH = "completed_graph.json"
 FILE_REACTION_GRAPH = "reaction_graph.json"
 FILE_VALIDATION = "validation.json"
 FILE_UNRESOLVED = "unresolved.jsonl"
+FILE_PROJECTION_RECEIPT = "projection_receipt.v1.json"
 
 #: ``P`` is deterministic: the same record + mode + rule versions must produce
 #: byte-identical READY artifacts (timestamps/provenance excluded).
@@ -111,6 +115,95 @@ REACTION_TYPE_TO_TEMPLATE = {
 
 PATHWAY_KINDS = tuple(contracts.PATHWAY_KINDS)
 REVIEW_STATUSES = tuple(contracts.REVIEW_STATUSES)
+
+#: Mechanism-level review status of a projected ``reaction_graph.v1`` (D-013).
+#: This is a *separate* carrier from the per-pathway/step ``review_status``:
+#: pathways stay ``approved`` (so ``planning.obligations`` keeps its approved
+#: steps, risk R7) while the projected mechanism itself stays
+#: ``machine_candidate`` for the whole of round 3.  ``human_approved`` may only
+#: be produced by the future ``mechanism.approve`` command.
+MECHANISM_REVIEW_STATUSES = ("machine_candidate", "human_approved")
+DEFAULT_MECHANISM_REVIEW_STATUS = "machine_candidate"
+
+#: Rule B1 (design sections 3 B1 and 6.4): a PREDICT record may carry only the
+#: input side of the reaction.  ``validate_record`` enforces this whitelist; the
+#: E -> P boundary builds the same whitelist in
+#: ``rph_e.mapping.predict_input``.  ``rph_p_record.v1`` also has non-chemistry
+#: bookkeeping (conditions/notes/source rows/provenance) which is input-side
+#: metadata, so it stays allowed; the answer-bearing fields do not.
+PREDICT_RECORD_ALLOWED_KEYS = (
+    "schema_version",
+    "record_id",
+    "reaction_type",
+    "mode",
+    "activation_mode",
+    "compounds",
+    "conditions",
+    "source_rows",
+    "notes",
+    "provenance",
+    "observed",
+    "derivation",
+)
+
+#: Compound fields a PREDICT record may carry.  Everything else (observed atom
+#: maps, product alignments, ...) is answer leakage.
+PREDICT_COMPOUND_ALLOWED_KEYS = (
+    "role",
+    "smiles",
+    "formula",
+    "charge",
+    "multiplicity",
+    "label",
+    "name",
+    "aliases",
+    "participant_id",
+    "source_role",
+)
+
+#: P-side species roles a PREDICT record must never carry (they are the answer).
+PREDICT_FORBIDDEN_ROLES = ("product", "byproduct")
+
+#: Answer-bearing field names B1 rejects explicitly (the whitelist above already
+#: rejects every unknown key; this table only produces readable diagnostics).
+PREDICT_FORBIDDEN_KEYS = {
+    "products": "the real product chemistry",
+    "byproducts": "the real byproduct chemistry",
+    "outcome": "the observed outcome",
+    "outcomes": "the observed outcomes (yield/selectivity)",
+    "yield": "the reported yield",
+    "selectivity": "the reported selectivity",
+    "ee": "the reported enantiomeric excess",
+    "dr": "the reported diastereomeric ratio",
+    "rr": "the reported regioisomeric ratio",
+    "conversion": "the reported conversion",
+    "evidence": "evidence quotes/crops",
+    "evidence_ids": "evidence references",
+    "source_crops": "evidence crops",
+    "template": "a template aligned to the real product",
+    "templates": "templates aligned to the real product",
+    "template_ref": "a template aligned to the real product",
+    "proposal": "a review proposal",
+    "proposals": "review proposals",
+    "review": "review bookkeeping",
+    "review_notes": "review notes",
+    "last_decision": "the review decision notes",
+    "atom_maps": "observed atom mappings",
+    "atom_mapping": "observed atom mappings",
+    "observed_atom_maps": "observed atom mappings",
+}
+
+#: Answer-bearing field names a PREDICT *compound* may not carry.
+PREDICT_COMPOUND_FORBIDDEN_KEYS = {
+    "atom_maps": "observed atom mappings",
+    "atom_map": "observed atom mappings",
+    "mapped_smiles": "an atom mapping aligned to the real product",
+    "alignment": "a product alignment",
+    "template": "a template aligned to the real product",
+    "observed": "observed chemistry",
+    "product_smiles": "the real product chemistry",
+    "evidence": "evidence references",
+}
 
 #: First-order peripheral dissipation taxonomy (stage -> allowed loss types).
 DISSIPATION_STAGES = {
@@ -161,6 +254,10 @@ DIAG_PRODUCT_MISMATCH = "PRODUCT_MISMATCH"
 DIAG_UNRECOVERABLE_POSTPROCESSING = "UNRECOVERABLE_POSTPROCESSING"
 DIAG_BUDGET_EXHAUSTED = "SEARCH_BUDGET_EXHAUSTED"
 DIAG_COVERAGE_TRUNCATED = "COVERAGE_TRUNCATED"
+#: Identity null semantics (design section 6.5): charge/spin not declared.  This
+#: is an informational note, not an invalid record: the species identity is
+#: simply unresolved and the real-dispatch gate (rule A4) will refuse it.
+DIAG_IDENTITY_UNRESOLVED = "IDENTITY_UNRESOLVED"
 
 #: Keys that never enter a chemistry content hash.
 IDENTITY_EXCLUDE_KEYS = (
@@ -180,6 +277,22 @@ IDENTITY_EXCLUDE_KEYS = (
     "report_id",
     "spec_id",
 )
+
+
+class PredictInputLeakage(contracts.ContractError):
+    """A PREDICT record/input carries a non-white-listed field (rule B1 / B-2).
+
+    The stable error code is ``predict_input_leakage``: PREDICT may only consume
+    the input side of the reaction, never the observed answer (D-014, section
+    3 B1).  :mod:`rph_e.mapping.predict_input` raises the same code at the E -> P
+    boundary.
+    """
+
+    code = "predict_input_leakage"
+
+    def __init__(self, message: str, *, path: str = "record") -> None:
+        super().__init__(f"{message} (at {path})")
+        self.path = path
 
 _SCHEMA_BY_KIND = {
     "inspection": SCHEMA_INSPECTION,
@@ -218,22 +331,37 @@ def make_id(prefix: str, payload: Any, *, length: int = 12) -> str:
     return contracts.stable_id(prefix, payload, length=length)
 
 
-def species_id_for(smiles: str, charge: int = 0, multiplicity: int = 1) -> str:
-    """Content identity of a species (stereo/charge/multiplicity included)."""
+def species_id_for(
+    smiles: str,
+    charge: int | None = 0,
+    multiplicity: int | None = 1,
+) -> str:
+    """Content identity of a species (stereo/charge/multiplicity included).
+
+    ``charge``/``multiplicity`` may be ``None`` (identity not resolved yet, rule
+    A4).  An explicit ``null`` participates in the hash, so an unresolved
+    species never shares an id with its neutral/singlet sibling.  The legacy
+    defaults stay ``0``/``1`` so existing non-null call sites and golden hashes
+    are unchanged (design section 6.5).
+    """
 
     payload = {
         "smiles": str(smiles).strip(),
-        "charge": int(charge),
-        "multiplicity": int(multiplicity),
+        "charge": _identity_int(charge),
+        "multiplicity": _identity_int(multiplicity),
     }
     return make_id("sp", payload)
 
 
-def species_identity_hash(smiles: str, charge: int = 0, multiplicity: int = 1) -> str:
+def species_identity_hash(
+    smiles: str,
+    charge: int | None = 0,
+    multiplicity: int | None = 1,
+) -> str:
     payload = {
         "smiles": str(smiles).strip(),
-        "charge": int(charge),
-        "multiplicity": int(multiplicity),
+        "charge": _identity_int(charge),
+        "multiplicity": _identity_int(multiplicity),
     }
     return "sha256:" + contracts.hash_json(payload)
 
@@ -252,8 +380,8 @@ def core_graph_hash(graph: Mapping[str, Any]) -> str:
                 "role": _text(item.get("role")),
                 "smiles": _text(item.get("smiles")),
                 "formula": _text(item.get("formula")),
-                "charge": _int(item.get("charge")),
-                "multiplicity": _int(item.get("multiplicity"), 1),
+                "charge": _identity_int(item.get("charge")),
+                "multiplicity": _identity_int(item.get("multiplicity")),
                 "atom_uids": [str(uid) for uid in _seq(item.get("atom_uids"))],
                 "atom_maps": list(_seq(item.get("atom_maps"))),
             }
@@ -337,8 +465,8 @@ def completed_graph_hash(graph: Mapping[str, Any]) -> str:
                     "species_id": _text(item.get("species_id")),
                     "role": _text(item.get("role")),
                     "smiles": _text(item.get("smiles")),
-                    "charge": _int(item.get("charge")),
-                    "multiplicity": _int(item.get("multiplicity"), 1),
+                    "charge": _identity_int(item.get("charge")),
+                    "multiplicity": _identity_int(item.get("multiplicity")),
                 }
                 for item in _seq(graph.get("species"))
                 if isinstance(item, Mapping)
@@ -388,6 +516,26 @@ def _int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _identity_int(value: Any) -> int | None:
+    """Normalize a declared charge/multiplicity, keeping explicit ``None``.
+
+    Identity null semantics (design section 6.5): ``None`` means "not resolved"
+    and must stay distinguishable from ``0``/``1`` in hashes and payloads.  Any
+    other non-integer value is a contract violation, not a default.
+    """
+
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise contracts.ContractError(f"charge/multiplicity must be an integer or null, got {value!r}")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise contracts.ContractError(
+            f"charge/multiplicity must be an integer or null, got {value!r}"
+        ) from exc
 
 
 def _seq(value: Any) -> list[Any]:
@@ -506,8 +654,8 @@ class Species:
     role: str
     smiles: str
     formula: str
-    charge: int = 0
-    multiplicity: int = 1
+    charge: int | None = None
+    multiplicity: int | None = None
     stereo_defined: bool = False
     activation_mode: str = "DIRECT"
     atom_uids: tuple[AtomUID, ...] = ()
@@ -536,8 +684,8 @@ class Species:
             "role": self.role,
             "smiles": self.smiles,
             "formula": self.formula,
-            "charge": int(self.charge),
-            "multiplicity": int(self.multiplicity),
+            "charge": _identity_int(self.charge),
+            "multiplicity": _identity_int(self.multiplicity),
             "stereo_defined": bool(self.stereo_defined),
             "activation_mode": self.activation_mode,
             "atom_uids": [str(uid) for uid in self.atom_uids],
@@ -557,8 +705,8 @@ class Species:
             role=_text(payload.get("role")),
             smiles=_text(payload.get("smiles")),
             formula=_text(payload.get("formula")),
-            charge=_int(payload.get("charge")),
-            multiplicity=_int(payload.get("multiplicity"), 1),
+            charge=_identity_int(payload.get("charge")),
+            multiplicity=_identity_int(payload.get("multiplicity")),
             stereo_defined=bool(payload.get("stereo_defined")),
             activation_mode=_text(payload.get("activation_mode"), "DIRECT") or "DIRECT",
             atom_uids=atom_uids,
@@ -594,9 +742,14 @@ class ReactionStep:
     #: N+/O- neutralisation).  Each entry is ``{"atom": <AtomUID>, "to": <int>}``.
     #: This is part of the chemistry: it enters :func:`core_graph_hash`.
     charge_changes: tuple[Mapping[str, Any], ...] = ()
+    #: Optional *declared* standard-state convention of this elementary step
+    #: (decision D-022: ``{state, concentration_molar?, declared_by?}``).  It is
+    #: never inferred and stays out of :func:`core_graph_hash`; the compatibility
+    #: projection passes it through verbatim when present.
+    standard_state: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "step_id": self.step_id,
             "pathway_id": self.pathway_id,
             "reactants": list(self.reactants),
@@ -611,9 +764,13 @@ class ReactionStep:
             "review_status": self.review_status,
             "description": self.description,
         }
+        if self.standard_state is not None:
+            payload["standard_state"] = dict(self.standard_state)
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "ReactionStep":
+        raw_standard_state = payload.get("standard_state")
         return cls(
             step_id=_text(payload.get("step_id")),
             pathway_id=_text(payload.get("pathway_id")),
@@ -633,6 +790,9 @@ class ReactionStep:
             description=_text(payload.get("description")),
             charge_changes=tuple(
                 dict(item) for item in _seq(payload.get("charge_changes")) if _is_mapping(item)
+            ),
+            standard_state=(
+                dict(raw_standard_state) if isinstance(raw_standard_state, Mapping) else None
             ),
         )
 
@@ -837,7 +997,8 @@ class InspectionReport:
             "record_id": self.record_id,
             "mode": self.mode,
             "status": self.status,
-            "record": dict(self.record),
+            # Rule B1: a PREDICT artifact never carries the observed answer.
+            "record": mode_safe_record(self.record, mode=self.mode),
             "components": [component.to_dict() for component in self.components],
             "balance": dict(self.balance),
             "roles": dict(self.roles),
@@ -901,7 +1062,9 @@ class SpeciesCandidates:
             "diagnostics": [dict(item) for item in self.diagnostics],
             "coverage": dict(self.coverage),
             "rules": [dict(item) for item in self.rules],
-            "observed": dict(self.observed),
+            # Rule B1: a PREDICT artifact never carries the observed answer; the
+            # EXPLAIN endpoint stays available to ``identify_center``.
+            "observed": {} if self.mode == "predict" else dict(self.observed),
         }
         if not payload["candidates_id"]:
             payload["candidates_id"] = make_id(
@@ -1194,6 +1357,18 @@ def validate_species(payload: Mapping[str, Any], *, label: str = "species") -> N
     )
     if str(payload["role"]) not in SPECIES_ROLES:
         raise contracts.ContractError(f"{label} has unknown role {payload['role']!r}")
+    # Identity null semantics (design section 6.5): the keys stay required, the
+    # values may be null, and anything else must be an integer.
+    for field in ("charge", "multiplicity"):
+        value = payload[field]
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise contracts.ContractError(
+                f"{label}.{field} must be an integer or null, got {value!r}"
+            )
+    if payload["multiplicity"] is not None and int(payload["multiplicity"]) < 1:
+        raise contracts.ContractError(f"{label} multiplicity must be >= 1")
     atom_uids = contracts.require_sequence(payload.get("atom_uids", []), f"{label}.atom_uids")
     atom_maps = contracts.require_sequence(payload.get("atom_maps", []), f"{label}.atom_maps")
     if atom_uids and atom_maps and len(atom_uids) != len(atom_maps):
@@ -1225,11 +1400,176 @@ def validate_bond_change(payload: Mapping[str, Any], *, label: str = "bond chang
         raise contracts.ContractError(f"{label} endpoints must differ")
 
 
+def _compound_aliases(compound: Mapping[str, Any]) -> list[str]:
+    """Declared aliases of one record compound (label/name/aliases)."""
+
+    aliases: list[str] = []
+    for field_name in ("label", "name"):
+        text = _text(compound.get(field_name))
+        if text:
+            aliases.append(text)
+    raw = compound.get("aliases")
+    if isinstance(raw, str):
+        raw = [raw]
+    for item in _seq(raw):
+        text = _text(item)
+        if text:
+            aliases.append(text)
+    return aliases
+
+
+def _canonical_structure_smiles(smiles: str) -> str:
+    """Canonicalize a declared SMILES for alias comparison (best effort).
+
+    ``molecule`` imports this module, so the import is local.  An unparsable
+    SMILES keeps its declared text: two different texts still conflict.
+    """
+
+    try:
+        from rph_core.v5.mechanism.minimal import molecule
+
+        return molecule.canonical_smiles(smiles)
+    except (ValueError, contracts.ContractError):  # pragma: no cover - invalid record
+        return smiles
+
+
+def _declared_structure_key(compound: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Structure identity used by the alias-conflict check (rule H-2)."""
+
+    smiles = _text(compound.get("smiles"))
+    return (
+        _canonical_structure_smiles(smiles),
+        _identity_int(compound.get("charge")),
+        _identity_int(compound.get("multiplicity")),
+    )
+
+
+def _check_record_identity_aliases(compounds: Sequence[Any]) -> None:
+    """Raise :class:`contracts.IdentityConflict` when one alias names two structures.
+
+    Rule H-2 (design section 13): a label/alias is an identity claim; the same
+    alias pointing at two different structures must never pass the validator.
+    """
+
+    owners: dict[str, tuple[str, tuple[Any, ...]]] = {}
+    for index, compound in enumerate(compounds):
+        if not isinstance(compound, Mapping):
+            continue
+        label = f"record.compounds[{index}]"
+        structure = _declared_structure_key(compound)
+        for alias in _compound_aliases(compound):
+            key = alias.casefold()
+            owner = owners.get(key)
+            if owner is not None and owner[1] != structure:
+                raise contracts.IdentityConflict(
+                    f"identity_conflict: record alias {alias!r} names two different "
+                    f"structures ({owner[0]} {owner[1]!r} vs {label} {structure!r})",
+                    alias=alias,
+                    members=[owner[0], label],
+                )
+            owners.setdefault(key, (label, structure))
+
+
+def _validate_predict_whitelist(
+    payload: Mapping[str, Any], compounds: Sequence[Any]
+) -> None:
+    """Enforce rule B1 on a PREDICT record (design sections 3 B1 / 6.4).
+
+    The record may carry only the input side of the reaction: the record and
+    compound key whitelists below, no product/byproduct participant and no
+    observed block.  The E -> P boundary
+    (``rph_e.mapping.predict_input``) applies the same rule to the native V2
+    reaction; this function is the P-side gate for every manually built record.
+    """
+
+    allowed_record = set(PREDICT_RECORD_ALLOWED_KEYS)
+    for key in payload:
+        if key in allowed_record:
+            continue
+        reason = PREDICT_FORBIDDEN_KEYS.get(str(key))
+        if reason is None:
+            raise PredictInputLeakage(
+                f"predict record field {key!r} is not part of the rule-B1 white list",
+                path="record",
+            )
+        raise PredictInputLeakage(
+            f"predict record field {key!r} carries {reason}", path=f"record.{key}"
+        )
+    observed = payload.get("observed")
+    if observed is not None and observed != {}:
+        raise PredictInputLeakage(
+            "predict record must not carry observed product chemistry or an observed block",
+            path="record.observed",
+        )
+    allowed_compound = set(PREDICT_COMPOUND_ALLOWED_KEYS)
+    for index, compound in enumerate(compounds):
+        if not isinstance(compound, Mapping):
+            continue
+        label = f"record.compounds[{index}]"
+        role = str(compound.get("role"))
+        if role in PREDICT_FORBIDDEN_ROLES:
+            raise PredictInputLeakage(
+                f"predict record must not carry a {role!r} participant",
+                path=f"{label}.role",
+            )
+        for key in compound:
+            if key in allowed_compound:
+                continue
+            reason = PREDICT_COMPOUND_FORBIDDEN_KEYS.get(str(key))
+            if reason is None:
+                raise PredictInputLeakage(
+                    f"predict record field {key!r} is not part of the rule-B1 white list",
+                    path=label,
+                )
+            raise PredictInputLeakage(
+                f"predict record field {key!r} carries {reason}", path=f"{label}.{key}"
+            )
+
+
+def _validate_derivation(payload: Mapping[str, Any], mode: str) -> None:
+    """Validate the optional rule-B2 ``derivation`` block of a P record."""
+
+    derivation = payload.get("derivation")
+    if derivation is None:
+        return
+    contracts.require_mapping(derivation, "record.derivation")
+    unknown = sorted(set(derivation) - {"research_mode", "input_digest", "source_reaction_id"})
+    if unknown:
+        raise contracts.ContractError(f"record.derivation has unknown fields {unknown}")
+    research_mode = str(derivation.get("research_mode") or "")
+    if research_mode not in MODES:
+        raise contracts.ContractError(
+            f"record.derivation.research_mode must be one of {list(MODES)}, got {research_mode!r}"
+        )
+    if research_mode != mode:
+        raise contracts.ContractError(
+            f"record.derivation.research_mode {research_mode!r} does not match record mode {mode!r}"
+        )
+    digest = derivation.get("input_digest")
+    if not isinstance(digest, str) or not digest.strip():
+        raise contracts.ContractError(
+            "record.derivation.input_digest must be a non-empty string"
+        )
+    source = derivation.get("source_reaction_id")
+    if source is not None and not isinstance(source, str):
+        raise contracts.ContractError(
+            "record.derivation.source_reaction_id must be a string when present"
+        )
+    if research_mode == "explain" and source is None:
+        raise contracts.ContractError(
+            "explain record derivation must carry source_reaction_id (rule B2)"
+        )
+
+
 def validate_record(payload: Mapping[str, Any]) -> None:
     """Validate an ``rph_p_record.v1`` input record.
 
-    ``predict`` records must not carry result chemistry (observed products);
-    ``explain`` records must carry it.
+    ``predict`` records must not carry result chemistry (observed products, the
+    outcome, yields/selectivity, evidence, product-aligned templates, review
+    notes or observed atom maps); ``explain`` records may carry the observed
+    outcome.  Rule B1 semantics (design section 3 B1): a PREDICT record is
+    validated against the white list, anything else raises
+    :class:`PredictInputLeakage` (``predict_input_leakage``).
     """
 
     _require_schema(payload, SCHEMA_RECORD, "record")
@@ -1250,17 +1590,56 @@ def validate_record(payload: Mapping[str, Any]) -> None:
             raise contracts.ContractError(f"{label} has unknown role {compound['role']!r}")
         if not str(compound["smiles"]).strip():
             raise contracts.ContractError(f"{label} has no smiles")
-    observed = payload.get("observed")
-    if mode == "predict" and isinstance(observed, Mapping):
-        forbidden = [
-            key
-            for key in ("product_smiles", "products", "product_smiles_main")
-            if observed.get(key)
-        ]
-        if forbidden:
-            raise contracts.ContractError(
-                f"predict record must not carry observed product chemistry: {forbidden}"
-            )
+    _check_record_identity_aliases(compounds)
+    if mode == "predict":
+        _validate_predict_whitelist(payload, compounds)
+    _validate_derivation(payload, mode)
+
+
+def mode_safe_record(record: Mapping[str, Any], *, mode: str) -> dict[str, Any]:
+    """Return the record as it may appear inside a PREDICT/EXPLAIN artifact.
+
+    A PREDICT artifact never carries the ``observed`` block: the prediction is
+    the guess, not the answer.  EXPLAIN keeps the observed endpoint (rule B1 /
+    S2-5); an unknown mode keeps the record verbatim.
+    """
+
+    view = dict(record)
+    if mode == "predict":
+        view["observed"] = {}
+    return view
+
+
+def record_input_digest(record: Mapping[str, Any], *, mode: str | None = None) -> str:
+    """Deterministic digest of the input a P run consumes (rule B2 derivation).
+
+    PREDICT hashes only the white-listed chemistry fields (reaction type plus the
+    compounds' role/smiles/declared identity), so editing the real product or the
+    reported yield can never change it (negative case B-1).  EXPLAIN hashes the
+    full record, including the observed outcome, because the answer *is* part of
+    an EXPLAIN input.
+    """
+
+    chosen = str(mode if mode is not None else record.get("mode") or "predict")
+    if chosen not in MODES:
+        raise contracts.ContractError(f"record has unknown mode {chosen!r}")
+    if chosen == "predict":
+        payload: Any = {
+            "reaction_type": _text(record.get("reaction_type")),
+            "compounds": [
+                {
+                    "role": _text(item.get("role")),
+                    "smiles": _text(item.get("smiles")),
+                    "charge": _identity_int(item.get("charge")),
+                    "multiplicity": _identity_int(item.get("multiplicity")),
+                }
+                for item in _seq(record.get("compounds"))
+                if isinstance(item, Mapping)
+            ],
+        }
+    else:
+        payload = {key: value for key, value in record.items() if key != "derivation"}
+    return "sha256:" + contracts.hash_json(payload)
 
 
 def validate_inspection(payload: Mapping[str, Any]) -> None:
@@ -1374,6 +1753,12 @@ def _validate_core_graph_structure(payload: Mapping[str, Any], *, label: str) ->
                 raise contracts.ContractError(f"{change_label}.to must be an integer") from None
         if str(item.get("review_status") or "approved") not in REVIEW_STATUSES:
             raise contracts.ContractError(f"{step_label} has unknown review_status")
+        # Optional declared standard state (D-022): shape-checked here so a
+        # malformed declaration fails before the compatibility projection.
+        if "standard_state" in item:
+            contracts.validate_standard_state_declaration(
+                item["standard_state"], label=f"{step_label}.standard_state"
+            )
     for index, item in enumerate(pathways):
         path_label = f"{label}.pathways[{index}]"
         contracts.require_mapping(item, path_label)
@@ -1615,6 +2000,63 @@ def validate_validation_report(payload: Mapping[str, Any]) -> None:
     _validate_rule_refs(payload.get("rules", []), "validation report.rules")
 
 
+#: Fields a ``projection_receipt.v1`` must carry.  Everything here is derived from
+#: the run inputs: no timestamp and no run id may enter, so two runs over the same
+#: record write byte-identical receipts (risk R8).
+PROJECTION_RECEIPT_KEYS = (
+    "record_id",
+    "research_mode",
+    "input_digest",
+    "reaction_graph_id",
+    "reaction_graph_content_hash",
+    "completed_graph_id",
+    "completed_graph_hash",
+    "validation_report_id",
+    "validation_graph_id",
+    "validation_graph_hash",
+    "mechanism_review_status",
+    "projector",
+    "rule_set_version",
+)
+
+
+def validate_projection_receipt(payload: Mapping[str, Any]) -> None:
+    """Validate a deterministic ``projection_receipt.v1`` receipt (design 6.6)."""
+
+    _require_schema(payload, SCHEMA_PROJECTION_RECEIPT, "projection receipt")
+    _require_keys(payload, PROJECTION_RECEIPT_KEYS, "projection receipt")
+    if str(payload["research_mode"]) not in MODES:
+        raise contracts.ContractError(
+            f"projection receipt.research_mode must be one of {list(MODES)}, "
+            f"got {payload['research_mode']!r}"
+        )
+    for field_name in (
+        "record_id",
+        "input_digest",
+        "reaction_graph_id",
+        "reaction_graph_content_hash",
+        "completed_graph_id",
+        "completed_graph_hash",
+        "validation_report_id",
+        "validation_graph_id",
+        "validation_graph_hash",
+        "projector",
+        "rule_set_version",
+    ):
+        if not isinstance(payload[field_name], str):
+            raise contracts.ContractError(
+                f"projection receipt.{field_name} must be a string, "
+                f"got {type(payload[field_name]).__name__}"
+            )
+    if str(payload["mechanism_review_status"]) not in MECHANISM_REVIEW_STATUSES:
+        raise contracts.ContractError(
+            "projection receipt.mechanism_review_status must be one of "
+            f"{list(MECHANISM_REVIEW_STATUSES)}, got {payload['mechanism_review_status']!r}"
+        )
+    if "reaction_graph_file" in payload and not isinstance(payload["reaction_graph_file"], str):
+        raise contracts.ContractError("projection receipt.reaction_graph_file must be a string")
+
+
 #: ``kind`` -> validator dispatch used by the CLI and the integration layer.
 VALIDATORS = {
     "record": validate_record,
@@ -1624,6 +2066,9 @@ VALIDATORS = {
     "dissipation": validate_dissipation,
     "completed_graph": validate_completed_graph,
     "validation": validate_validation_report,
+    # Automatic projection artifacts (design section 6.6).
+    "reaction_graph": contracts.validate_reaction_graph,
+    "projection_receipt": validate_projection_receipt,
 }
 
 
@@ -1874,6 +2319,7 @@ __all__ = [
     "CoreReactionGraph",
     "DIAG_COVERAGE_TRUNCATED",
     "DIAG_ELEMENT_DIFFERENCE",
+    "DIAG_IDENTITY_UNRESOLVED",
     "DIAG_INVALID_STRUCTURE",
     "DIAG_MISSING_ACTIVE_SPECIES",
     "DIAG_MISSING_ROLE",
@@ -1882,6 +2328,20 @@ __all__ = [
     "DIAG_PRODUCT_MISMATCH",
     "DIAG_SUSPECTED_MISSING_REAGENT",
     "DIAG_UNDEFINED_STEREOCHEMISTRY",
+    "DEFAULT_MECHANISM_REVIEW_STATUS",
+    "FILE_PROJECTION_RECEIPT",
+    "MECHANISM_REVIEW_STATUSES",
+    "PROJECTION_RECEIPT_KEYS",
+    "PREDICT_COMPOUND_ALLOWED_KEYS",
+    "PREDICT_COMPOUND_FORBIDDEN_KEYS",
+    "PREDICT_FORBIDDEN_KEYS",
+    "PREDICT_FORBIDDEN_ROLES",
+    "PREDICT_RECORD_ALLOWED_KEYS",
+    "PredictInputLeakage",
+    "SCHEMA_PROJECTION_RECEIPT",
+    "mode_safe_record",
+    "record_input_digest",
+    "validate_projection_receipt",
     "DISSIPATION_KINDS",
     "DISSIPATION_STAGES",
     "DissipationSpec",

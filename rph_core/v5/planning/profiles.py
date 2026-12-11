@@ -46,7 +46,7 @@ TS_ROLES: tuple[str, ...] = ("ts",)
 #: single RDKit embedding that happens to relax to *a* minimum.  Every extra role
 #: here costs one CREST run per row, so this list is deliberately the minimal
 #: chemically complete set (R and P), not all of :data:`MINIMUM_ROLES`.
-L4_CONFORMER_ROLES: tuple[str, ...] = ("active_species", "product")
+L4_CONFORMER_ROLES: tuple[str, ...] = ("active_species", "dipolarophile", "product")
 
 #: Expected artifact kinds per job type (``qc_asset.v1`` file kinds).  These are
 #: the files a real executor must produce; the dry-run executor records the

@@ -188,7 +188,7 @@ def test_load_profile_rejects_unknown_level_and_missing_section() -> None:
 @pytest.mark.parametrize(
     "level, expected_counts",
     [
-        ("L4", {"conformer_search": 2, "single_point": 2}),
+        ("L4", {"conformer_search": 3, "single_point": 3}),
         ("L3", {"frequency": 3, "peb_scan": 3, "single_point": 9, "ts_opt": 3}),
         (
             "L2",
@@ -241,13 +241,16 @@ def test_plan_jobs_species_phase_precedes_edge_phase() -> None:
     assert all(item["step_id"] is None for item in obligations[:24])
 
 
-def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
-    """L4 must give *both* ends of the transformation a conformer ensemble.
+def test_plan_jobs_l4_covers_both_endpoint_roles_and_product_conformers() -> None:
+    """L4 must give *both* ends of the transformation a conformer ensemble (G-2).
 
     The reactant ensemble is what F2's pre-organisation descriptors are computed
     from; the product ensemble is what makes the product energy a conformational
     minimum instead of one embedded guess.  A conformer search for the active
     species only leaves every product-side F2 feature without a data source.
+    Both reactant endpoints (``active_species`` *and* the dipolarophile) and the
+    product are endpoints; intermediates never get a conformer ensemble under the
+    fixed template (§14.8, L4_CONFORMER_ROLES).
     """
 
     graph = _graph()
@@ -257,24 +260,37 @@ def test_plan_jobs_l4_covers_active_species_and_product_conformers() -> None:
         "single_point",
         "conformer_search",
         "single_point",
+        "conformer_search",
+        "single_point",
     ]
-    # active species first (graph order), then the approved main-pathway product;
-    # the pending pathway's alternative product must not be planned.
+    # active species first (graph order), then the dipolarophile, then the
+    # approved main-pathway product; intermediates are not endpoints here and the
+    # pending pathway's alternative product must not be planned.
     assert [item["role"] for item in obligations] == [
         "active_species",
         "active_species",
+        "dipolarophile",
+        "dipolarophile",
         "product",
         "product",
     ]
     assert [item["species_id"] for item in obligations] == [
         "sp_active",
         "sp_active",
+        "sp_dipole",
+        "sp_dipole",
         "sp_product",
         "sp_product",
     ]
-    for index in (0, 2):
+    for index in (0, 2, 4):
         assert obligations[index]["conformer_id"] == "conf_0001"
         assert obligations[index + 1]["depends_on"] == [obligations[index]["obligation_id"]]
+    conformer_species = [
+        item["species_id"] for item in obligations if item["job_type"] == "conformer_search"
+    ]
+    assert "sp_int" not in conformer_species
+    assert "sp_byproduct" not in conformer_species
+    assert "sp_ts" not in conformer_species
 
 
 def test_plan_jobs_dependencies_resolve_forward_and_are_ordered() -> None:
@@ -1078,8 +1094,14 @@ def test_step_level_ts_dry_run_matches_explicit_ts_contract_and_L4_scope(
     assert api.validate_assets(_payload(l4_run), graph)["ok"] is True
 
 
-def test_dry_run_evidence_drives_real_f3_values(tmp_path: Path) -> None:
-    """End-to-end M0 check: plan -> run(dry) -> Agent F feature extraction."""
+def test_dry_run_evidence_never_drives_real_f3_values(tmp_path: Path) -> None:
+    """End-to-end M0 check: plan -> run(dry) -> Agent F extraction (D-027).
+
+    The dry-run executor fabricates deterministic evidence; the round-3 rule-A5
+    gate must turn that evidence into ``missing`` feature rows instead of "real"
+    values.  This assertion is deliberately parallel to
+    ``test_v5_m0_integration.py`` (same-batch update mandated by D-027).
+    """
 
     rph_features_api = pytest.importorskip("rph_features.api")
     graph = _graph_without_ts_species()
@@ -1090,6 +1112,10 @@ def test_dry_run_evidence_drives_real_f3_values(tmp_path: Path) -> None:
         graph, run_dir / contracts.FILE_QC_ASSET, work_dir=run_dir
     )
     assert bundle["qc_calls"] == 0
+    assert bundle["features_execution_mode"] == "dry_run"
+    assert bundle["execution_modes"]["overall"] == "dry_run"
+    assert bundle["execution_modes"]["real"] == 0
+    assert bundle["execution_modes"]["dry_run"] > 0
 
     path_rows = bundle["tables"]["path"].to_dict("records")
 
@@ -1100,32 +1126,28 @@ def test_dry_run_evidence_drives_real_f3_values(tmp_path: Path) -> None:
             if str(row["feature_id"]) == feature_id
         }
 
-    barriers = values("F3.delta_e_barrier_kcal")
-    for step_id in ("st_cycle_a", "st_cycle_b", "st_comp"):
-        row = barriers[step_id]
-        assert row["status"] == "ok", row
-        assert 0.0 < float(row["value"]) < 100.0
-
-    reaction = values("F3.reaction_energy_kcal")
-    for step_id in ("st_cycle_a", "st_cycle_b", "st_comp"):
-        row = reaction[step_id]
-        assert row["status"] == "ok", row
-        assert abs(float(row["value"])) < 100.0
-
-    for feature_id, expected in (
-        ("F3.ts_n_imaginary_frequencies", 1.0),
-        ("F3.ts_mode_valid", 1.0),
-        ("F3.irc_endpoint_ok", 1.0),
+    # No dry-run value may be presented as a real F3 feature.
+    for feature_id in (
+        "F3.delta_e_barrier_kcal",
+        "F3.reaction_energy_kcal",
+        "F3.ts_n_imaginary_frequencies",
+        "F3.ts_mode_valid",
+        "F3.irc_endpoint_ok",
+        "F3.ts_forming_distance_1_angstrom",
     ):
         rows = values(feature_id)
         for step_id in ("st_cycle_a", "st_cycle_b", "st_comp"):
-            assert rows[step_id]["status"] == "ok", rows[step_id]
-            assert float(rows[step_id]["value"]) == expected
+            row = rows[step_id]
+            assert row["status"] == "missing", (feature_id, row)
+            assert row["reason"] == "execution_mode_not_real", (feature_id, row)
+            assert row["execution_mode"] == "dry_run"
+            assert row["value"] is None or row["value"] != row["value"]
 
+    # The declared refinement manifests are still read and recorded (they are
+    # provenance of the dry-run, not a source of real numbers).
     gates = bundle["provenance"]["manifest_validation"]
-    assert gates["st_cycle_a"]["status"] == "valid"
-    assert gates["st_cycle_b"]["status"] == "valid"
-    assert gates["st_comp"]["status"] == "valid"
+    for step_id in ("st_cycle_a", "st_cycle_b", "st_comp"):
+        assert gates[step_id]["status"] in {"valid", "not_declared"}
 
     species_rows = bundle["tables"]["species"].to_dict("records")
 
@@ -1136,22 +1158,16 @@ def test_dry_run_evidence_drives_real_f3_values(tmp_path: Path) -> None:
             if str(row["feature_id"]) == feature_id
         }
 
-    for feature_id in (
-        "F1.homo_hartree",
-        "F1.lumo_hartree",
-        "F1.center_charge_e",
-        "F1.center_bond_order",
-    ):
-        rows = species_values(feature_id)
-        ok_values = [
-            row for species_id, row in rows.items() if row["status"] == "ok"
-        ]
-        assert ok_values, f"{feature_id} produced no ok values"
-    homo = species_values("F1.homo_hartree")
-    lumo = species_values("F1.lumo_hartree")
-    for species_id, row in homo.items():
-        if row["status"] == "ok" and lumo[species_id]["status"] == "ok":
-            assert float(row["value"]) < float(lumo[species_id]["value"])
+    for feature_id in ("F1.homo_hartree", "F1.lumo_hartree", "F1.center_charge_e"):
+        for species_id, row in species_values(feature_id).items():
+            assert row["status"] == "missing", (feature_id, species_id, row)
+            assert row["execution_mode"] in {"dry_run", "unknown"}
+
+    for asset_id, entry in bundle["provenance"]["source_assets"].items():
+        assert entry["execution_mode"] == "dry_run"
+        assert entry["feature_usable"] is False
+        assert entry["gate_reason"] == "execution_mode_not_real"
+
 
 def test_cli_run_defaults_to_dry_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Without --dry-run the CLI must still be dry-run (help text is the contract)."""
@@ -1239,3 +1255,420 @@ def test_cli_run_real_selects_qc_executor(
     assert summary["status"] == "complete"
     # Nothing was executed: the fake executor returns without touching jobs.
     assert not (run_dir / "work" / "jobs").exists()
+
+
+# ---------------------------------------------------------------------------
+# Identity null semantics: obligations and dry-run assets (R3-3)
+# ---------------------------------------------------------------------------
+
+
+def _null_identity_graph() -> dict[str, Any]:
+    """Contract-valid graph whose species all carry an explicit null identity."""
+
+    return {
+        "schema_version": "reaction_graph.v1",
+        "graph_id": "rg_null_identity_plan",
+        "revision": 1,
+        "reaction_type": "[3+2]",
+        "species": [
+            {
+                "species_id": "sp_null_nitrone",
+                "role": "active_species",
+                "smiles": "C[N+]([O-])=C",
+                "canonical_smiles": "C[N+]([O-])=C",
+                "mapped_smiles": "[CH3:1][N+:2]([O-:3])=[CH2:4]",
+                "formula": "C2H5NO",
+                "charge": None,
+                "multiplicity": None,
+            },
+            {
+                "species_id": "sp_null_ethene",
+                "role": "dipolarophile",
+                "smiles": "C=C",
+                "canonical_smiles": "C=C",
+                "mapped_smiles": "[CH2:5]=[CH2:6]",
+                "formula": "C2H4",
+                "charge": None,
+                "multiplicity": None,
+            },
+            {
+                "species_id": "sp_null_product",
+                "role": "product",
+                "smiles": "CN1OCC1",
+                "canonical_smiles": "CN1OCC1",
+                "mapped_smiles": "[CH3:1][N:2]1[O:3][CH2:5][CH2:6]1",
+                "formula": "C4H9NO",
+                "charge": None,
+                "multiplicity": None,
+            },
+        ],
+        "steps": [
+            {
+                "step_id": "st_null",
+                "pathway_id": "pw_null",
+                "reactants": ["sp_null_nitrone", "sp_null_ethene"],
+                "products": ["sp_null_product"],
+                "bond_edits": [
+                    {"op": "form", "a": 0, "b": 1, "order": 1.0},
+                    {"op": "form", "a": 2, "b": 3, "order": 1.0},
+                ],
+            }
+        ],
+        "pathways": [
+            {
+                "pathway_id": "pw_null",
+                "kind": "main",
+                "product_species_id": "sp_null_product",
+                "step_ids": ["st_null"],
+                "review_status": "approved",
+            }
+        ],
+    }
+
+
+def test_plan_jobs_preserves_null_identity_on_species_obligations() -> None:
+    graph = _null_identity_graph()
+    contracts.validate_reaction_graph(graph)
+    obligations = api.plan_jobs(graph, _profile("L2"))
+    assert obligations
+
+    species_obligations = [item for item in obligations if item["species_id"]]
+    assert species_obligations
+    for item in species_obligations:
+        assert item["charge"] is None
+        assert item["multiplicity"] is None
+        assert item["species_id"] in {
+            "sp_null_nitrone",
+            "sp_null_ethene",
+            "sp_null_product",
+        }
+    # A step-complex obligation has no species identity of its own: it inherits
+    # the declared reactant state, which is unresolved here -- never 0/1.
+    step_obligations = [item for item in obligations if item["species_id"] is None]
+    assert step_obligations
+    assert {(item["charge"], item["multiplicity"]) for item in step_obligations} == {
+        (None, None)
+    }
+
+
+def test_plan_jobs_step_complex_inherits_declared_singlet_state() -> None:
+    graph = _null_identity_graph()
+    for species in graph["species"]:
+        species["charge"] = 0
+        species["multiplicity"] = 1
+    contracts.validate_reaction_graph(graph)
+    obligations = api.plan_jobs(graph, _profile("L2"))
+    step_obligations = [item for item in obligations if item["species_id"] is None]
+    assert step_obligations
+    # Frozen Wave-0-style neutral closed-shell steps keep the historical 0/1
+    # derived from their declared singlet reactants (behaviour unchanged).
+    assert {(item["charge"], item["multiplicity"]) for item in step_obligations} == {
+        (0, 1)
+    }
+
+    # An open-shell reactant makes the complex multiplicity unresolved.
+    open_shell = _null_identity_graph()
+    for species in open_shell["species"]:
+        species["charge"] = 0
+        species["multiplicity"] = 1
+    open_shell["species"][0]["multiplicity"] = 3
+    obligations = api.plan_jobs(open_shell, _profile("L2"))
+    step_obligations = [item for item in obligations if item["species_id"] is None]
+    assert step_obligations
+    assert {(item["charge"], item["multiplicity"]) for item in step_obligations} == {
+        (0, None)
+    }
+
+
+def test_plan_jobs_null_identity_spreads_into_job_keys() -> None:
+    null_graph = _null_identity_graph()
+    resolved_graph = json.loads(json.dumps(null_graph))
+    for species in resolved_graph["species"]:
+        species["charge"] = 0
+        species["multiplicity"] = 1
+
+    null_obligations = api.plan_jobs(null_graph, _profile("L2"))
+    resolved_obligations = api.plan_jobs(resolved_graph, _profile("L2"))
+    null_species_keys = {
+        item["job_key"] for item in null_obligations if item["species_id"]
+    }
+    resolved_species_keys = {
+        item["job_key"] for item in resolved_obligations if item["species_id"]
+    }
+    # The identity participates in the cache key, so an unresolved species is a
+    # different cache identity -- and a null is never equal to 0/1.
+    assert null_species_keys.isdisjoint(resolved_species_keys)
+    # Re-planning is deterministic.
+    assert [item["job_key"] for item in null_obligations] == [
+        item["job_key"] for item in api.plan_jobs(null_graph, _profile("L2"))
+    ]
+
+
+def test_dry_run_asset_keeps_null_identity(tmp_path: Path) -> None:
+    graph = _null_identity_graph()
+    obligations = api.plan_jobs(graph, _profile("L2"))
+    result = _run(tmp_path / "run", graph=graph, obligations=obligations)
+    assert result["status"] == "complete"
+    payload = _payload(tmp_path / "run")
+    null_assets = [
+        asset
+        for asset in payload["assets"]
+        if asset["species_id"] in {"sp_null_nitrone", "sp_null_ethene", "sp_null_product"}
+    ]
+    assert null_assets
+    assert all(asset["charge"] is None for asset in null_assets)
+    assert all(asset["multiplicity"] is None for asset in null_assets)
+    # A synthetic asset must not invent an electronic state, and the asset file
+    # is still structurally valid.
+    assert all(asset["synthetic"] is True for asset in null_assets)
+    assert api.validate_assets(payload, graph)["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Reuse gate + attempt directories (R3-4): A-2 / F-1 / S4-9
+# ---------------------------------------------------------------------------
+
+_FAKE_GEOMETRY = {"value": "3\ng\nO 0 0 0.0\nH 0 0 1.0\nH 0 1 0.0\n"}
+
+
+class _FakeQcExecutor:
+    """A real-executor double that produces verifiable rule-A2 assets."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.run_dir = Path(kwargs["run_dir"])
+        self.config = kwargs.get("config") or {}
+
+    def preview_input_geometry(self, item: dict[str, Any]) -> Path | None:
+        path = self.run_dir / "work" / "preview_input.xyz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_FAKE_GEOMETRY["value"], encoding="utf-8")
+        return path
+
+    def execute(
+        self, item: dict[str, Any], *, run_id: str | None = None, attempt: int = 1
+    ) -> Any:
+        from rph_core.v5.planning.executor import JobOutcome
+
+        geometry = self.preview_input_geometry(item)
+        assert geometry is not None
+        job_dir = (
+            self.run_dir
+            / "work"
+            / "jobs"
+            / str(item["obligation_id"])
+            / f"attempt-{attempt}"
+        )
+        job_dir.mkdir(parents=True, exist_ok=True)
+        deck = job_dir / "job.inp"
+        deck.write_text("! r2SCAN-3c sp\n* xyz 0 1\n", encoding="utf-8")
+        out_file = job_dir / "job.out"
+        out_file.write_text(
+            "FINAL SINGLE POINT ENERGY -10.0\n****ORCA TERMINATED NORMALLY****\n",
+            encoding="utf-8",
+        )
+        return JobOutcome(
+            status="done",
+            job_type=str(item["job_type"]),
+            level=str(item["level"]),
+            obligation_id=str(item["obligation_id"]),
+            input_geometry=geometry,
+            result_geometry=geometry,
+            output_file=out_file,
+            input_deck=deck,
+            job_directory=job_dir,
+            terminated_normally=True,
+            energy_hartree=-10.0,
+            converged=True,
+            orca_version="6.1.1",
+            charge=item.get("charge"),
+            multiplicity=item.get("multiplicity"),
+        )
+
+    def write_geometry_index(self) -> Path:
+        return self.run_dir / "geometry_index.json"
+
+
+def _single_point_obligation(graph: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        item for item in _plan("L2", graph) if item["job_type"] == "single_point"
+    )
+
+
+def _fake_qc(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rph_core.v5.planning.executor as executor_pkg
+
+    monkeypatch.setattr(executor_pkg, "RealExecutor", _FakeQcExecutor)
+
+
+def test_real_run_reuses_a_matching_real_asset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    graph = _graph()
+    obligation = _single_point_obligation(graph)
+    _fake_qc(monkeypatch)
+    out_dir = tmp_path / "run"
+
+    first = _run(out_dir, graph=graph, obligations=[obligation], executor={"kind": "qc"})
+    assert first["status"] == "complete"
+    assert first["counts"]["executed"] == 1
+    asset = _payload(out_dir)["assets"][0]
+    assert asset["execution_mode"] == "real"
+    assert asset["input_fingerprint"].startswith("sha256:")
+
+    second = _run(
+        out_dir, graph=graph, obligations=[obligation], executor={"kind": "qc"}, resume=True
+    )
+    assert second["counts"]["reused"] == 1
+    assert second["counts"]["executed"] == 0
+    assert second["obligations"][0]["reuse_reason"] == "reusable"
+
+
+def test_a2_changed_input_geometry_forces_reexecution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Negative case A-2: same job_key, changed geometry -> no reuse."""
+
+    graph = _graph()
+    obligation = _single_point_obligation(graph)
+    _fake_qc(monkeypatch)
+    out_dir = tmp_path / "run"
+    monkeypatch.setitem(_FAKE_GEOMETRY, "value", "3\ng\nO 0 0 0.0\nH 0 0 1.0\nH 0 1 0.0\n")
+
+    first = _run(out_dir, graph=graph, obligations=[obligation], executor={"kind": "qc"})
+    assert first["status"] == "complete"
+    old_asset = _payload(out_dir)["assets"][0]
+    assert old_asset["status"] == "done"
+    assert old_asset["attempt"] == 1
+
+    # The upstream geometry changes, so the stored fingerprint no longer
+    # describes the request.
+    _FAKE_GEOMETRY["value"] = "3\ng\nO 0 0 0.2\nH 0 0 1.2\nH 0 1 0.2\n"
+    second = _run(
+        out_dir, graph=graph, obligations=[obligation], executor={"kind": "qc"}, resume=True
+    )
+
+    assert second["counts"]["reused"] == 0
+    assert second["counts"]["executed"] == 1
+    assert second["obligations"][0]["reuse_rejected_reason"] == "input_fingerprint_changed"
+    payload = _payload(out_dir)
+    by_id = {asset["asset_id"]: asset for asset in payload["assets"]}
+    old_now = by_id[old_asset["asset_id"]]
+    assert old_now["status"] == "superseded"
+    new_asset = next(
+        asset
+        for asset in payload["assets"]
+        if asset["status"] == "done" and asset["job_key"] == obligation["job_key"]
+    )
+    assert new_asset["attempt"] == 2
+    assert old_now["superseded_by"] == new_asset["asset_id"]
+    assert api.validate_assets(payload, graph)["ok"] is True
+
+
+def test_f1_dry_run_asset_is_never_reused_for_a_real_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    graph = _graph()
+    obligation = _single_point_obligation(graph)
+    out_dir = tmp_path / "run"
+    monkeypatch.setitem(_FAKE_GEOMETRY, "value", "3\ng\nO 0 0 0.0\nH 0 0 1.0\nH 0 1 0.0\n")
+
+    dry = _run(out_dir, graph=graph, obligations=[obligation])
+    assert dry["counts"]["done"] == 1
+    dry_asset = _payload(out_dir)["assets"][0]
+    assert dry_asset["execution_mode"] == "dry_run"
+    assert dry_asset["synthetic"] is True
+
+    _fake_qc(monkeypatch)
+    real = _run(
+        out_dir, graph=graph, obligations=[obligation], executor={"kind": "qc"}, resume=True
+    )
+
+    # The synthetic record never satisfies a real request.
+    assert real["counts"]["reused"] == 0
+    assert real["counts"]["executed"] == 1
+    payload = _payload(out_dir)
+    real_assets = [
+        asset for asset in payload["assets"] if asset["execution_mode"] == "real"
+    ]
+    assert len(real_assets) == 1 and real_assets[0]["status"] == "done"
+    superseded = next(
+        asset for asset in payload["assets"] if asset["asset_id"] == dry_asset["asset_id"]
+    )
+    assert superseded["status"] == "superseded"
+    assert api.validate_assets(payload, graph)["ok"] is True
+
+
+def test_dry_run_reuses_a_legacy_synthetic_asset(
+    tmp_path: Path,
+) -> None:
+    """A pre-execution_mode dry-run record still satisfies a dry-run request."""
+
+    graph = _graph()
+    obligation = _single_point_obligation(graph)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    asset = asset_module.build_asset(
+        obligation,
+        graph=graph,
+        run_id="v5-legacy-run",
+        attempt=1,
+        status="done",
+        synthetic=True,
+    )
+    # Simulate a historical asset: no execution_mode yet (D-016).
+    asset.pop("execution_mode")
+    asset["evidence"] = {"legacy": True}
+    payload = asset_module.build_asset_file(
+        run_id="v5-legacy-run",
+        profile_id=str(obligation["profile_id"]),
+        graph_id=graph["graph_id"],
+        assets=[asset],
+        level=str(obligation["level"]),
+        units={"energy": contracts.UNITS["energy_hartree"], "distance": contracts.UNITS["distance_angstrom"]},
+    )
+    contracts.write_json(run_dir / contracts.FILE_QC_ASSET, payload)
+
+    result = _run(run_dir, graph=graph, obligations=[obligation], resume=True)
+
+    assert result["counts"]["reused"] == 1
+    assert result["counts"]["executed"] == 0
+    assert result["obligations"][0]["reuse_reason"] == "legacy_synthetic_asset"
+
+
+def test_s4_9_identity_unresolved_is_recorded_failed_without_aborting(
+    tmp_path: Path,
+) -> None:
+    """D-037: a rule-A4 refusal fails that obligation, never the whole batch."""
+
+    graph = _null_identity_graph()
+    contracts.validate_reaction_graph(graph)
+    obligations = api.plan_jobs(graph, _profile("L2"))
+    assert obligations
+
+    result = api.run_pending(
+        obligations,
+        {},
+        out_dir=tmp_path / "run",
+        graph=graph,
+        executor={"kind": "qc"},
+        config={},
+    )
+
+    assert result["status"] == "failed"
+    assert result["counts"]["failed"] == len(obligations)
+    assert result["counts"]["done"] == 0
+    assert len(result["failures"]) == len(obligations)
+    for failure in result["failures"]:
+        assert failure["reason"] == "identity_unresolved"
+        assert "identity_unresolved" in (failure["error"] or "")
+    # Rule A4 refuses before dispatch: no job directory and no QC launch at all.
+    assert not (tmp_path / "run" / "work" / "jobs").exists()
+    assert all(
+        entry.get("reason") == "identity_unresolved" for entry in result["obligations"]
+    )
+    # Each refusal is recorded exactly once (no retries).
+    with JobStore(tmp_path / "run" / contracts.FILE_JOB_STORE) as store:
+        assert all(int(row["attempts"]) <= 1 for row in store.all_rows())
+    payload = _payload(tmp_path / "run")
+    contracts.validate_qc_asset(payload)
+    assert all(asset["status"] == "failed" for asset in payload["assets"])

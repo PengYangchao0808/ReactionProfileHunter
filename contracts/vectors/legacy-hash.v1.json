@@ -1,0 +1,80 @@
+{
+ "schema_version": "legacy_hash_vectors.v1",
+ "description": "Golden vectors of the three LEGACY hash algorithms, each produced by its EXISTING RPH implementation (not by the kernel wrappers). The first vectors share id and `input_json` with canonical.v1.json (the same value the new algorithm sees); the `py_*` vectors carry `input_python`, a Python literal JSON text cannot express. Each vector holds the outcome of all three algorithms on one value -- written once as `all` when the three agree, else per algorithm under `expected` -- so their differences are pinned: key order for astral keys, 1.0, -0.0, 1e-7, tuples, sets and non-string keys. The outcome is the canonical text (every legacy digest is the SHA-256 of it) or `raises`, the exception type and message of the original. Nothing here re-hashes an existing id: it only preserves the evidence needed to verify old digests by name.",
+ "provenance": {
+  "generator": "packages/acp-contracts/tools/generate_legacy_vectors.py",
+  "python": "3.12.7",
+  "sources": {
+   "jcs": {
+    "path": "RPH/rph_e/contracts/v2/jcs.py",
+    "sha256": "a980ff7e0fb49efade3a77b9f50de48aa4a2b79336c1fa7ea6e9cdbbdfeee196"
+   },
+   "v5": {
+    "path": "RPH/rph_core/v5/contracts.py",
+    "sha256": "7a3d7b7035619f4af864115c2911e1ca0ca9093bb551de7541af9ada03e67156"
+   },
+   "service": {
+    "path": "RPH/rph_service/util.py",
+    "sha256": "73c495568a71a7db81d5218e8cd565fa2c0bfac399673a3c77f4d693be279053"
+   }
+  },
+  "note": "Expected values are observations of the original code at the source digests above. The wrappers in acp_contracts.legacy are verbatim copies of the cited functions; the equivalence test compares wrapper output with these vectors and with the live originals."
+ },
+ "algorithms": {
+  "rfc8785-jcs+sha-256": {
+   "wrapper": "acp_contracts.legacy.legacy_jcs_digest",
+   "original": "rph_e.contracts.canonical_json + rph_e.contracts.sha256_hex"
+  },
+  "rph.v5.sorted-json+sha256": {
+   "wrapper": "acp_contracts.legacy.legacy_v5_digest",
+   "original": "rph_core.v5.contracts.hash_json"
+  },
+  "rph.service.sorted-json+sha256": {
+   "wrapper": "acp_contracts.legacy.legacy_service_digest",
+   "original": "rph_service.util.payload_digest"
+  }
+ },
+ "vectors": [
+  {"id":"empty_object","all":{"canonical_utf8":"{}"}},
+  {"id":"empty_array","all":{"canonical_utf8":"[]"}},
+  {"id":"key_order_ascii","all":{"canonical_utf8":"{\"B\":3,\"_x\":4,\"a\":2,\"a1\":5,\"b\":1}"}},
+  {"id":"nested_key_order","all":{"canonical_utf8":"{\"a\":true,\"z\":{\"x\":{},\"y\":[1,{\"a\":3,\"b\":2}]}}"}},
+  {"id":"unicode_cjk_literal","all":{"canonical_utf8":"{\"\u540d\u524d\":\"\u53cd\u5fdc\",\"\u8aac\u660e\":\"\u7a92\u7d20\u5316\u5408\u7269\"}"}},
+  {"id":"unicode_combining_not_normalized","all":{"canonical_utf8":"{\"nfc\":\"\u00e9\",\"nfd\":\"e\u0301\"}"}},
+  {"id":"unicode_astral_literal","all":{"canonical_utf8":"{\"emoji\":\"\ud83d\ude00\",\"math\":\"\ud835\udc9c\"}"}},
+  {"id":"astral_vs_bmp_key_order","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"\ud83d\ude00\":2,\"\uffff\":1}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"\uffff\":1,\"\ud83d\ude00\":2}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"\uffff\":1,\"\ud83d\ude00\":2}"}}},
+  {"id":"string_escapes_minimal","all":{"canonical_utf8":"{\"s\":\"a\\\"b\\\\c\\n\\u0001\u007f\",\"t\":\"\u2028\"}"}},
+  {"id":"float_sum_0_1_plus_0_2","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"x\":0.30000000000000004}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"x\":0.3}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"x\":0.30000000000000004}"}}},
+  {"id":"float_1e300","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"a\":1e+300,\"b\":-1.5e+300,\"c\":2.5e-301}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"a\":1e+300,\"b\":-1.5e+300,\"c\":0.0}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"a\":1e+300,\"b\":-1.5e+300,\"c\":2.5e-301}"}}},
+  {"id":"float_negative_zero","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"int\":0,\"neg\":0,\"pos\":0}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"int\":0,\"neg\":-0.0,\"pos\":0.0}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"int\":0,\"neg\":-0.0,\"pos\":0.0}"}}},
+  {"id":"float_1e-7","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"x\":1e-7,\"y\":0.000001,\"z\":0.00001}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"x\":1e-07,\"y\":1e-06,\"z\":1e-05}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"x\":1e-07,\"y\":1e-06,\"z\":1e-05}"}}},
+  {"id":"int_vs_float","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"big\":100000000000000000000,\"f\":1,\"i\":1,\"k\":123.456,\"sci\":1e+21}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"big\":1e+20,\"f\":1.0,\"i\":1,\"k\":123.456,\"sci\":1e+21}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"big\":1e+20,\"f\":1.0,\"i\":1,\"k\":123.456,\"sci\":1e+21}"}}},
+  {"id":"integer_range_edges","all":{"canonical_utf8":"{\"max\":9007199254740991,\"min\":-9007199254740991,\"small\":-42}"}},
+  {"id":"float_extremes","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"big\":1.7976931348623157e+308,\"tiny\":5e-324}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"big\":1.7976931348623157e+308,\"tiny\":0.0}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"big\":1.7976931348623157e+308,\"tiny\":5e-324}"}}},
+  {"id":"nested_arrays_and_objects","all":{"canonical_utf8":"{\"list\":[1,[2.5,[true,null]],{}],\"obj\":{\"empty\":[],\"nested\":{\"deep\":[{\"x\":null}]}}}"}},
+  {"id":"null_and_booleans","all":{"canonical_utf8":"{\"a\":null,\"b\":[null,true,false]}"}},
+  {"id":"empty_string_key_and_value","all":{"canonical_utf8":"{\"\":\"\",\"k\":\"\"}"}},
+  {"id":"top_level_array","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"[1,\"two\",3,null,true]"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"[1,\"two\",3.0,null,true]"},"rph.service.sorted-json+sha256":{"canonical_utf8":"[1,\"two\",3.0,null,true]"}}},
+  {"id":"top_level_string","all":{"canonical_utf8":"\"caf\u00e9 \ud83d\ude00\""}},
+  {"id":"top_level_integer","all":{"canonical_utf8":"42"}},
+  {"id":"top_level_float","all":{"canonical_utf8":"-0.5"}},
+  {"id":"top_level_true","all":{"canonical_utf8":"true"}},
+  {"id":"top_level_null","all":{"canonical_utf8":"null"}},
+  {"id":"reject_nan","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: NaN and Infinity are not JSON numbers (at $)"}},"rph.v5.sorted-json+sha256":{"raises":{"type":"ContractError","message":"non-finite float cannot be hashed: nan"}},"rph.service.sorted-json+sha256":{"raises":{"type":"ValueError","message":"Out of range float values are not JSON compliant: nan"}}}},
+  {"id":"reject_infinity","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: NaN and Infinity are not JSON numbers (at $)"}},"rph.v5.sorted-json+sha256":{"raises":{"type":"ContractError","message":"non-finite float cannot be hashed: inf"}},"rph.service.sorted-json+sha256":{"raises":{"type":"ValueError","message":"Out of range float values are not JSON compliant: inf"}}}},
+  {"id":"reject_overflowing_float_literal","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: NaN and Infinity are not JSON numbers (at $)"}},"rph.v5.sorted-json+sha256":{"raises":{"type":"ContractError","message":"non-finite float cannot be hashed: inf"}},"rph.service.sorted-json+sha256":{"raises":{"type":"ValueError","message":"Out of range float values are not JSON compliant: inf"}}}},
+  {"id":"reject_integer_above_safe_range","all":{"canonical_utf8":"{\"n\":9007199254740992}"}},
+  {"id":"reject_integer_below_safe_range","expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"n\":-9007199254740992}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"n\":-9007199254740993}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"n\":-9007199254740993}"}}},
+  {"id":"reject_lone_surrogate_value","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: string is not well-formed Unicode (at $.s)"}},"rph.v5.sorted-json+sha256":{"raises":{"type":"UnicodeEncodeError","message":"'utf-8' codec can't encode character '\\ud800' in position 6: surrogates not allowed"}},"rph.service.sorted-json+sha256":{"raises":{"type":"UnicodeEncodeError","message":"'utf-8' codec can't encode character '\\ud800' in position 6: surrogates not allowed"}}}},
+  {"id":"reject_lone_surrogate_key","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: string is not well-formed Unicode (at $)"}},"rph.v5.sorted-json+sha256":{"raises":{"type":"UnicodeEncodeError","message":"'utf-8' codec can't encode character '\\udfff' in position 2: surrogates not allowed"}},"rph.service.sorted-json+sha256":{"raises":{"type":"UnicodeEncodeError","message":"'utf-8' codec can't encode character '\\udfff' in position 2: surrogates not allowed"}}}},
+  {"id":"crosswalk_result.asset.done_dry_run","all":{"canonical_utf8":"{\"computation\":{\"execution_mode\":\"dry_run\",\"execution_state\":\"completed\",\"validation_state\":\"not_run\"},\"legacy_provenance\":{\"legacy_status\":\"done\",\"missing_evidence\":[],\"notes\":[],\"rule_ids\":[\"rph_core_v5.asset.done\",\"rph_core_v5.asset.*.validation_state\",\"rph_core_v5.asset.execution_mode\"],\"source_system\":\"rph_core_v5.asset\"},\"review\":null,\"schema_version\":\"status_crosswalk.v1\"}"}},
+  {"id":"crosswalk_result.verified.complete_evidence","all":{"canonical_utf8":"{\"computation\":null,\"legacy_provenance\":{\"legacy_status\":\"verified\",\"missing_evidence\":[],\"notes\":[],\"rule_ids\":[\"chemex_v2.verified\"],\"source_system\":\"chemex_v2\"},\"review\":{\"evidence\":{\"content_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"event_id\":\"evt_0001\",\"reviewed_at\":\"2026-12-09T12:00:00Z\",\"reviewer\":\"reviewer.a\"},\"lifecycle_stage\":\"decided\",\"review_verdict\":\"verified\"},\"schema_version\":\"status_crosswalk.v1\"}"}},
+  {"id":"crosswalk_result.ACCEPTED","all":{"canonical_utf8":"{\"computation\":null,\"legacy_provenance\":{\"legacy_status\":\"ACCEPTED\",\"missing_evidence\":[\"reviewer\",\"reviewed_at\",\"content_sha256\",\"event_id\"],\"notes\":[],\"rule_ids\":[\"litscout.ACCEPTED\"],\"source_system\":\"litscout\"},\"review\":{\"evidence\":{\"content_sha256\":null,\"event_id\":null,\"reviewed_at\":null,\"reviewer\":null},\"lifecycle_stage\":\"draft\",\"review_verdict\":\"unreviewed\"},\"schema_version\":\"status_crosswalk.v1\"}"}},
+  {"id":"py_tuple","purpose":"a tuple is an array for JCS / V5 / json.dumps","input_python":"{'a': (1, 2)}","all":{"canonical_utf8":"{\"a\":[1,2]}"}},
+  {"id":"py_set","purpose":"a set: JCS rejects it, V5 sorts it into a list, the service raises TypeError","input_python":"{'a': {3, 1}}","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: set is not a JSON value (at $.a)"}},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"a\":[1,3]}"},"rph.service.sorted-json+sha256":{"raises":{"type":"TypeError","message":"Object of type set is not JSON serializable"}}}},
+  {"id":"py_int_keys","purpose":"integer keys: JCS rejects them, V5 stringifies then sorts, the service sorts as integers then stringifies","input_python":"{2: 'b', 1: 'a'}","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: object keys must be strings (at $)"}},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"1\":\"a\",\"2\":\"b\"}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"1\":\"a\",\"2\":\"b\"}"}}},
+  {"id":"py_bool_key","purpose":"a boolean key next to a string key","input_python":"{True: 1, 'x': 2}","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: object keys must be strings (at $)"}},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"True\":1,\"x\":2}"},"rph.service.sorted-json+sha256":{"raises":{"type":"TypeError","message":"'<' not supported between instances of 'str' and 'bool'"}}}},
+  {"id":"py_none_key","purpose":"None as a key","input_python":"{None: 1}","expected":{"rfc8785-jcs+sha-256":{"raises":{"type":"ContractError","message":"invalid_json_value: object keys must be strings (at $)"}},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"None\":1}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"null\":1}"}}},
+  {"id":"py_drop_none","purpose":"V5 can drop null values before hashing (hash_json(drop_none=True))","input_python":"{'a': None, 'b': [None, 1], 'c': {'d': None}}","variant":{"rph.v5.sorted-json+sha256":"drop_none"},"expected":{"rfc8785-jcs+sha-256":{"canonical_utf8":"{\"a\":null,\"b\":[null,1],\"c\":{\"d\":null}}"},"rph.v5.sorted-json+sha256":{"canonical_utf8":"{\"b\":[null,1],\"c\":{}}"},"rph.service.sorted-json+sha256":{"canonical_utf8":"{\"a\":null,\"b\":[null,1],\"c\":{\"d\":null}}"}}}
+ ]
+}

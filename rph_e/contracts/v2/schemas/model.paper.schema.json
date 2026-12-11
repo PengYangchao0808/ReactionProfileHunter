@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/model.paper.schema.json",
+  "title": "ChemEx v2 Paper",
+  "description": "Paper metadata with its sources (main/SI/workbook) and user-created depiction templates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_id",
+    "paper_id",
+    "schema_version",
+    "title",
+    "doi",
+    "journal",
+    "year",
+    "corresponding_authors",
+    "sources",
+    "templates"
+  ],
+  "properties": {
+    "project_id": {
+      "$ref": "#/$defs/id"
+    },
+    "paper_id": {
+      "$ref": "#/$defs/id"
+    },
+    "schema_version": {
+      "const": "2.0.0"
+    },
+    "title": {
+      "type": "string"
+    },
+    "doi": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "journal": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "year": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "corresponding_authors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/template"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    },
+    "isoTime": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z$"
+    },
+    "molblockV3000": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "V3000[\\s\\S]*M  END\\s*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "kind",
+        "label",
+        "sha256",
+        "media_id",
+        "page_count"
+      ],
+      "properties": {
+        "source_id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "main",
+            "si",
+            "workbook",
+            "figure",
+            "other"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "media_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "page_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template_id",
+        "revision",
+        "scope_label",
+        "role",
+        "source_reaction_id",
+        "source_participant_id",
+        "source_crop_id",
+        "molblock_v3000",
+        "created_by",
+        "created_at"
+      ],
+      "properties": {
+        "template_id": {
+          "$ref": "#/$defs/id"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "scope_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "enum": [
+            "substrate",
+            "reagent",
+            "catalyst",
+            "additive",
+            "product",
+            "byproduct",
+            "other"
+          ]
+        },
+        "source_reaction_id": {
+          "$ref": "#/$defs/id"
+        },
+        "source_participant_id": {
+          "$ref": "#/$defs/id"
+        },
+        "source_crop_id": {
+          "$ref": "#/$defs/id"
+        },
+        "molblock_v3000": {
+          "$ref": "#/$defs/molblockV3000"
+        },
+        "created_by": {
+          "$ref": "#/$defs/id"
+        },
+        "created_at": {
+          "$ref": "#/$defs/isoTime"
+        }
+      }
+    }
+  }
+}

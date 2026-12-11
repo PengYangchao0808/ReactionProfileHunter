@@ -1,0 +1,61 @@
+{
+  "schema_version": "2.0.0",
+  "files": [
+    {
+      "path": "schemas/api.error.schema.json",
+      "sha256": "ffe643d8aae035e06deb7f8e86d454d452e0c4a1e9d5a8cfcd6833bd48311610"
+    },
+    {
+      "path": "schemas/api.import-result.schema.json",
+      "sha256": "2435563072896692ee2d43275a880302a7efd9cbdbfeae404be9a55d52c37f97"
+    },
+    {
+      "path": "schemas/api.page.schema.json",
+      "sha256": "0df0fbcd6f99fa9cb418b5ba4ba77b1854139d3c2a13d43c51d5e55bb3a23be9"
+    },
+    {
+      "path": "schemas/api.publish-commit.schema.json",
+      "sha256": "c85d180728682cc7d046f6f346d740cb89985f80e144a7409c33f457f4078b20"
+    },
+    {
+      "path": "schemas/api.render-request.schema.json",
+      "sha256": "94371bf1b5019b199b333fb277a1f900252644018ecad4225deddfb73a01e10e"
+    },
+    {
+      "path": "schemas/api.render-result.schema.json",
+      "sha256": "b75345c3249a4a35e3c78939405d9a95c2e10ccdc1587e04a64407a0501d7036"
+    },
+    {
+      "path": "schemas/api.review-command.schema.json",
+      "sha256": "80b58eb24066b8a8b0eb65a83153388e38f1b68a8bdd3f9d6f61e6d1a4a3d4dd"
+    },
+    {
+      "path": "schemas/api.session.schema.json",
+      "sha256": "7e8cc3d099892b1f5b81c3df891727b2fa8387707274ab01d06c05aa9c4f4461"
+    },
+    {
+      "path": "schemas/api.structure-candidate.schema.json",
+      "sha256": "cade4d3484b2cdeba5f4337cad32b10345c2ed3f29a9094e25b0f0ac3d1647a4"
+    },
+    {
+      "path": "schemas/model.journal-line.schema.json",
+      "sha256": "959b189084cae68dc3c8a5a993a2ee7efda215df6a627ede7bb9c598e516907b"
+    },
+    {
+      "path": "schemas/model.paper.schema.json",
+      "sha256": "23421cca9062a8cc20215003fe84b900fe33e489b2a4ed4ec67156b903be6f2e"
+    },
+    {
+      "path": "schemas/model.patch.schema.json",
+      "sha256": "da3bccd096eeb0f070de30073d275059f91a64ee1fbedc650adc9934aebc19c2"
+    },
+    {
+      "path": "schemas/model.reaction.schema.json",
+      "sha256": "f33a497e416f10163a9345a79ad1171a9c0029a2607addedb5f04643ef83d341"
+    },
+    {
+      "path": "schemas/model.review-event.schema.json",
+      "sha256": "dba2dddcee33745b1f1e6a810e417ebea4977b842495fda4a4ce1a9e1908e722"
+    }
+  ]
+}

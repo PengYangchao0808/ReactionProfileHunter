@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# FROZEN (R2-2, plan 14.6): legacy V4 batch entry point.
+# Kept only to reproduce past runs and must not be extended.  It cannot obtain
+# an RPH launch permit (permits travel in contextvars, never in the
+# environment), so every QC launch behind `bin/rph_run` now fails with
+# LaunchForbidden.  New compute runs through V5 / RPH-C (`bin/rph-c`).
+# ---------------------------------------------------------------------------
 # Run S0 -> S2 only for reaction IDs that do not yet have an accepted S2 run.
 # Invoke from WSL: bash scripts/run_s0_s2_uncomputed.sh
 set -u -o pipefail

@@ -1,0 +1,31 @@
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+
+                        Program Version 6.1.0  
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.000000    0.000000    0.117300
+  H      0.000000    0.757200   -0.469200
+  H      0.000000   -0.757200   -0.469200
+
+ * GEOMETRY OPTIMIZATION CYCLE 1 *
+ Actually observed energy change .... -0.00035676
+  ----------------------|Geometry convergence|-------------------------
+  Energy change      -0.00035676    0.0000050000      NO
+  RMS gradient        0.00262972            0.00010000      NO
+  MAX gradient        0.02853610            0.00030000      NO
+  RMS step            0.01091089            0.00200000      NO
+  MAX step            0.04221012            0.00400000      NO
+
+The optimization did not converge but reached the maximum number of
+optimization cycles.
+
+--------------------------
+FINAL SINGLE POINT ENERGY    -76.31800000
+--------------------------
+
+****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 9 seconds 100 msec.

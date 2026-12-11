@@ -18,8 +18,10 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from rph_core.v5.contracts import ContractError
+from rph_core.v5.contracts import ContractError, write_json
+from rph_core.utils.write_guard import WriteForbidden, guard_cli_writes
 from rph_ml.api import coverage_report, evaluate, fit_models, import_workbook, link_identity_bridge
+from rph_ml.admission import DEFAULT_TRAINING_MODE, TRAINING_MODES
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,34 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="print a machine-readable JSON summary")
 
 
+def _add_admission_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--training-mode",
+        choices=TRAINING_MODES,
+        default=DEFAULT_TRAINING_MODE,
+        help=(
+            "rule-A6 training admission mode: 'exploratory' (default; records the "
+            "admission decisions but is never real training data) or 'real' "
+            "(only admitted rows are trained on)"
+        ),
+    )
+    parser.add_argument(
+        "--label-evidence",
+        default=None,
+        help="optional observation_evidence.v1 / label evidence JSON for rule A6",
+    )
+    parser.add_argument(
+        "--feature-provenance",
+        default=None,
+        help="optional feature_provenance.v1.json when --features is plain parquet",
+    )
+    parser.add_argument(
+        "--admission-report",
+        default=None,
+        help="optional output path for admission_report.v1.json",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rph-t", description="ReactionProfileHunter V5 training (Agent T)")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -92,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=3,
         help="minimum trainable rows; lowering it enables the explicit degenerate tiny-n path",
     )
+    _add_admission_options(fit)
     _add_common(fit)
 
     evaluate_parser = subparsers.add_parser("evaluate", help="write evaluation.v1.json")
@@ -103,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_parser.add_argument("--folds", default=None)
     evaluate_parser.add_argument("--bridge", default=None, help="optional identity_bridge.v1.json")
     evaluate_parser.add_argument("--min-trainable", type=int, default=3)
+    _add_admission_options(evaluate_parser)
     _add_common(evaluate_parser)
 
     coverage = subparsers.add_parser("coverage", help="write coverage.v1.json")
@@ -121,6 +153,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
+        # Rule C-3: refuse to write a data root owned by a live rph-serve.
+        guard_cli_writes(args, tool="rph-t")
         if args.command == "import-workbook":
             result = import_workbook(
                 Path(args.workbook),
@@ -176,13 +210,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                 folds=Path(args.folds) if args.folds else None,
                 bridge=Path(args.bridge) if args.bridge else None,
                 min_trainable=args.min_trainable,
+                training_mode=args.training_mode,
+                label_evidence=Path(args.label_evidence) if args.label_evidence else None,
+                feature_provenance=Path(args.feature_provenance) if args.feature_provenance else None,
             )
+            admission_path = result.get("artifacts", {}).get("admission_report")
+            if args.admission_report:
+                payload = result.get("admission_report")
+                if payload is not None:
+                    write_json(Path(args.admission_report), payload)
+                    admission_path = str(args.admission_report)
             feature_report = result.get("feature_report", {}) or {}
             family_columns = feature_report.get("family_columns", {}) or {}
             intrinsic_columns = feature_report.get("intrinsic_columns", []) or []
             summary = {
                 "command": "fit",
                 "status": result.get("status"),
+                "training_mode": result.get("training_mode", args.training_mode),
+                "admission": result.get("admission"),
+                "admission_report": admission_path,
+                "input_provenance": result.get("input_provenance"),
                 "n_trainable": result.get("n_trainable"),
                 "min_trainable": result.get("min_trainable", args.min_trainable),
                 "degenerate_reason": result.get("degenerate_reason"),
@@ -219,10 +266,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 folds=Path(args.folds) if args.folds else None,
                 bridge=Path(args.bridge) if args.bridge else None,
                 min_trainable=args.min_trainable,
+                training_mode=args.training_mode,
+                label_evidence=Path(args.label_evidence) if args.label_evidence else None,
+                feature_provenance=Path(args.feature_provenance) if args.feature_provenance else None,
             )
+            admission_path = (payload.get("artifacts") or {}).get("admission_report")
+            if args.admission_report:
+                from rph_core.v5.contracts import read_json
+
+                admission = read_json(
+                    Path(args.out) / "admission_report.v1.json"
+                )
+                write_json(Path(args.admission_report), admission)
+                admission_path = str(args.admission_report)
             summary = {
                 "command": "evaluate",
                 "status": payload.get("status"),
+                "training_mode": payload.get("training_mode", args.training_mode),
+                "admission": payload.get("admission"),
+                "admission_report": admission_path,
                 "n_trainable": payload.get("n_trainable"),
                 "degenerate_reason": payload.get("degenerate_reason"),
                 "models": list(payload.get("models", {})),
@@ -254,6 +316,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             }
             _emit(summary, as_json=args.json)
             return 0
+    except WriteForbidden as exc:
+        logger.error("%s", exc)
+        if args.json:
+            print(json.dumps({"command": args.command, "error": "forbidden_writer", "message": str(exc)}))
+        return 2
     except ContractError as exc:
         logger.error("contract error: %s", exc)
         if args.json:

@@ -32,6 +32,8 @@ from typing import Any
 
 from rph_core.v5 import contracts
 from rph_core.v5.planning import assets as asset_module
+from rph_core.v5.planning import integrity as integrity_module
+from rph_core.v5.planning.assets import _sequence
 from rph_core.v5.planning.profiles import resolve_resources
 from rph_core.v5.planning.store import JobStore
 
@@ -53,12 +55,6 @@ _OBLIGATION_REQUIRED_KEYS = (
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-def _sequence(value: Any) -> list[Any]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        return []
-    return list(value)
 
 
 def _text(value: Any, default: str = "") -> str:
@@ -152,6 +148,7 @@ def _failure_entry(
     status: str,
     error: str | None,
     preserved_asset_id: str | None = None,
+    reason: str | None = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "obligation_id": obligation.get("obligation_id"),
@@ -167,6 +164,8 @@ def _failure_entry(
     }
     if preserved_asset_id:
         entry["preserved_asset_id"] = preserved_asset_id
+    if reason:
+        entry["reason"] = reason
     return entry
 
 
@@ -249,8 +248,16 @@ def run_pending(
     resource_plan = resolve_resources(resources)
     executor_spec = _resolve_executor(executor)
     real_executor = None
+    #: Rule-A4 refusal class of the real executor (D-019); set with the import.
+    identity_unresolved_error: type[Exception] = contracts.ContractError
     if executor_spec["kind"] == "real":
-        from rph_core.v5.planning.executor import RealExecutor, build_real_asset
+        from rph_core.v5.planning.executor import (
+            IdentityUnresolved,
+            RealExecutor,
+            build_real_asset,
+        )
+
+        identity_unresolved_error = IdentityUnresolved
 
         if config is None:
             from rph_core.utils.config_loader import load_config
@@ -261,16 +268,35 @@ def run_pending(
             config=config,
             run_dir=out_dir,
             prior_dirs=prior_dirs,
+            run_id=run_id,
         )
 
-    def _run_one(obligation: Mapping[str, Any]) -> dict[str, Any]:
+    def _run_one(obligation: Mapping[str, Any], attempt: int) -> dict[str, Any]:
         if _is_injected_failure(obligation, executor_spec):
             return {
                 "status": "failed",
                 "error": f"injected failure for {obligation.get('job_type')} job {obligation.get('job_key')}",
             }
         if real_executor is not None:
-            outcome = real_executor.execute(obligation)
+            try:
+                outcome = real_executor.execute(
+                    obligation, run_id=run_id, attempt=attempt
+                )
+            except identity_unresolved_error as exc:
+                # Rule A4 is a planning-level refusal (D-019/D-037): the
+                # obligation is recorded failed with the structured reason, the
+                # batch continues, and this attempt is not retried or dispatched.
+                logger.warning(
+                    "obligation %s refused by rule A4: %s",
+                    obligation.get("obligation_id"),
+                    exc,
+                )
+                return {
+                    "status": "failed",
+                    "error": f"identity_unresolved: {exc}",
+                    "reason": "identity_unresolved",
+                    "no_retry": True,
+                }
             return {"status": outcome.status, "error": outcome.error, "outcome": outcome}
         return _execute_skeleton(obligation, executor_spec)
 
@@ -281,7 +307,7 @@ def run_pending(
         error: str | None,
         attempt: int,
         outcome: Any = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any] | None:
         if real_executor is not None and outcome is not None and status in {"done", "failed"}:
             asset_id = asset_module.asset_id_for(str(obligation["job_key"]), attempt=attempt)
             return build_real_asset(
@@ -292,6 +318,20 @@ def run_pending(
                 outcome=outcome,
                 out_dir=out_dir,
                 asset_id=asset_id,
+                upstream_assets=_upstream_assets(obligation),
+            )
+        if real_executor is not None:
+            # No real attempt happened (a planning-level refusal or an injected
+            # failure): record a skeleton-mode entry -- it carries no computed
+            # data and must never be mistaken for a real asset (rule A2/D-015).
+            return asset_module.build_asset(
+                obligation,
+                graph=graph,
+                run_id=run_id,
+                attempt=attempt,
+                status=status,
+                error=error,
+                synthetic=False,
             )
         return asset_module.build_asset(
             obligation,
@@ -359,6 +399,117 @@ def run_pending(
         contracts.write_json(asset_path, asset_file)
         return final_assets
 
+    # -- reuse gate (rule A3 + A7; decisions D-016/D-017) ------------------
+    def _asset_index_by_obligation() -> dict[str, Mapping[str, Any]]:
+        index: dict[str, Mapping[str, Any]] = {}
+        for asset in [*existing_assets, *new_assets_by_job_key.values()]:
+            obligation_id = _text(asset.get("obligation_id"))
+            if obligation_id:
+                index[obligation_id] = asset
+        return index
+
+    def _upstream_assets(obligation: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Deterministic upstream asset references of one obligation (rule A3)."""
+
+        index = _asset_index_by_obligation()
+        references: list[dict[str, Any]] = []
+        for dependency in obligation.get("depends_on") or []:
+            dependency_id = str(dependency)
+            asset = index.get(dependency_id)
+            references.append(
+                {
+                    "obligation_id": dependency_id,
+                    "asset_id": None if asset is None else asset.get("asset_id"),
+                    "output_digest": None if asset is None else asset.get("output_digest"),
+                }
+            )
+        return references
+
+    def _preview_input_fingerprint(obligation: Mapping[str, Any]) -> str | None:
+        """Recompute the input fingerprint a real dispatch would record.
+
+        Uses the executor's pre-dispatch input resolution (no QC launch).  When
+        the input geometry is not knowable before dispatch the fingerprint is
+        ``None`` and the runner refuses reuse (fail-closed).
+        """
+
+        if real_executor is None:
+            return None
+        resolver = getattr(real_executor, "preview_input_geometry", None)
+        if not callable(resolver):
+            return None
+        try:
+            geometry = resolver(obligation)
+        except Exception:  # noqa: BLE001 - unknown input means "not reusable"
+            logger.debug("preview input resolution failed", exc_info=True)
+            return None
+        if geometry is None:
+            return None
+        try:
+            geometry_sha = contracts.sha256_file(Path(geometry))
+        except OSError:
+            return None
+        return integrity_module.input_fingerprint(
+            obligation,
+            input_geometry_sha256=geometry_sha,
+            upstream_assets=_upstream_assets(obligation),
+        )
+
+    def _reuse_allowed(
+        obligation: Mapping[str, Any], prior_asset: Mapping[str, Any] | None
+    ) -> tuple[bool, str]:
+        """Decide whether a previously done asset satisfies the job.
+
+        A real request reuses a record only when all three conditions hold:
+        ``execution_mode == "real"``, the rule-A3 input fingerprint is unchanged
+        and the run-time integrity review passes.  A dry-run request may also
+        reuse a dry-run record (the deterministic re-run is byte-identical) --
+        but a real record still wins.
+        """
+
+        if prior_asset is None:
+            return False, "no_prior_asset"
+        mode = contracts.execution_mode_of(prior_asset)
+        if executor_spec["kind"] == "dry_run":
+            if mode in {"real", "dry_run"}:
+                return True, f"prior_execution_mode_{mode}"
+            if mode == contracts.LEGACY_EXECUTION_MODE:
+                # A historical dry-run asset has no execution_mode but was
+                # synthetic; it still satisfies a dry-run request so re-running
+                # an old deterministic run does not duplicate its assets.
+                return contracts.synthetic_flag(prior_asset), "legacy_synthetic_asset"
+            return False, f"prior_execution_mode_{mode}"
+        if executor_spec["kind"] == "real":
+            expected = _preview_input_fingerprint(obligation)
+            reusable, report = integrity_module.asset_is_reusable(
+                prior_asset, run_dir=out_dir, expected_fingerprint=expected
+            )
+            reason = _text(report.get("reuse_reason")) or (
+                "reusable" if reusable else "not_reusable"
+            )
+            return reusable, reason
+        return False, f"executor_{executor_spec['kind']}"
+
+    def _supersede_prior(
+        prior_asset: Mapping[str, Any] | None, new_asset_id: str, *, reason: str
+    ) -> None:
+        """Mark a no-longer-matching done asset as superseded by a new attempt.
+
+        Negative case A-2: the same ``job_key`` can be re-executed when the
+        input fingerprint changed.  The old asset must not stay ``done`` (two
+        done assets for one job would corrupt downstream selection); it is kept
+        for provenance with ``superseded_by`` pointing at the new attempt.
+        """
+
+        if not isinstance(prior_asset, dict):
+            return
+        prior_asset["status"] = "superseded"
+        prior_asset["superseded_by"] = new_asset_id
+        evidence = dict(_mapping(prior_asset.get("evidence")))
+        evidence["superseded_by"] = new_asset_id
+        evidence["superseded_reason"] = reason
+        prior_asset["evidence"] = evidence
+
     try:
         width = max(1, int(resource_plan["effective_workers"]))
         for start in range(0, len(obligation_list), width):
@@ -384,18 +535,30 @@ def run_pending(
                     "attempts": int(row.get("attempts") or 0),
                 }
 
-                # Idempotency: a usable done asset is reused even without
-                # --resume (the ledger's unique key owns the job identity).
+                # Idempotency / reuse gate (rule A3 + A7): a previously done
+                # asset satisfies the job only when the three reuse conditions
+                # hold (execution_mode real, unchanged input fingerprint and a
+                # passing integrity review).  A dry-run record may satisfy a
+                # dry-run request; a real request never reuses synthetic data.
+                stale_prior_asset: Mapping[str, Any] | None = None
                 if prior_done_asset is not None and not injected:
-                    entry.update(
-                        status="done",
-                        asset_id=prior_done_asset.get("asset_id"),
-                        reused=True,
-                    )
-                    counts["reused"] += 1
-                    counts["done"] += 1
-                    results.append(entry)
-                    continue
+                    reusable, reuse_reason = _reuse_allowed(obligation, prior_done_asset)
+                    if reusable:
+                        entry.update(
+                            status="done",
+                            asset_id=prior_done_asset.get("asset_id"),
+                            reused=True,
+                            reuse_reason=reuse_reason,
+                        )
+                        counts["reused"] += 1
+                        counts["done"] += 1
+                        results.append(entry)
+                        continue
+                    # The recorded output does not describe this request any
+                    # more (negative case A-2): it is superseded by the new
+                    # attempt instead of silently satisfying it.
+                    stale_prior_asset = prior_done_asset
+                    entry["reuse_rejected_reason"] = reuse_reason
 
                 # A failed retry must never replace usable output: attempt,
                 # record the failure and keep the previously done asset.
@@ -408,7 +571,7 @@ def run_pending(
                         results.append(entry)
                         continue
                     total_attempts += 1
-                    outcome = _run_one(obligation)
+                    outcome = _run_one(obligation, total_attempts)
                     error = outcome.get("error") or "execution failure"
                     failure_asset = _build_asset(
                         obligation,
@@ -460,8 +623,8 @@ def run_pending(
                         outcome = {"status": "skipped", "error": "lease_busy"}
                         break
                     attempt += 1
-                    outcome = _run_one(obligation)
-                    if outcome["status"] in {"done", "skipped"}:
+                    outcome = _run_one(obligation, attempt)
+                    if outcome["status"] in {"done", "skipped"} or outcome.get("no_retry"):
                         break
                     error = outcome.get("error") or "dry-run failure"
                     store.record_attempt(
@@ -473,6 +636,15 @@ def run_pending(
                     store.release(job_key, owner=owner)
                 if outcome is None:
                     outcome = {"status": "failed", "error": "no execution attempt was made"}
+                if outcome.get("no_retry") and outcome["status"] == "failed":
+                    # Rule A4 refusal (D-037): exactly one failed record, no retry.
+                    store.record_attempt(
+                        job_key,
+                        status="failed",
+                        asset_id=asset_module.asset_id_for(job_key, attempt=attempt),
+                        error=outcome.get("error"),
+                    )
+                    store.release(job_key, owner=owner)
 
                 if outcome["status"] == "done":
                     asset = _build_asset(
@@ -489,6 +661,12 @@ def run_pending(
                     store.record_attempt(
                         job_key, status="done", asset_id=asset["asset_id"]
                     )
+                    if stale_prior_asset is not None:
+                        _supersede_prior(
+                            stale_prior_asset,
+                            str(asset["asset_id"]),
+                            reason="re-executed: " + str(entry.get("reuse_rejected_reason") or "reuse refused"),
+                        )
                     new_assets_by_job_key[job_key] = asset
                     _flush_assets()
                     entry.update(status="done", asset_id=asset["asset_id"], attempts=attempt)
@@ -528,10 +706,24 @@ def run_pending(
                     store.mark_failed(job_key, error=error, owner=owner)
                     # The failed attempts (including this last one) were already
                     # recorded inside the retry loop above.
-                    new_assets_by_job_key[job_key] = asset
+                    if asset is not None:
+                        new_assets_by_job_key[job_key] = asset
                     _flush_assets()
-                    failures.append(_failure_entry(obligation, status="failed", error=error))
-                    entry.update(status="failed", asset_id=asset["asset_id"], error=error, attempts=attempt)
+                    failures.append(
+                        _failure_entry(
+                            obligation,
+                            status="failed",
+                            error=error,
+                            reason=_text(outcome.get("reason")) or None,
+                        )
+                    )
+                    entry.update(
+                        status="failed",
+                        asset_id=None if asset is None else asset.get("asset_id"),
+                        error=error,
+                        attempts=attempt,
+                        reason=_text(outcome.get("reason")) or None,
+                    )
                     counts["failed"] += 1
                     counts["executed"] += 1
                 results.append(entry)

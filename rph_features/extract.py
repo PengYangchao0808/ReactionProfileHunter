@@ -21,12 +21,15 @@ import pandas as pd
 
 from rph_core.v5 import contracts
 
-from rph_features import charge, conformal, pairs, paths, sources, specs
+from rph_features import charge, conformal, pairs, paths, schema, sources, specs
 
 logger = logging.getLogger(__name__)
 
 _MISSING = specs.FeatureValue.missing
 _OK = specs.FeatureValue.ok
+
+#: Frozen default registry used to validate every materialized row (design 8.1).
+_REGISTRY = specs.feature_registry()
 
 
 @dataclass
@@ -39,10 +42,16 @@ class ExtractionContext:
     profile_id: str
     reference_method: str | None
     reference_level: str
+    derivation: Mapping[str, Any] | None = None
     manifest_validation: dict[str, dict[str, Any]] = field(default_factory=dict)
     manifest_seen: set[str] = field(default_factory=set)
     f3_evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
     f2_ensembles: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def derivation_mode(self) -> str | None:
+        mode = sources.graph_derivation_mode(self.graph)
+        return mode
 
 
 # ---------------------------------------------------------------------------
@@ -58,10 +67,11 @@ def _rows_for(
     feature_version: str,
     profile_id: str,
     default_level: str,
+    derivation: str | None = None,
 ) -> list[dict[str, Any]]:
     """Materialize contract-ordered long rows for one entity."""
 
-    columns = contracts.FEATURE_TABLE_COLUMNS[table]
+    columns = schema.feature_columns(table)
     rows: list[dict[str, Any]] = []
     for definition in specs.feature_defs(table):
         feature_id = definition["feature_id"]
@@ -69,13 +79,23 @@ def _rows_for(
         if value is None:
             value = _MISSING("not_computed", level=default_level)
         specs.validate_feature(value, definition["unit"])
+        row_level = value.level
+        row_derivation = value.derivation if value.derivation is not None else derivation
+        _REGISTRY.validate_row(
+            table,
+            feature_id,
+            unit=definition["unit"],
+            status=value.status,
+            reason=value.reason,
+            source_asset_ids=value.source_asset_ids,
+        )
         row: dict[str, Any] = {column: None for column in columns}
         row.update(base)
         row.update(
             {
                 "feature_version": feature_version,
                 "profile_id": profile_id,
-                "level": value.level,
+                "level": row_level,
                 "feature_family": definition["family"],
                 "feature_id": feature_id,
                 "value": value.value,
@@ -83,6 +103,8 @@ def _rows_for(
                 "status": value.status,
                 "source_asset_ids": list(value.source_asset_ids),
                 "reason": value.reason,
+                "execution_mode": value.execution_mode,
+                "derivation": row_derivation,
             }
         )
         rows.append({column: row[column] for column in columns})
@@ -101,16 +123,21 @@ def _candidate_assets(
 ) -> tuple[list[Mapping[str, Any]], str | None]:
     """Return F1 candidate assets and the reason when none can be used.
 
+    Rule A5: only assets that pass :func:`rph_features.sources.asset_feature_usable`
+    (done, real, integrity-verified, engine-reported) may back an F1 value.  When
+    none passes, the most informative gate reason is returned instead of a
+    generic ``asset_not_usable``.
+
     The F1 channel fixes atom identity, method, unit and spin channel: assets
-    whose recorded multiplicity disagrees with the graph species are excluded
-    so values from different spin surfaces are never mixed.
+    whose recorded multiplicity disagrees with the graph species are excluded so
+    values from different spin surfaces are never mixed.
     """
 
-    usable = [asset for asset in assets if sources.asset_is_usable(asset)]
     if not assets:
         return [], "no_asset"
+    usable = [asset for asset in assets if sources.asset_feature_usable(ctx.assets, asset)]
     if not usable:
-        return [], "asset_not_usable"
+        return [], sources.first_gate_reason(ctx.assets, assets) or "asset_not_usable"
     reference = ctx.reference_method
     if reference is None:
         method_candidates = usable
@@ -191,13 +218,33 @@ def _f1_features(
     )
     level_hint = ctx.reference_level
     results: dict[str, specs.FeatureValue] = {}
+    derivation = ctx.derivation_mode
+    usable_assets = [
+        asset for asset in assets if sources.asset_feature_usable(ctx.assets, asset)
+    ]
+    mode_hint = sources.aggregate_execution_mode(
+        sources.asset_execution_mode(asset)
+        for asset in (usable_assets or assets)
+    )
+
+    def value_mode(asset: Mapping[str, Any] | None = None) -> str:
+        if asset is None:
+            return mode_hint
+        return sources.aggregate_execution_mode(
+            [sources.asset_execution_mode(asset), mode_hint]
+        )
 
     def no_data(reason: str) -> dict[str, specs.FeatureValue]:
         for definition in specs.feature_defs("species"):
             if definition["family"] == "F1":
                 results.setdefault(
                     definition["feature_id"],
-                    _MISSING(reason, level=level_hint),
+                    _MISSING(
+                        reason,
+                        level=level_hint,
+                        execution_mode=mode_hint,
+                        derivation=derivation,
+                    ),
                 )
         return results
 
@@ -215,19 +262,43 @@ def _f1_features(
         level = sources.asset_level(asset)
         source_ids = (sources.asset_id(asset),)
         if homo is not None and homo_value is None:
-            homo_value = _OK(homo, level=level, method=method, source_asset_ids=source_ids)
+            homo_value = _OK(
+                homo,
+                level=level,
+                method=method,
+                source_asset_ids=source_ids,
+                execution_mode=value_mode(asset),
+                derivation=derivation,
+            )
         if lumo is not None and lumo_value is None:
-            lumo_value = _OK(lumo, level=level, method=method, source_asset_ids=source_ids)
+            lumo_value = _OK(
+                lumo,
+                level=level,
+                method=method,
+                source_asset_ids=source_ids,
+                execution_mode=value_mode(asset),
+                derivation=derivation,
+            )
         if homo_value is not None and lumo_value is not None:
             break
     if homo_value is not None:
         results["F1.homo_hartree"] = homo_value
     else:
-        results["F1.homo_hartree"] = _MISSING("missing_homo_lumo", level=level_hint)
+        results["F1.homo_hartree"] = _MISSING(
+            "missing_homo_lumo",
+            level=level_hint,
+            execution_mode=mode_hint,
+            derivation=derivation,
+        )
     if lumo_value is not None:
         results["F1.lumo_hartree"] = lumo_value
     else:
-        results["F1.lumo_hartree"] = _MISSING("missing_homo_lumo", level=level_hint)
+        results["F1.lumo_hartree"] = _MISSING(
+            "missing_homo_lumo",
+            level=level_hint,
+            execution_mode=mode_hint,
+            derivation=derivation,
+        )
     if homo_value is not None and lumo_value is not None:
         results["F1.homo_lumo_gap_hartree"] = _OK(
             float(lumo_value.value) - float(homo_value.value),
@@ -236,10 +307,15 @@ def _f1_features(
             source_asset_ids=tuple(
                 sorted(set(homo_value.source_asset_ids) | set(lumo_value.source_asset_ids))
             ),
+            execution_mode=mode_hint,
+            derivation=derivation,
         )
     else:
         results["F1.homo_lumo_gap_hartree"] = _MISSING(
-            "missing_homo_lumo", level=level_hint
+            "missing_homo_lumo",
+            level=level_hint,
+            execution_mode=mode_hint,
+            derivation=derivation,
         )
 
     # --- reaction-center charge --------------------------------------
@@ -254,7 +330,10 @@ def _f1_features(
         center_atoms = derived_atoms
     if not center_atoms:
         results["F1.center_charge_e"] = _MISSING(
-            derived_reason or "no_reaction_center_definition", level=level_hint
+            derived_reason or "no_reaction_center_definition",
+            level=level_hint,
+            execution_mode=mode_hint,
+            derivation=derivation,
         )
     else:
         charge_value: specs.FeatureValue | None = None
@@ -274,13 +353,18 @@ def _f1_features(
                 method=sources.asset_energy_method(asset),
                 charge_model=model,
                 source_asset_ids=(sources.asset_id(asset),),
+                execution_mode=value_mode(asset),
+                derivation=derivation,
             )
             break
         if charge_value is not None:
             results["F1.center_charge_e"] = charge_value
         else:
             results["F1.center_charge_e"] = _MISSING(
-                "missing_charge_output", level=level_hint
+                "missing_charge_output",
+                level=level_hint,
+                execution_mode=mode_hint,
+                derivation=derivation,
             )
 
     # --- reaction-center bond order ----------------------------------
@@ -289,7 +373,10 @@ def _f1_features(
         center_bonds = derived_bonds
     if not center_bonds:
         results["F1.center_bond_order"] = _MISSING(
-            derived_reason or "no_reaction_center_definition", level=level_hint
+            derived_reason or "no_reaction_center_definition",
+            level=level_hint,
+            execution_mode=mode_hint,
+            derivation=derivation,
         )
     else:
         bond_value: specs.FeatureValue | None = None
@@ -312,6 +399,8 @@ def _f1_features(
                 level=sources.asset_level(asset),
                 method=sources.asset_energy_method(asset),
                 source_asset_ids=(sources.asset_id(asset),),
+                execution_mode=value_mode(asset),
+                derivation=derivation,
                 extra={"bond_order_model": model},
             )
             break
@@ -322,6 +411,8 @@ def _f1_features(
                 "missing_bond_order_output",
                 level=level_hint,
                 source_asset_ids=inspected,
+                execution_mode=mode_hint,
+                derivation=derivation,
             )
 
     for definition in specs.feature_defs("species"):
@@ -329,7 +420,12 @@ def _f1_features(
             continue
         results.setdefault(
             definition["feature_id"],
-            _MISSING("not_computed", level=level_hint),
+            _MISSING(
+                "not_computed",
+                level=level_hint,
+                execution_mode=mode_hint,
+                derivation=derivation,
+            ),
         )
     return results
 
@@ -392,6 +488,10 @@ def _provenance(
         identifier = sources.asset_id(asset)
         if not identifier:
             continue
+        integrity_status, integrity_detail = sources.asset_integrity_status(
+            ctx.assets, asset
+        )
+        gate_reason = sources.feature_gate_reason(ctx.assets, asset)
         source_assets[identifier] = {
             "species_id": sources.asset_species_id(asset) or None,
             "step_id": sources.asset_step_id(asset) or None,
@@ -402,7 +502,19 @@ def _provenance(
             "method": sources.asset_energy_method(asset),
             "status": sources.asset_status(asset),
             "geometry_sha256": sources.asset_geometry_hash(asset) or None,
+            # --- round 3 (rule A5/A6/A8, design 8.4, D-026) ----------------
+            "execution_mode": sources.asset_execution_mode(asset),
+            "observed_engine_version": sources.asset_observed_engine_version(asset),
+            "integrity_status": integrity_status,
+            "integrity_source": integrity_detail.get("source"),
+            "integrity_ok": integrity_status == sources.INTEGRITY_VERIFIED,
+            "energy_kind": sources.asset_energy_kind(asset),
+            "ensemble_scope": sources.asset_ensemble_scope(asset),
+            "derivation": sources.asset_derivation_mode(asset),
+            "feature_usable": gate_reason is None,
+            "gate_reason": gate_reason,
         }
+    execution_modes = sources.summarize_execution_modes(ctx.assets.assets)
     return {
         "reference_method": ctx.reference_method,
         "reference_level": ctx.reference_level,
@@ -411,6 +523,8 @@ def _provenance(
         "run_id": ctx.assets.run_id,
         "n_assets": len(ctx.assets.assets),
         "n_assets_used": len(used_ids),
+        "execution_modes": execution_modes,
+        "derivation": dict(ctx.derivation or {}),
         "pathways": {
             str(pathway.get("pathway_id") or ""): [
                 str(step_id) for step_id in pathway.get("step_ids") or ()
@@ -475,8 +589,8 @@ def merge_asset_payloads(
     * ``run_id`` is the first non-empty payload run id (or
       :data:`MERGED_RUN_ID`);
     * ``asset_work_dirs`` records ``asset_id -> source directory`` so the
-      conventional ``work/jobs/<obligation_id>/`` ensemble layout still
-      resolves when the files live in different run directories.
+      declared ensemble artifacts still resolve when the files live in
+      different run directories.
 
     A payload that declares no ``assets`` key is treated as an empty index.
     """
@@ -494,6 +608,8 @@ def merge_asset_payloads(
     assets: list[Mapping[str, Any]] = []
     asset_work_dirs: dict[str, str] = {}
     seen_assets: set[str] = set()
+    integrity: dict[str, Mapping[str, Any]] = {}
+    derivations: list[Mapping[str, Any]] = []
 
     def _remember_profile(value: Any) -> None:
         text = str(value or "").strip()
@@ -541,6 +657,24 @@ def merge_asset_payloads(
                 bucket.append(value)
         for key, value in sources.as_mapping(payload.get("units")).items():
             units.setdefault(str(key), value)
+        # Rule A7 evidence travels with the merged index so the A5 gate keeps
+        # seeing it when F is handed one asset file per fidelity level.
+        for asset_id, entry in sources._normalize_integrity(payload.get("integrity")).items():
+            integrity.setdefault(asset_id, entry)
+        derivation = payload.get("derivation")
+        if isinstance(derivation, Mapping):
+            derivations.append(derivation)
+
+    modes = {
+        str((derivation or {}).get("research_mode") or "")
+        for derivation in derivations
+        if derivation
+    } - {""}
+    if len(modes) > 1:
+        raise contracts.ContractError(
+            "cannot merge asset index files with different research derivations: "
+            + ", ".join(sorted(modes))
+        )
 
     if len(set(schema_versions)) > 1:
         raise contracts.ContractError(
@@ -574,6 +708,10 @@ def merge_asset_payloads(
         merged["created_utc"] = max(created)
     if asset_work_dirs:
         merged["asset_work_dirs"] = asset_work_dirs
+    if integrity:
+        merged["integrity"] = integrity
+    if derivations:
+        merged["derivation"] = dict(derivations[0])
     return merged
 
 
@@ -613,6 +751,7 @@ def extract_features(
     feature_specs: Mapping[str, Any] | None = None,
     *,
     work_dir: Any = None,
+    integrity: Any = None,
 ) -> dict[str, Any]:
     """Extract the F1--F4 feature bundle from a graph and a QC asset index.
 
@@ -620,11 +759,18 @@ def extract_features(
     values come from structured asset fields (primary) or already-written QC
     files (optional enhancement).  Missing values are never fatal; they are
     reported as ``status="missing"`` rows with a ``reason``.
+
+    ``integrity`` optionally supplies the rule-A7 ``integrity_report.v1``
+    evidence (payload, ``asset_id -> entry`` mapping or JSON path).  Without it
+    the A5 gate re-hashes the declared files of every real asset; dry-run /
+    skeleton / legacy assets are refused before that check (D-015/D-016).
     """
 
     _require_graph(graph)
     specs_bundle = specs.resolve_feature_specs(feature_specs)
-    asset_ctx = sources.normalize_asset_index(asset_index, work_dir=work_dir)
+    asset_ctx = sources.normalize_asset_index(
+        asset_index, work_dir=work_dir, integrity=integrity
+    )
     declared_profile_ids = _declared_profile_ids(asset_index)
     if declared_profile_ids:
         # A merged bundle declares the ordered union; keep it as encountered
@@ -643,9 +789,11 @@ def extract_features(
         profile_id=asset_ctx.profile_id,
         reference_method=reference_method,
         reference_level=reference_level,
+        derivation=sources.graph_derivation(graph),
     )
     feature_version = specs.feature_version_of(specs_bundle)
     default_level = str(specs_bundle.get("default_level") or specs.DEFAULT_LEVEL)
+    derivation_mode = ctx.derivation_mode
 
     species_rows: list[dict[str, Any]] = []
     for species in sources.graph_species(graph):
@@ -668,6 +816,7 @@ def extract_features(
                 feature_version=feature_version,
                 profile_id=ctx.profile_id,
                 default_level=default_level,
+                derivation=derivation_mode,
             )
         )
 
@@ -706,9 +855,11 @@ def extract_features(
                     feature_version=feature_version,
                     profile_id=ctx.profile_id,
                     default_level=default_level,
+                    derivation=derivation_mode,
                 )
             )
 
+    comparison_context = pairs.pathway_comparison_context(graph, pathway_steps)
     pair_rows: list[dict[str, Any]] = []
     for main_pathway, competitor_pathway in pairs.competition_pairs(graph, specs_bundle):
         main_id = str(main_pathway.get("pathway_id") or "")
@@ -723,6 +874,7 @@ def extract_features(
             pathway_steps=pathway_steps,
             step_features=step_features,
             specs_bundle=specs_bundle,
+            pathway_context=comparison_context,
         )
         entity_id = main_id if competitor_id is None else f"{main_id}|{competitor_id}"
         base = {
@@ -738,19 +890,25 @@ def extract_features(
                 feature_version=feature_version,
                 profile_id=ctx.profile_id,
                 default_level=default_level,
+                derivation=derivation_mode,
             )
         )
 
     tables = {
         "species": pd.DataFrame(
-            species_rows, columns=list(contracts.SPECIES_FEATURE_COLUMNS)
+            species_rows, columns=list(schema.feature_columns("species"))
         ),
-        "path": pd.DataFrame(path_rows, columns=list(contracts.PATH_FEATURE_COLUMNS)),
-        "pair": pd.DataFrame(pair_rows, columns=list(contracts.PAIR_FEATURE_COLUMNS)),
+        "path": pd.DataFrame(path_rows, columns=list(schema.feature_columns("path"))),
+        "pair": pd.DataFrame(pair_rows, columns=list(schema.feature_columns("pair"))),
     }
     for name, frame in tables.items():
         _validate_frame(name, frame)
 
+    execution_modes = sources.summarize_execution_modes(asset_ctx.assets)
+    provenance = _provenance(ctx, tables)
+    provenance_payload = _feature_provenance_payload(
+        ctx, tables, provenance, feature_version
+    )
     bundle: dict[str, Any] = {
         "schema_version": contracts.SCHEMA_FEATURES_INDEX,
         "feature_version": feature_version,
@@ -760,14 +918,19 @@ def extract_features(
         "tables": tables,
         "missing_summary": _missing_summary(tables),
         "qc_calls": 0,
+        # Execution-mode propagation (design section 8.4, D-015): the counts are
+        # authoritative, ``synthetic_assets`` is the read-only derivation.
+        "execution_modes": execution_modes,
         # Number of source assets that were fabricated without running QC.  A
         # non-zero value means the feature bundle must not be presented as a
         # computed result; consumers (T, reports) can gate on it.
-        "synthetic_assets": sum(
-            1 for asset in asset_ctx.assets if asset.get("synthetic") is True
-        ),
+        "synthetic_assets": int(execution_modes.get("synthetic_assets", 0)),
+        "derivation": dict(ctx.derivation or {}),
+        "features_execution_mode": execution_modes.get("overall", "unknown"),
+        "feature_provenance": provenance_payload,
+        "provenance_file": schema.FILE_FEATURE_PROVENANCE,
         "feature_specs": specs_bundle,
-        "provenance": _provenance(ctx, tables),
+        "provenance": provenance,
     }
     return bundle
 
@@ -804,17 +967,71 @@ def _record_step_evidence(
             "evidence_ok": result.evidence_ok,
             "manifest_status": result.manifest.status,
             "manifest_reason": result.manifest.reason,
+            "execution_mode": result.execution_mode,
         },
     )
 
 
-def _validate_frame(name: str, frame: pd.DataFrame) -> None:
-    expected = list(contracts.FEATURE_TABLE_COLUMNS[name])
-    actual = [str(column) for column in frame.columns]
-    if actual != expected:
-        raise contracts.ContractError(
-            f"{name} feature table columns {actual} do not match the contract {expected}"
+def _json_rows_for_provenance(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for record in frame.to_dict(orient="records"):
+        source_ids = record.get("source_asset_ids") or []
+        if isinstance(source_ids, (str, bytes)):
+            source_ids = [source_ids]
+        rows.append(
+            {
+                "table": str(record.get("__table", "")),
+                "entity_id": str(record.get("entity_id") or ""),
+                "feature_id": str(record.get("feature_id") or ""),
+                "execution_mode": str(record.get("execution_mode") or "unknown"),
+                "derivation": None if record.get("derivation") in (None, "") else str(record.get("derivation")),
+                "source_asset_ids": [str(item) for item in source_ids],
+            }
         )
+    return rows
+
+
+def _feature_provenance_payload(
+    ctx: ExtractionContext,
+    tables: Mapping[str, pd.DataFrame],
+    provenance: Mapping[str, Any],
+    feature_version: str,
+) -> dict[str, Any]:
+    """Build the deterministic ``feature_provenance.v1`` payload (D-026).
+
+    Every long-table row appears exactly once with its aggregated execution
+    mode, research derivation and source-asset citations.  The payload carries
+    no timestamps or run ids, so re-extracting the same inputs is byte-identical.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for table_name in ("species", "path", "pair"):
+        frame = tables.get(table_name)
+        if frame is None:
+            continue
+        for record in _json_rows_for_provenance(frame):
+            record["table"] = table_name
+            rows.append(record)
+    rows.sort(key=lambda row: (row["table"], row["entity_id"], row["feature_id"]))
+    execution_modes = sources.summarize_execution_modes(ctx.assets.assets)
+    payload: dict[str, Any] = {
+        "schema_version": schema.SCHEMA_FEATURE_PROVENANCE,
+        "feature_version": feature_version,
+        "graph_id": str(ctx.graph.get("graph_id") or "") or None,
+        "derivation": dict(ctx.derivation or {}),
+        "execution_modes": execution_modes,
+        "reference_method": ctx.reference_method,
+        "reference_level": ctx.reference_level,
+        "profile_ids": list(ctx.assets.profile_ids),
+        "n_assets": len(ctx.assets.assets),
+        "source_assets": provenance.get("source_assets", {}),
+        "rows": rows,
+    }
+    return payload
+
+
+def _validate_frame(name: str, frame: pd.DataFrame) -> None:
+    schema.validate_feature_table_columns(name, frame.columns)
     if frame["status"].isna().any():
         raise contracts.ContractError(f"{name} feature table has a missing status value")
     missing_mask = frame["status"] == "missing"
@@ -829,6 +1046,28 @@ def _validate_frame(name: str, frame: pd.DataFrame) -> None:
         lambda value: isinstance(value, (int, float))
     ).all():
         raise contracts.ContractError(f"{name} feature table has non-numeric ok values")
+    # Round-3 traceability columns: mode and derivation are always materialized.
+    if frame["execution_mode"].isna().any():
+        raise contracts.ContractError(f"{name} feature table has rows without execution_mode")
+    invalid_modes = set(frame["execution_mode"].astype(str)) - {
+        "real",
+        "dry_run",
+        "skeleton",
+        "mixed",
+        "unknown",
+    }
+    if invalid_modes:
+        raise contracts.ContractError(
+            f"{name} feature table has unknown execution_mode values: {sorted(invalid_modes)}"
+        )
+    invalid_derivations = set(frame["derivation"].dropna().astype(str)) - {
+        "predict",
+        "explain",
+    }
+    if invalid_derivations:
+        raise contracts.ContractError(
+            f"{name} feature table has unknown derivation values: {sorted(invalid_derivations)}"
+        )
 
 
 __all__ = ["ExtractionContext", "extract_features", "merge_asset_payloads"]

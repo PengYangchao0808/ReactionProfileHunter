@@ -1214,3 +1214,65 @@ def test_benchmark_report_contract_shape() -> None:
     }
     assert report["groups"]["nitrone_3_2"]["records"] == 1
     assert report["metrics_comparable"] is True
+
+# ---------------------------------------------------------------------------
+# 8. section-6.6 automatic projection gate (R3-2)
+# ---------------------------------------------------------------------------
+
+
+def test_projection_gate_requires_the_independent_validation_report() -> None:
+    completed = completed_fixture()
+    validation = minimal_api.validate_reaction(completed)
+    assert minimal_api._projection_blocker("READY", completed, validation) is None
+    cases = [
+        ("READY", {"valid": False}, "validation.valid"),
+        ("READY", {"valid": True, "status": "INVALID"}, "validation status"),
+        (
+            "READY",
+            {
+                "valid": True,
+                "status": "READY",
+                "graph_id": "crg_wrong",
+                "graph_hash": validation["graph_hash"],
+            },
+            "graph_id",
+        ),
+        (
+            "READY",
+            {
+                "valid": True,
+                "status": "READY",
+                "graph_id": validation["graph_id"],
+                "graph_hash": "sha256:wrong",
+            },
+            "graph_hash",
+        ),
+        ("REVIEW_REQUIRED", validation, "result status"),
+    ]
+    for status, override, expected in cases:
+        candidate = dict(validation)
+        candidate.update(override)
+        reason = minimal_api._projection_blocker(status, completed, candidate)
+        assert reason and expected in reason, (status, override, reason)
+
+
+def test_projected_graph_is_tamper_evident_through_its_content_hash() -> None:
+    from rph_core.v5.mechanism.minimal import compat
+
+    legacy = compat.project_reaction_graph(completed_fixture())
+    contracts.validate_reaction_graph(legacy)
+    # The new derivation/mechanism-status fields are covered by the content hash,
+    # so editing them without resealing is caught by the contract validator.
+    tampered = copy.deepcopy(legacy)
+    tampered["derivation"]["input_digest"] = "sha256:" + "0" * 64
+    with pytest.raises(contracts.ContractError):
+        contracts.validate_reaction_graph(tampered)
+    tampered = copy.deepcopy(legacy)
+    tampered["mechanism_review_status"] = "human_approved"
+    with pytest.raises(contracts.ContractError):
+        contracts.validate_reaction_graph(tampered)
+    # Resealing keeps the projection internally consistent.
+    resealed = copy.deepcopy(legacy)
+    resealed["derivation"]["input_digest"] = "sha256:" + "0" * 64
+    resealed["content_hash"] = contracts.content_hash(resealed)
+    contracts.validate_reaction_graph(resealed)

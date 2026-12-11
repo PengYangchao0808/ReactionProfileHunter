@@ -44,6 +44,9 @@ from typing import Any
 
 from rph_core.v5 import contracts
 
+# thin re-export of acp_chem_core.identity (single implementation since 2026-12-10)
+from acp_chem_core.identity import asset_identity as _asset_identity
+
 ASSET_VALIDATION_SCHEMA = "qc_asset_validation.v1"
 
 _FILE_EXTENSIONS: dict[str, str] = {
@@ -168,10 +171,8 @@ def expected_imaginary_count(role: str, job_type: str) -> int:
 
 
 def asset_id_for(job_key: str, *, attempt: int = 1) -> str:
-    payload: dict[str, Any] = {"job_key": str(job_key)}
-    if int(attempt) > 1:
-        payload["attempt"] = int(attempt)
-    return contracts.stable_id("qc", payload)
+    # thin re-export of acp_chem_core.identity (single implementation since 2026-12-10)
+    return _asset_identity(job_key, attempt=attempt).asset_id
 
 
 # ---------------------------------------------------------------------------
@@ -334,15 +335,6 @@ def _forming_evidence(
     if space == "map_number" and pairs:
         return {"forming_map_pairs": [list(pair) for pair in pairs]}
     return {}
-
-
-def _species_payload(obligation: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "species_id": obligation.get("species_id"),
-        "role": obligation.get("role"),
-        "charge": obligation.get("charge", 0),
-        "multiplicity": obligation.get("multiplicity", 1),
-    }
 
 
 def _energy_payload(obligation: Mapping[str, Any], *, status: str) -> dict[str, Any] | None:
@@ -596,21 +588,35 @@ def build_asset(
     error: str | None = None,
     created_utc: str | None = None,
     synthetic: bool = True,
+    execution_mode: str | None = None,
 ) -> dict[str, Any]:
     """Build one ``qc_asset.v1`` entry for ``obligation``.
 
     ``status`` is ``done``/``failed``/``skipped``; failed or skipped entries keep
     the failure text and never carry an energy (nothing was computed).
 
-    ``synthetic`` marks whether the entry was produced without running a QC
-    program (the dry-run executor).  Assets built by a real executor must pass
-    ``synthetic=False`` so downstream consumers can never mistake fabricated
-    evidence for a computed value.
+    ``execution_mode`` is the authoritative real-data marker (decision D-015):
+    this builder only produces non-real entries -- ``dry_run`` for the synthetic
+    executor and ``skeleton`` for the executable-validation path.  ``synthetic``
+    stays as the derived legacy flag: ``real`` assets are built by
+    :func:`rph_core.v5.planning.executor.build_real_asset`, never here.
     """
 
     del graph  # species/step identity is already embedded in the obligation
     job_key = str(obligation["job_key"])
     asset_id = asset_id_for(job_key, attempt=attempt)
+    mode = execution_mode or ("dry_run" if synthetic else "skeleton")
+    if mode == "real":
+        raise contracts.ContractError(
+            "build_asset() builds dry-run/skeleton entries only; real assets come "
+            "from rph_core.v5.planning.executor.build_real_asset()"
+        )
+    if mode not in contracts.EXECUTION_MODES:
+        raise contracts.ContractError(
+            f"unknown execution_mode {mode!r}; expected one of "
+            f"{[item for item in contracts.EXECUTION_MODES if item != 'real']}"
+        )
+    synthetic = mode != "real"
     units = dict(_mapping(obligation.get("units")))
     if not units:
         units = {
@@ -645,6 +651,7 @@ def build_asset(
         "files": _files_for(obligation, asset_id) if status == "done" else [],
         "energy": _energy_payload(obligation, status=status),
         "evidence": evidence,
+        "execution_mode": mode,
         "synthetic": bool(synthetic),
         "error": error,
         "created_utc": created_utc or contracts.utc_now_iso(),
@@ -652,8 +659,11 @@ def build_asset(
         "optional": bool(obligation.get("optional", False)),
         "method_label": obligation.get("label"),
         "conformer_scope": obligation.get("conformer_scope"),
-        "charge": obligation.get("charge", 0),
-        "multiplicity": obligation.get("multiplicity", 1),
+        # Identity null semantics (design section 6.5): the dry-run asset mirrors
+        # the obligation, including an unresolved (null) charge/spin.  A
+        # synthetic asset must not invent an electronic state.
+        "charge": obligation.get("charge"),
+        "multiplicity": obligation.get("multiplicity"),
     }
     return asset
 
@@ -748,13 +758,22 @@ def attach_refinement_manifest(asset: dict[str, Any], *, out_dir: Path) -> str |
     evidence["refinement_manifest"] = relative
     asset["evidence"] = evidence
     files = [dict(_mapping(item)) for item in _sequence(asset.get("files"))]
-    files.append(
-        {
-            "kind": "refinement_manifest",
-            "path": contracts.ensure_relative_path(relative, label="refinement manifest path"),
-            "sha256": contracts.sha256_file(path),
-        }
-    )
+    entry: dict[str, Any] = {
+        "kind": "refinement_manifest",
+        "path": contracts.ensure_relative_path(relative, label="refinement manifest path"),
+        "sha256": contracts.sha256_file(path),
+    }
+    if contracts.execution_mode_of(asset) == "real":
+        # Rule A2: every file of a real asset declares the full artifact record.
+        entry.update(
+            {
+                "artifact_ref": f"{asset_id}:{Path(relative).name}",
+                "size_bytes": int(path.stat().st_size),
+                "mime_type": contracts.mime_type_for(relative),
+                "role": "manifest",
+            }
+        )
+    files.append(entry)
     asset["files"] = files
     return relative
 
