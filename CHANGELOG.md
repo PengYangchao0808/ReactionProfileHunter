@@ -4,6 +4,19 @@
 
 ### Changed
 
+- **Disposable QC scratch is pruned by the workflow, and the ETKDG generator
+  keeps only the condensed record.**  The new
+  `rph_core/v5/planning/scratch_cleanup.py` runs from the V5 runner after a
+  job's `qc_asset`/`assets` are flushed: it removes the per-seed
+  `gfnff/conf_NNNN/` GFN-FF tree, the GFN2 `opt/conf_*` per-conformer
+  directories and ORCA `*.gbw`/`*.densities` scratch.  Only scratch is touched
+  (result `.xyz`/`.out`/manifests stay) and failed jobs keep their scratch for
+  diagnosis.  The ETKDG L4 generator already deletes its `gfnff/` tree itself
+  after `raw.xyz` (relaxed geometry + `E_GFNFF` per frame) is verified against
+  the manifest.  `rph-c cleanup --run <dir>` applies the same policy to runs
+  produced before the hook existed.  Local calculation trees are now kept in
+  one place (`calculations/<train|test>/<campaign>/`), documented in
+  `AGENTS.md` and `docs/V5_L4_ETKDG_WORKFLOW.md`.
 - **The reverse SE-GSM edge seed moved from L2 to L3.** `v5.levels.L3` now
   declares `edge_jobs: [path_scan]` (plus the `path_scan` job spec) so the fast
   screening level seeds its XTB2 OptTS from the pyGSM/GFN2 product-driven

@@ -121,7 +121,11 @@ Rules specific to V5:
   pruning, `enforceChirality=True`), then every seed is relaxed with
   `xtb --gff --opt tight` in parallel; a **6 kcal GFN-FF preselection** writes
   the four-file contract `raw.xyz`, `accepted.xyz`, `stereo.jsonl` and
-  `generation_manifest.json`.  The manifest records `stereo_filtered: false`
+  `generation_manifest.json`.  The per-seed GFN-FF scratch tree
+  (`gfnff/conf_NNNN/`, ~8 MB/seed) is deleted by the generator itself after
+  `raw.xyz` is verified against the manifest; the retained record is the single
+  `raw.xyz` (relaxed geometry + `E_GFNFF` per frame) plus the manifest energy
+  arrays.  The manifest records `stereo_filtered: false`
   and `stereo_gate: "disabled"`: ETKDG enforces the requested tetrahedral/E/Z
   stereochemistry at embed time, so the profile intentionally runs without the
   AvgFlow raw gate and without the post-opt rejection
@@ -214,6 +218,43 @@ Rules specific to V5:
   tests/test_v5_features.py tests/test_v5_ml.py tests/test_v5_m0_integration.py`;
   the M0 demo is `python scripts/v5/m0_demo.py`. CI also runs the V5
   contract/planning subset.
+
+## Local calculation storage (.v5_local)
+
+Research products never enter the public repo; local products live under
+`.v5_local/`.  **Stage-run calculation trees** (`runs/`, `_pre_fallback/`,
+pilot/benchmark outputs) **are kept in exactly one tree** so storage can be
+counted and packaged without walking every campaign:
+
+```text
+.v5_local/calculations/<split>/<campaign>/<relative path>   # split = train | test
+.v5_local/<campaign>/<relative path> -> calculations/...    # relative symlink (legacy)
+```
+
+- New V5 runs write to
+  `.v5_local/calculations/<split>/<campaign>/rows/<row>/runs/<level>`
+  (`split = train | test`); the campaign directory keeps only `inputs/`,
+  `graph/`, `plan_*/`, scripts and `logs/`.  Training-set calculations from the
+  older batches were grouped under `calculations/train/` (batch2_20261204,
+  row039, recompute_20261203); the held-out test-set campaigns live under
+  `calculations/test/`.
+- Historical run trees were migrated on 2026-12-11 and their old paths are
+  relative symlinks, so recorded absolute paths inside run manifests still
+  resolve.  Do not create new calculation output outside `calculations/`.
+- `package_20261209/` is a frozen deliverable and keeps its original layout.
+- Accounting: `du -sh .v5_local/calculations`,
+  `du -sh .v5_local/calculations/train`, `du -sh .v5_local/calculations/test`,
+  or `scripts/calc_usage.py --campaign <campaign>` from the test-set campaign.
+- Storage policy for the ETKDG L4 generator: the per-seed GFN-FF scratch tree
+  (`gfnff/conf_NNNN/`, ~8 MB/seed) is deleted by the generator itself after
+  `raw.xyz` is verified against the manifest; the retained record is the single
+  `raw.xyz` (relaxed geometry + `E_GFNFF` per frame) plus the manifest energies.
+- Scratch pruning is part of the workflow, not a manual step:
+  `rph_core/v5/planning/scratch_cleanup.py::prune_job_scratch` runs in the
+  runner after every job's asset is built and flushed (per-seed GFN-FF trees,
+  GFN2 `opt/conf_*`, ORCA `*.gbw`/`*.densities`), while failed jobs keep their
+  scratch for diagnosis.  `rph-c cleanup --run <dir>` applies the same policy to
+  runs produced before the hook existed.
 
 ## Verification commands
 

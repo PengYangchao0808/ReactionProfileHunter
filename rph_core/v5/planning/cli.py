@@ -122,6 +122,13 @@ def _emit(summary: Mapping[str, Any], *, as_json: bool) -> None:
         if summary.get("backup"):
             print(f"  backup: {summary['backup']}")
         return
+    if command == "cleanup":
+        print(
+            f"cleanup: jobs={summary.get('count', 0)} "
+            f"freed={summary.get('removed_bytes', 0) / 2**20:.1f} MiB "
+            f"| run={summary.get('run_dir')}"
+        )
+        return
     counts = summary.get("counts", {})
     path_search = summary.get("path_search") or {}
     fallback_note = (
@@ -263,6 +270,15 @@ def _cmd_resume(args: argparse.Namespace) -> int:
     return _run_common(args, resume=True)
 
 
+def _cmd_cleanup(args: argparse.Namespace) -> int:
+    from rph_core.v5.planning import scratch_cleanup
+
+    summary = scratch_cleanup.prune_run_scratch(Path(args.run))
+    summary["command"] = "cleanup"
+    _emit(summary, as_json=bool(args.json))
+    return EXIT_OK
+
+
 def _cmd_recheck(args: argparse.Namespace) -> int:
     summary = recheck_module.recheck_run(
         Path(args.run),
@@ -401,6 +417,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recheck_parser.add_argument("--json", action="store_true", help="print machine-readable summary")
     recheck_parser.set_defaults(handler=_cmd_recheck)
+
+    cleanup_parser = subparsers.add_parser(
+        "cleanup",
+        help=(
+            "prune disposable QC scratch in a finished run directory "
+            "(per-seed GFN-FF trees, GFN2 opt/conf_*, ORCA *.gbw/*.densities)"
+        ),
+    )
+    cleanup_parser.add_argument(
+        "--run", required=True, help="run directory containing work/jobs"
+    )
+    cleanup_parser.add_argument("--json", action="store_true", help="print machine-readable summary")
+    cleanup_parser.set_defaults(handler=_cmd_cleanup)
     return parser
 
 

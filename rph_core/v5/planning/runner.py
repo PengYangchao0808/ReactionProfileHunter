@@ -801,6 +801,30 @@ def run_pending(
                     )
                     new_assets_by_job_key[job_key] = asset
                     _flush_assets()
+                    work_dir = getattr(real_executor, "work_dir", None)
+                    if work_dir is not None:
+                        # The asset (with its copied files) is durable now, so
+                        # the per-job scratch can go: per-seed GFN-FF trees,
+                        # GFN2 opt/conf_*, ORCA *.gbw/*.densities.  Cleanup
+                        # never fails a completed job and failed jobs keep
+                        # their scratch for diagnosis.
+                        try:
+                            from rph_core.v5.planning.scratch_cleanup import (
+                                prune_job_scratch,
+                            )
+
+                            prune_job_scratch(
+                                Path(work_dir)
+                                / "jobs"
+                                / str(obligation.get("obligation_id")),
+                                str(obligation.get("job_type") or ""),
+                            )
+                        except OSError:  # pragma: no cover - best effort
+                            logger.debug(
+                                "scratch cleanup failed for %s",
+                                obligation.get("obligation_id"),
+                                exc_info=True,
+                            )
                     entry.update(status="done", asset_id=asset["asset_id"], attempts=attempt)
                     counts["done"] += 1
                     counts["executed"] += 1

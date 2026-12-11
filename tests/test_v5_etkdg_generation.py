@@ -112,6 +112,37 @@ def test_etkdg_generation_writes_four_file_contract(
     assert manifest["accepted_sha256"].startswith("sha256:")
 
 
+def test_etkdg_generation_drops_gfnff_per_seed_work_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fake_gfnff_with_scratch(frames, **kwargs):
+        directory = Path(kwargs["directory"])
+        seed_dir = directory / "conf_0000"
+        seed_dir.mkdir(parents=True, exist_ok=True)
+        (seed_dir / "xtb.out").write_text("scratch\n")
+        (seed_dir / "gfnff_topo").write_text("topology\n")
+        return _fake_gfnff(frames, **kwargs)
+
+    monkeypatch.setattr(qc_jobs, "run_xtb_ensemble", _fake_gfnff_with_scratch)
+    directory = tmp_path / "job"
+    payload = etkdg_generate.generate_etkdg_ensemble(
+        species=_species(),
+        obligation=_obligation(),
+        options=_options(),
+        directory=directory,
+        config={},
+        resources={"cores_per_worker": 2},
+    )
+    assert not (directory / "gfnff").exists()
+    assert (directory / "raw.xyz").is_file()
+    manifest = json.loads((directory / "generation_manifest.json").read_text())
+    assert manifest["gfnff_work"]["retained"] is False
+    assert manifest["gfnff_work"]["removed"] is True
+    assert manifest["gfnff_work"]["verified"] is True
+    assert manifest["gfnff_work"]["files"] == 2
+    assert manifest["n_frames"] == payload["n_frames"]
+
+
 def test_etkdg_generation_is_reused_without_rerunning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import socket
 import time
 from pathlib import Path
@@ -104,6 +105,57 @@ def _text(value: Any) -> str:
 
 def _sha256(path: Path) -> str:
     return "sha256:" + contracts.sha256_file(Path(path))
+
+
+def _remove_gfnff_work(directory: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Delete the per-seed GFN-FF scratch tree after the batch has been archived.
+
+    The retained record is ``raw.xyz`` (every relaxed seed, ``E_GFNFF=...`` in
+    the comment line) plus ``generation_manifest.json`` (energies and counts).
+    The ``gfnff/conf_NNNN/`` tree only holds xtb topology/log scratch and would
+    otherwise cost ~8 MB per seed.  The tree is only removed after ``raw.xyz``
+    matches the manifest's recorded sha256; a missing/corrupt record keeps the
+    scratch for diagnosis.
+    """
+
+    work = Path(directory) / "gfnff"
+    files = [item for item in work.rglob("*") if item.is_file()] if work.is_dir() else []
+    total = sum(item.stat().st_size for item in files)
+    raw = Path(directory) / "raw.xyz"
+    expected = str(manifest.get("raw_sha256") or "")
+    verified = bool(expected) and raw.is_file() and _sha256(raw) == expected
+    if not verified:
+        logger.warning(
+            "retaining GFN-FF per-seed work tree %s: raw.xyz missing or not matching manifest",
+            work,
+        )
+        return {
+            "retained": True,
+            "removed": False,
+            "verified": False,
+            "files": len(files),
+            "bytes": total,
+        }
+    if work.is_dir():
+        shutil.rmtree(work, ignore_errors=True)
+    removed = not work.exists()
+    if removed:
+        logger.info(
+            "removed GFN-FF per-seed work tree %s (%d files, %.1f MiB)",
+            work,
+            len(files),
+            total / 2**20,
+        )
+    else:
+        logger.warning("could not remove GFN-FF per-seed work tree %s", work)
+    return {
+        "retained": not removed,
+        "removed": removed,
+        "verified": True,
+        "files": len(files),
+        "bytes": total,
+    }
+
 
 
 def _single_fragment_symbols(mapped_smiles: str) -> tuple[str, ...]:
@@ -608,6 +660,10 @@ def generate_etkdg_ensemble(
         ),
     }
     manifest_path = directory / "generation_manifest.json"
+    # The per-seed GFN-FF scratch is not part of the four-file contract: the
+    # retained record is raw.xyz (relaxed geometry + E_GFNFF per frame) plus the
+    # manifest energies.  Drop gfnff/conf_NNNN/ before publishing.
+    manifest["gfnff_work"] = _remove_gfnff_work(directory, manifest)
     write_json_atomic(manifest_path, manifest)
     (directory / "etkdg.log").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     logger.info(

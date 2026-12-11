@@ -36,6 +36,22 @@ The exchange contract is identical to AvgFlow/CREST:
 | `generation_manifest.json` | settings, hashes, counts, energies, no-gate provenance |
 | `etkdg.log` | human-readable settings/timing |
 
+The per-seed GFN-FF relaxation tree (`gfnff/conf_NNNN/`, ~8 MB/seed, mostly
+`gfnff_topo` and xtb logs) is **not retained**: the generator deletes it right
+after `raw.xyz` and `generation_manifest.json` are written.  The compact record
+is the single `raw.xyz` (one relaxed frame per successful seed, with
+`E_GFNFF=... rel_kcal=...` in the comment line) plus the manifest's
+`energies_hartree` / `relative_energies_kcal` arrays.  `raw.xyz` is re-parsed
+against the manifest during the deletion step, so the geometry/energy record is
+verified before the scratch disappears.
+
+The same storage policy is enforced for the rest of the job types by the V5
+runner: once a job's `qc_asset.v1.json` and `assets/` are flushed,
+`scratch_cleanup.prune_job_scratch` removes the per-conformer GFN2 `opt/conf_*`
+tree and ORCA `*.gbw` / `*.densities` scratch.  Failed jobs keep their scratch
+for diagnosis, and `rph-c cleanup --run <dir>` prunes an existing completed run
+with the same rules.
+
 ## 3. Stereochemistry policy
 
 ETKDGv3 embeds with `enforceChirality=True`; the requested tetrahedral centres
