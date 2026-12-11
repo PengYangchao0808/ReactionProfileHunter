@@ -23,6 +23,8 @@ EXPECTED_SCHEMAS = {
     "compute_spec.v1",
     "legacy_status_crosswalk.v1",
     "path_bundle.v1",
+    "rph.electron_flow_proposal.v1",
+    "rph.reaction_graph.v2",
     "seed_proposal.v1",
     "states.v1",
     "status_crosswalk.v1",

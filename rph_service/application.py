@@ -499,6 +499,19 @@ def _accept(
                 )
             return _replay_operation(existing_key)
         current_revision = db.get_revision(conn, request.aggregate_type, request.aggregate_id)
+        if spec.serializes_aggregate:
+            pending = query_one(
+                conn,
+                """SELECT command_id FROM operations
+                   WHERE aggregate_type = ? AND aggregate_id = ? AND status IN ('accepted', 'running')
+                   LIMIT 1""",
+                (request.aggregate_type, request.aggregate_id),
+            )
+            if pending is not None:
+                raise CommandError(
+                    "revision_conflict", "a previous command is still publishing this aggregate",
+                    details={"command_id": pending["command_id"], "current_revision": current_revision},
+                )
         if spec.revision_policy == "service":
             if request.expected_revision != current_revision:
                 raise CommandError(

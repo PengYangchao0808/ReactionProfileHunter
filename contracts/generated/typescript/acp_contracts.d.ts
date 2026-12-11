@@ -17,6 +17,8 @@
  *   compute_spec.v1.schema.json                    8877469a647330fc4c867a4a70691486dbd5519b8a85cff4bf0a625b249d4f3b
  *   legacy_status_crosswalk.v1.schema.json         ebebeb49a95b2afabdfa40d7f7ba3c2f4d21f2327df04dfce811034e90cc062c
  *   path_bundle.v1.schema.json                     a2c13213ecf4eba621cc02f088c8aaab12513148893e9f246f61a90dd2426ec6
+ *   rph.electron_flow_proposal.v1.schema.json      631b15f23fbf2e94154822a5188cc75a13ade52d71cc599ff7d33e4e663bdc63
+ *   rph.reaction_graph.v2.schema.json              5945ab2cbb241b67749fa20a5dd79e386d6789b39fef5ab82db70277c9f690aa
  *   seed_proposal.v1.schema.json                   c306c13e9822df5516abf19cf6c1bf21ba00b3789f66b0dbcd7e5ee5754fb548
  *   states.v1.schema.json                          66b87d8158089c986e421404193eee51991e17c8ee21c6d4116d614a5c40939c
  *   status_crosswalk.v1.schema.json                b5f7f2ebb9030fbb79566d1c6d94fa958b968cd6882cbeab075c0765e3424468
@@ -79,6 +81,12 @@ export type ValidationState = "not_run" | "incomplete" | "passed" | "failed";
 export type ExecutionMode = "real" | "dry_run" | "skeleton" | "unknown";
 
 export type PathBundleStatus = "unchecked" | "usable" | "unusable" | "needs_review";
+
+/**
+ * @minItems 2
+ * @maxItems 2
+ */
+export type PrepAtomRef = (string | number)[];
 
 export type SeedProposalStatus = "accepted" | "rejected" | "needs_review";
 
@@ -444,6 +452,141 @@ export interface ContradictionRule {
 }
 
 /**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepElectronEndpoint {
+    kind: "atom" | "bond";
+    /**
+     * @minItems 1
+     * @maxItems 2
+     */
+    atoms: PrepAtomRef[];
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepElectronMove {
+    source: PrepElectronEndpoint;
+    target: PrepElectronEndpoint;
+    electrons: 1 | 2;
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepBondEdit {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    atoms: PrepAtomRef[];
+    order: 0 | 1 | 1.5 | 2 | 3 | 4;
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepChargeEdit {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    atom: PrepAtomRef;
+    charge: number;
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepRadicalEdit {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    atom: PrepAtomRef;
+    /** @minimum 0 */
+    electrons: number;
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepStereoEdit {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    atom: PrepAtomRef;
+    /** @minLength 1 */
+    tag: string;
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepNetEdits {
+    bonds?: PrepBondEdit[];
+    charges?: PrepChargeEdit[];
+    radicals?: PrepRadicalEdit[];
+    stereo?: PrepStereoEdit[];
+}
+
+/**
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepElectronStep {
+    participant_slots: Record<string, string>;
+    net_edits?: PrepNetEdits;
+    /** @minItems 1 */
+    moves?: PrepElectronMove[];
+    reversible?: boolean;
+    /** @minLength 1 */
+    mechanism?: string;
+    /** @minLength 1 */
+    region?: string;
+    /** @minLength 1 */
+    grouping_hypothesis?: string;
+}
+
+/**
+ * A revision-bound, unverified sequence of electron moves or proposed net changes.
+ *
+ * Schemas: rph.electron_flow_proposal.v1
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface ElectronFlowProposalV1 {
+    schema_version: "rph.electron_flow_proposal.v1";
+    /** @minLength 1 */
+    starting_graph: string;
+    source: "rule" | "llm" | "flower" | "bookkeeper";
+    representation: "native_moves" | "derived_moves" | "net_edits_only";
+    /** @minItems 1 */
+    steps: PrepElectronStep[];
+    marking?: Record<string, number>;
+    observation_guided?: boolean;
+    /** @minLength 1 */
+    model_revision?: string;
+    /** @minLength 1 */
+    checkpoint_id?: string;
+    seed?: number;
+    /** @minimum 1 */
+    sampling_budget?: number;
+    model_score?: number;
+    evidence_refs?: string[];
+    /** @minLength 1 */
+    reason?: string;
+}
+
+/**
  * Energy record of an asset.
  *
  * Schemas: computation_asset.v1
@@ -704,6 +847,289 @@ export interface PathBundle {
     frames: PathFrame[];
     supersedes: string | null;
     extensions?: Record<string, unknown>;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties allow -- unknown fields are tolerated on read by the schema
+ */
+export interface PrepAtom {
+    /** @minimum 0 */
+    atom_id: number;
+    /** @minLength 1 */
+    element: string;
+    /** @minimum 0 */
+    isotope: number;
+    formal_charge: number;
+    /** @minimum 0 */
+    radical_electrons: number;
+    /** @minLength 1 */
+    chiral_tag: string;
+    /**
+     * @maxItems 4
+     * @uniqueItems true
+     */
+    chiral_neighbors: number[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepAtomMapEntry {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    source: PrepAtomRef;
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    target: PrepAtomRef;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties allow -- unknown fields are tolerated on read by the schema
+ */
+export interface PrepBond {
+    /**
+     * @minItems 2
+     * @maxItems 2
+     */
+    atoms: number[];
+    order: 1 | 1.5 | 2 | 3 | 4;
+    /** @minLength 1 */
+    stereo: string;
+    /** @maxItems 2 */
+    stereo_atoms: number[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepCoverage {
+    status: "ready" | "partial";
+    /** @minLength 1 */
+    ruleset_version: string;
+    /** @minimum 0 */
+    candidates: number;
+    /** @minimum 0 */
+    deduplicated: number;
+    truncated: boolean;
+    bounds: Record<string, unknown>;
+    scope: string[];
+    rules: Record<string, unknown>[];
+    frontier: Record<string, unknown>[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties allow -- unknown fields are tolerated on read by the schema
+ */
+export interface PrepDiagnostic {
+    /** @minLength 1 */
+    code: string;
+    /** @minLength 1 */
+    message: string;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepReference {
+    /** @minLength 1 */
+    reference_id: string;
+    /** @minLength 1 */
+    scenario_id: string;
+    /** @minLength 1 */
+    step_id: string;
+    direction: "forward" | "reverse";
+    marking: Record<string, number>;
+    bystanders: Record<string, number>;
+    witness: string[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepIntent {
+    /** @minLength 1 */
+    intent_id: string;
+    kind: "species_minimum" | "ts_search";
+    /** @minLength 1 */
+    compute_equivalence_key: string;
+    /** @uniqueItems true */
+    dependencies: string[];
+    /** @minLength 1 */
+    species_id?: string;
+    /** @minLength 1 */
+    step_id?: string;
+    /** @minLength 1 */
+    path_id?: string;
+    reference_groups?: PrepReference[];
+    coordinates?: PrepNetEdits;
+    inputs?: Record<string, string>;
+    outputs?: Record<string, string>;
+    atom_map?: PrepAtomMapEntry[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepInventoryScenario {
+    /** @minLength 1 */
+    scenario_id: string;
+    marking: Record<string, number>;
+    /** @minLength 1 */
+    assumption: string;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepPathFlow {
+    source: "rule" | "llm" | "flower" | "bookkeeper";
+    representation: "native_moves" | "derived_moves" | "net_edits_only";
+    /** @minItems 1 */
+    moves?: PrepElectronMove[];
+    /** @minLength 1 */
+    model_revision?: string;
+    /** @minLength 1 */
+    checkpoint_id?: string;
+    seed?: number;
+    /** @minimum 1 */
+    sampling_budget?: number;
+    model_score?: number;
+    evidence_refs?: string[];
+    /** @minLength 1 */
+    reason?: string;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepPathInstance {
+    inputs: Record<string, string>;
+    outputs: Record<string, string>;
+    /** @minItems 1 */
+    atom_map: PrepAtomMapEntry[];
+    edits: PrepNetEdits;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties allow -- unknown fields are tolerated on read by the schema
+ */
+export interface PrepPath {
+    /** @minLength 1 */
+    path_id: string;
+    /** @minLength 1 */
+    mechanism: string;
+    /** @minimum 1 */
+    molecularity: number;
+    evidence_state: "hypothesis";
+    /** @minLength 1 */
+    region?: string;
+    /** @minLength 1 */
+    proposal_id?: string;
+    electron_flow?: PrepPathFlow;
+    instance?: PrepPathInstance;
+    /** @minLength 1 */
+    flow_signature?: string;
+    stereo_constraints?: string[];
+    stereo_assignment?: PrepStereoEdit[];
+    /** @minLength 1 */
+    grouping_hypothesis?: string;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepProvenance {
+    /** @minLength 1 */
+    reaction_id: string;
+    mode: "predict" | "explain";
+    /** @minLength 1 */
+    input_sha256: string;
+    /** @minLength 1 */
+    parent_graph?: string;
+    /** @minLength 1 */
+    proposal_id?: string;
+    observation_guided?: boolean;
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties allow -- unknown fields are tolerated on read by the schema
+ */
+export interface PrepSpecies {
+    /** @minLength 1 */
+    species_id: string;
+    /** @minLength 1 */
+    smiles: string;
+    /** @minLength 1 */
+    connectivity_key: string;
+    /** @minItems 1 */
+    atoms: PrepAtom[];
+    bonds: PrepBond[];
+    charge: number;
+    /** @minimum 1 */
+    multiplicity?: number | null;
+    spin_multiplicities?: number[];
+}
+
+/**
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface PrepTransition {
+    /** @minLength 1 */
+    step_id: string;
+    inputs: Record<string, string>;
+    outputs: Record<string, string>;
+    /** @minItems 1 */
+    atom_map: PrepAtomMapEntry[];
+    edits: PrepNetEdits;
+    /** @minItems 1 */
+    paths: PrepPath[];
+    /** @minLength 1 */
+    rule_id: string;
+    reversible: boolean;
+}
+
+/**
+ * Immutable, balanced candidate reaction network.
+ *
+ * Schemas: rph.reaction_graph.v2
+ * @additionalProperties forbid -- unknown fields are rejected by the schema (not by this type)
+ */
+export interface ReactionGraphV2 {
+    schema_version: "rph.reaction_graph.v2";
+    /** @minLength 1 */
+    graph_id: string;
+    /** @minLength 1 */
+    topology_id: string;
+    context: Record<string, unknown>;
+    species: Record<string, PrepSpecies>;
+    transitions: Record<string, PrepTransition>;
+    initial_marking: Record<string, number>;
+    /** @minItems 1 */
+    inventory_scenarios: PrepInventoryScenario[];
+    compute_intents: PrepIntent[];
+    effective_channels: Record<string, unknown>[];
+    coverage: PrepCoverage;
+    diagnostics: PrepDiagnostic[];
+    provenance: PrepProvenance;
+    observations?: Record<string, unknown>;
 }
 
 /**

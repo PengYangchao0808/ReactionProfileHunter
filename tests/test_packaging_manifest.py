@@ -30,7 +30,7 @@ REQUIREMENTS = REPO_ROOT / "requirements.txt"
 IMPORT_DIST = {"yaml": "pyyaml", "sklearn": "scikit-learn"}
 # Third-party modules imported inside try/except for optional capabilities;
 # none of the five console scripts or the frozen V4 entry requires them.
-OPTIONAL_IMPORT_ROOTS = {"psutil", "fitz", "networkx"}
+OPTIONAL_IMPORT_ROOTS = {"psutil", "fitz"}
 # A direct import provided by another declared distribution.
 PROVIDED_BY = {"starlette": "fastapi"}
 
@@ -46,7 +46,7 @@ ENTRY_PROFILES = {
     "rph_core.v4_orchestrator": ("v4-legacy",),
 }
 
-EXPECTED_BASE = {"numpy", "rdkit", "pyyaml", "rich"}
+EXPECTED_BASE = {"numpy", "rdkit", "networkx", "pydantic", "pyyaml", "rich"}
 EXPECTED_EXTRAS = {
     "cli-f": {"pandas", "pyarrow"},
     "cli-t": {"pandas", "pyarrow", "scikit-learn", "openpyxl"},
@@ -82,7 +82,6 @@ HEAVY_RUNTIME = {
     "openpyxl",
     "fastapi",
     "uvicorn",
-    "pydantic",
     "matplotlib",
     "pypdfium2",
     "httpx",

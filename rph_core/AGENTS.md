@@ -3,7 +3,7 @@
 ## OVERVIEW
 Core package: `v4_orchestrator.py` wires S0→S4; `steps/` holds per-step business logic; `utils/` provides the QC/IO/logging/checkpoint infrastructure shared by all steps. The V4 S0→S1→S2→S3→S4 runtime is frozen for new work (root `AGENTS.md`, plan §14.6); `bin/rph_run` and `scripts/run_*.sh` must not be extended (`bin/rph` was retired 2026-12-10, see `bin/AGENTS.md`). New compute runs through V5/RPH-C and the launch-permit brake in `utils/launch_guard.py`.
 
-The runtime layer under `utils/` is also shared with the local service: `utils/service_lock.py` (the `service.lock` OS-lock protocol) and `utils/write_guard.py` (rule C-3 write guard) are the only home of that logic, and `rph_core` **must not import `rph_service`** (dependency direction: service -> domain/runtime). `rph_core` may import the Tier-0 kernels (`acp_chem_core`, `acp_qc_io`, `acp_contracts`) but never the reverse (enforced by `tests/test_kernel_layering.py`); a kernel module must still fit the install profile of the entry point that reaches it (the generated Pydantic models of `acp_contracts` are not part of the base profile).
+The runtime layer under `utils/` is shared with the local service: `utils/service_lock.py` owns the OS-lock protocol and `utils/write_guard.py` owns the C-3 live-service write guard. `rph_core` **must not import `rph_service`**. Domain code may import the Tier-0 kernels (`acp_chem_core`, `acp_qc_io`, `acp_contracts`). The base profile includes the generated ACP contracts used by Preparation V2.
 
 ## WHERE TO LOOK
 | Task | Location | Notes |

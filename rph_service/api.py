@@ -21,6 +21,9 @@ The whole API lives under ``/api/rph/v1`` (section 10.1/10.3):
 * optionally the ACP static build mounted at ``/`` (``[service].static_root``,
   off by default; the API prefix never changes);
 * read-only ``/projects`` views;
+* authenticated Preparation projections under
+  ``GET /projects/{project_id}/papers/{paper_id}/reactions/{reaction_id}/preparation``
+  and its ``/depiction/{species_id}`` route for the selected scientific revision;
 * read-only run views (R4-1b): ``GET /reactions/{rid}/runs``,
   ``GET /runs/{run_id}``, ``GET /runs/{run_id}/logs/{obligation_id}`` (bounded
   text previews of the attempt directories, never artifact bytes);
@@ -77,6 +80,7 @@ from rph_service.application import CommandRequest, ServiceRuntime
 from rph_service.config import ServiceConfig
 from rph_service.errors import CommandError, ServiceError, forbidden_actor, invalid_payload
 from rph_service.identity import COOKIE_NAME, HUMAN, Actor
+from rph_service.preparation import PreparationScope, draw_species, read_projection as preparation_projection
 from rph_service.queries import (
     command_status,
     list_operations,
@@ -502,6 +506,38 @@ def create_app(
     @app.get(f"{API_PREFIX}/projects/{{project_id}}/reactions")
     def reactions(project_id: str, actor: Actor = Depends(require_actor)) -> dict[str, Any]:  # noqa: ARG001
         return _ok(list_reactions(active_runtime, project_id))
+
+    @app.get(f"{API_PREFIX}/projects/{{project_id}}/papers/{{paper_id}}/reactions/{{reaction_id}}/preparation")
+    def reaction_preparation(
+        project_id: str,
+        paper_id: str,
+        reaction_id: str,
+        mode: str = "predict",
+        artifact_id: str | None = None,
+        actor: Actor = Depends(require_actor),  # noqa: ARG001
+    ) -> dict[str, Any]:
+        scope = PreparationScope.from_payload({
+            "project_id": project_id, "paper_id": paper_id, "reaction_id": reaction_id, "mode": mode,
+        })
+        return _ok(preparation_projection(active_runtime, scope, artifact_id=artifact_id))
+
+    @app.get(f"{API_PREFIX}/projects/{{project_id}}/papers/{{paper_id}}/reactions/{{reaction_id}}/preparation/depiction/{{species_id}}")
+    def preparation_depiction(
+        project_id: str,
+        paper_id: str,
+        reaction_id: str,
+        species_id: str,
+        mode: str = "predict",
+        artifact_id: str | None = None,
+        explicit_hydrogens: bool = False,
+        actor: Actor = Depends(require_actor),  # noqa: ARG001
+    ) -> dict[str, Any]:
+        scope = PreparationScope.from_payload({
+            "project_id": project_id, "paper_id": paper_id, "reaction_id": reaction_id, "mode": mode,
+        })
+        return _ok(draw_species(
+            active_runtime, scope, species_id, artifact_id=artifact_id, explicit_hydrogens=explicit_hydrogens,
+        ))
 
     # -- read-only project projections (R4-1e): chemical space + ML model ----
     @app.get(f"{API_PREFIX}/projects/{{project_id}}/chemical-space")

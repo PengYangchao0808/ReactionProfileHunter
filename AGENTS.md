@@ -241,7 +241,7 @@ verified; a standalone kernel sdist is not supported); `rph_benchmark/`
 is repository-internal and not packaged.
 
 - **Dependency profiles (CLI independence, 2026-12-10).** `[project].dependencies`
-  is the shared core (`numpy`, `rdkit`, `pyyaml`, `rich`); per-entry-point sets
+  is the shared core (`numpy`, `rdkit`, `networkx`, `pydantic`, `pyyaml`, `rich`); per-entry-point sets
   live in extras: `cli-f` (`pandas`, `pyarrow`), `cli-t` (`pandas`, `pyarrow`,
   `scikit-learn`, `openpyxl`), `service` (FastAPI stack, `pypdfium2`, plus the
   F/ML group the command workers import), `v4-legacy` (`pydantic`, `matplotlib`) and

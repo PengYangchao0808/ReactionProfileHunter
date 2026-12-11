@@ -124,7 +124,7 @@ def test_import_graph_of_the_package_is_clean_in_a_fresh_interpreter():
     assert introduced - pydantic_own == {"acp_contracts"}, introduced  # the kernel adds only itself on top of pydantic
     assert not set(loaded["roots"]) & {"rph_core", "rph_e", "rph_service", "acp_chem_core", "acp_qc_io", "numpy"}
     assert "pydantic" in baseline
-    assert loaded["version"] == "0.1.0"
+    assert loaded["version"] == "0.2.0"
 
 
 def test_layout_import_package_at_root_tools_and_tests_outside_it():

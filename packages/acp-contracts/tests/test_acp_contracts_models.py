@@ -20,6 +20,8 @@ ROOT_MODELS = {
     "compute_spec.v1": "ComputeSpec",
     "legacy_status_crosswalk.v1": "LegacyStatusCrosswalk",
     "path_bundle.v1": "PathBundle",
+    "rph.electron_flow_proposal.v1": "ElectronFlowProposalV1",
+    "rph.reaction_graph.v2": "ReactionGraphV2",
     "seed_proposal.v1": "SeedProposal",
     "states.v1": "ComputationEvidenceState",
     "status_crosswalk.v1": "StatusCrosswalkResult",
@@ -57,11 +59,11 @@ def test_compat_vectors_cover_every_document_schema(compat_vectors):
     table and a mutated one are exercised in test_acp_contracts_crosswalk.py.
     """
 
-    covered = {case["id"].split(".")[0] for case in compat_vectors["cases"]}
+    covered = {case["id"].rsplit(".", 1)[0] for case in compat_vectors["cases"]}
     for schema_id in ROOT_MODELS:
         if schema_id == "legacy_status_crosswalk.v1":
             continue
-        assert schema_id.split(".")[0] in covered, schema_id
+        assert schema_id.rsplit(".", 1)[0] in covered, schema_id
     for case in compat_vectors["cases"]:
         if case["id"].endswith(".unknown_field"):
             assert case["expect"] in {"valid", "invalid"}
@@ -74,7 +76,7 @@ def every_schema() -> list[dict[str, Any]]:
 def test_declared_extra_field_policy_matches_the_generated_models():
     """Each schema states whether unknown fields are tolerated; the generated model does exactly that."""
 
-    assert len(SCHEMA_FILES) == 9
+    assert len(SCHEMA_FILES) == len(ROOT_MODELS)
     for document in every_schema():
         schema_id = document["x-schema-id"]
         policy = document["x-extra-fields"]

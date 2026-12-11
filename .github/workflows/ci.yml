@@ -63,3 +63,30 @@ jobs:
           tests/test_v4_checkpoint.py
           tests/test_v4_stage_calculator.py
           tests/test_v4_ui.py
+
+  preparation-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build standalone Preparation and shared kernel wheels
+        run: python -m pip wheel --no-deps -w dist ./packages/acp-contracts ./packages/acp-chem-core ./packages/rph-preparation
+      - name: Run standalone CLI outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/preparation-env"
+          venv="$RUNNER_TEMP/preparation-env/bin"
+          "$venv/pip" install --find-links "$GITHUB_WORKSPACE/dist" rph-preparation
+          mkdir "$RUNNER_TEMP/preparation-smoke"
+          cd "$RUNNER_TEMP/preparation-smoke"
+          printf '%s\n' '{"reaction_id":"smoke","reviewed":true,"reactants":["C[N+]([O-])=C","C=C"]}' > input.jsonl
+          "$venv/rph-p" capabilities --json
+          "$venv/rph-p" run --input input.jsonl --output prepared --json
+          "$venv/rph-p" verify --manifest prepared/manifest.json --json
+          "$venv/python" -c 'import importlib.util; assert importlib.util.find_spec("rph_core") is None'
+      - name: Check scientific and cross-language contracts
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q packages/rph-preparation/tests tests/test_rph_service_preparation.py
+          python -m pytest -q packages/acp-contracts/tests

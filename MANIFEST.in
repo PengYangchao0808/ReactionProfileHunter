@@ -12,6 +12,7 @@ include requirements.txt
 recursive-include rph_e/contracts README.md *.json *.py
 recursive-include rph_e/schemas *.json
 recursive-include rph_core/v5/mechanism/minimal/rules *.yaml *.md
+include rph_preparation/rules.json
 include acp_contracts/py.typed acp_qc_io/py.typed
 # Tier-0 kernels: cross-language schema source and the per-kernel distribution projects.
 recursive-include contracts *.json *.md *.ts *.mjs

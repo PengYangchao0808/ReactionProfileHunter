@@ -48,6 +48,12 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping
 from rph_service.errors import CommandError, cancelled, disabled_feature, invalid_payload
 from rph_service.identity import AGENT, HUMAN, Actor
 from rph_service.jobs import COMPUTE_LANE, CONTROL_LANE
+from rph_service.preparation import AGGREGATE_TYPE as PREPARATION_AGGREGATE
+from rph_service.preparation import BATCH_AGGREGATE_TYPE as PREPARATION_BATCH_AGGREGATE
+from rph_service.preparation import handle_batch as handle_preparation_batch
+from rph_service.preparation import handle_compile as handle_preparation_compile
+from rph_service.preparation import handle_expand as handle_preparation_expand
+from rph_service.preparation import handle_import as handle_preparation_import
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (avoids an import cycle)
     from rph_service.application import CommandRequest, ServiceRuntime
@@ -100,6 +106,7 @@ class CommandSpec:
     validate_payload: PayloadValidator | None = None
     requested_cores: Callable[[Mapping[str, Any]], int] | None = None
     registers_run: bool = False
+    serializes_aggregate: bool = False
 
 
 # --------------------------------------------------------------------------
@@ -1048,6 +1055,7 @@ def _spec(
     validate_payload: PayloadValidator | None = None,
     requested_cores: Callable[[Mapping[str, Any]], int] | None = None,
     registers_run: bool = False,
+    serializes_aggregate: bool = False,
 ) -> CommandSpec:
     return CommandSpec(
         command_type=command_type,
@@ -1065,6 +1073,7 @@ def _spec(
         validate_payload=validate_payload,
         requested_cores=requested_cores,
         registers_run=registers_run,
+        serializes_aggregate=serializes_aggregate,
     )
 
 
@@ -1145,6 +1154,34 @@ COMMANDS: dict[str, CommandSpec] = {
                 "Ingest saga step 3: write the verified bytes to their content-addressed "
                 "destination and register the publication in one transaction."
             ),
+        ),
+        _spec(
+            "preparation.compile",
+            PREPARATION_AGGREGATE,
+            handler=handle_preparation_compile,
+            serializes_aggregate=True,
+            description="Compile a verified RPH-E reaction and publish a Preparation graph.",
+        ),
+        _spec(
+            "preparation.expand",
+            PREPARATION_AGGREGATE,
+            handler=handle_preparation_expand,
+            serializes_aggregate=True,
+            description="Validate a proposal against the current Preparation graph and publish its revision.",
+        ),
+        _spec(
+            "preparation.batch",
+            PREPARATION_BATCH_AGGREGATE,
+            handler=handle_preparation_batch,
+            serializes_aggregate=True,
+            description="Compile a batch of verified reactions through preparation.compile.",
+        ),
+        _spec(
+            "preparation.import",
+            PREPARATION_AGGREGATE,
+            handler=handle_preparation_import,
+            serializes_aggregate=True,
+            description="Validate and publish a Preparation manifest and graph from the existing artifact ingest.",
         ),
         _spec(
             "literature.import",

@@ -7,7 +7,7 @@ implementation. Nothing that already exists is modified, re-hashed or renamed by
 
 ```
 contracts/
-  schemas/*.schema.json        9 JSON Schema files, draft 2020-12 -- the source
+  schemas/*.schema.json        JSON Schema files, draft 2020-12 -- the source
   crosswalk/legacy-status-crosswalk.v1.json   the formal ID/status crosswalk (data, not code)
   vectors/canonical.v1.json    golden vectors of acp.canonical-json.v1+sha256
   vectors/legacy-hash.v1.json  golden vectors of the three legacy algorithms (made by the ORIGINAL code)
@@ -29,6 +29,8 @@ contracts/
 | `path_bundle.v1` | `PathBundle` | PES2TS PathBundle field semantics | rejected except `extensions` |
 | `seed_proposal.v1` | `SeedProposal` | PES2TS SeedProposal field semantics | rejected except `extensions` |
 | `validation_result.v1` | `ValidationResult` | PES2TS ValidationResult field semantics | rejected except `extensions` |
+| `rph.reaction_graph.v2` | `ReactionGraphV2` | Preparation explicit-atom networks, Petri markings and calculation intents | rejected at the root |
+| `rph.electron_flow_proposal.v1` | `ElectronFlowProposalV1` | revision-bound net graph changes or electron moves | rejected |
 
 Policy (`x-extra-fields` in every schema): `allow` -- unknown fields are tolerated on read,
 because the object is embedded in evolving records or must keep reading historical files;

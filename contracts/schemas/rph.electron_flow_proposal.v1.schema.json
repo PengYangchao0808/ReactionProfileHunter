@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:rph.electron_flow_proposal.v1",
+  "title": "ElectronFlowProposalV1",
+  "x-schema-id": "rph.electron_flow_proposal.v1",
+  "x-extra-fields": "forbid",
+  "description": "A revision-bound, unverified sequence of electron moves or proposed net changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version","starting_graph","source","representation","steps"],
+  "properties": {
+    "schema_version": {"const":"rph.electron_flow_proposal.v1"},
+    "starting_graph": {"type":"string","minLength":1},
+    "source": {"enum":["rule","llm","flower","bookkeeper"]},
+    "representation": {"enum":["native_moves","derived_moves","net_edits_only"]},
+    "steps": {"type":"array","items":{"$ref":"#/$defs/PrepElectronStep"},"minItems":1},
+    "marking": {"type":"object","additionalProperties":{"type":"integer","minimum":1}},
+    "observation_guided": {"type":"boolean"},
+    "model_revision": {"type":"string","minLength":1},
+    "checkpoint_id": {"type":"string","minLength":1},
+    "seed": {"type":"integer"},
+    "sampling_budget": {"type":"integer","minimum":1},
+    "model_score": {"type":"number"},
+    "evidence_refs": {"type":"array","items":{"type":"string","minLength":1}},
+    "reason": {"type":"string","minLength":1}
+  },
+  "$defs": {
+    "PrepAtomRef": {"type":"array","items":{"anyOf":[{"type":"string","minLength":1},{"type":"integer","minimum":0}]},"minItems":2,"maxItems":2},
+    "PrepBondEdit": {"type":"object","additionalProperties":false,"required":["atoms","order"],"properties":{"atoms":{"type":"array","items":{"$ref":"#/$defs/PrepAtomRef"},"minItems":2,"maxItems":2},"order":{"enum":[0,1,1.5,2,3,4]}}},
+    "PrepChargeEdit": {"type":"object","additionalProperties":false,"required":["atom","charge"],"properties":{"atom":{"$ref":"#/$defs/PrepAtomRef"},"charge":{"type":"integer"}}},
+    "PrepRadicalEdit": {"type":"object","additionalProperties":false,"required":["atom","electrons"],"properties":{"atom":{"$ref":"#/$defs/PrepAtomRef"},"electrons":{"type":"integer","minimum":0}}},
+    "PrepStereoEdit": {"type":"object","additionalProperties":false,"required":["atom","tag"],"properties":{"atom":{"$ref":"#/$defs/PrepAtomRef"},"tag":{"type":"string","minLength":1}}},
+    "PrepNetEdits": {"type":"object","additionalProperties":false,"properties":{"bonds":{"type":"array","items":{"$ref":"#/$defs/PrepBondEdit"}},"charges":{"type":"array","items":{"$ref":"#/$defs/PrepChargeEdit"}},"radicals":{"type":"array","items":{"$ref":"#/$defs/PrepRadicalEdit"}},"stereo":{"type":"array","items":{"$ref":"#/$defs/PrepStereoEdit"}}}},
+    "PrepElectronEndpoint": {"type":"object","additionalProperties":false,"required":["kind","atoms"],"properties":{"kind":{"enum":["atom","bond"]},"atoms":{"type":"array","items":{"$ref":"#/$defs/PrepAtomRef"},"minItems":1,"maxItems":2}}},
+    "PrepElectronMove": {"type":"object","additionalProperties":false,"required":["source","target","electrons"],"properties":{"source":{"$ref":"#/$defs/PrepElectronEndpoint"},"target":{"$ref":"#/$defs/PrepElectronEndpoint"},"electrons":{"enum":[1,2]}}},
+    "PrepElectronStep": {"type":"object","additionalProperties":false,"required":["participant_slots"],"properties":{"participant_slots":{"type":"object","additionalProperties":{"type":"string","minLength":1}},"net_edits":{"$ref":"#/$defs/PrepNetEdits"},"moves":{"type":"array","items":{"$ref":"#/$defs/PrepElectronMove"},"minItems":1},"reversible":{"type":"boolean"},"mechanism":{"type":"string","minLength":1},"region":{"type":"string","minLength":1},"grouping_hypothesis":{"type":"string","minLength":1}}}
+  }
+}

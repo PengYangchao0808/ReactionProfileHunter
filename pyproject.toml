@@ -63,12 +63,15 @@ classifiers = [
 ]
 
 # Shared runtime core: every console script needs these (numpy/rdkit for the
-# chemistry and geometry contracts, pyyaml for config loading, rich for the
-# rph-c planning surface).  Nothing Web-/ML-/V4-specific belongs here: those
+# chemistry and geometry contracts, NetworkX for reaction equivalence, Pydantic
+# for shared contracts, pyyaml for config loading, and rich for planning).
+# Nothing Web-/ML-/V4-specific belongs here: those
 # live in the extras below so a domain CLI can be installed on its own.
 dependencies = [
     "numpy>=1.20",
     "rdkit>=2021.09",
+    "networkx>=3.2",
+    "pydantic>=2.0",
     "pyyaml>=6.0",
     "rich>=13.0",
 ]
@@ -165,6 +168,7 @@ include = [
     "rph_features*",
     "rph_ml*",
     "rph_service*",
+    "rph_preparation*",
     # Tier-0 kernels: single source at the repository root, bundled with RPH.
     "acp_contracts*",
     "acp_chem_core*",
@@ -183,6 +187,7 @@ exclude = [
 [tool.setuptools.package-data]
 "acp_contracts" = ["py.typed"]
 "acp_qc_io" = ["py.typed"]
+"rph_preparation" = ["rules.json"]
 "rph_core.v5.mechanism.minimal" = ["rules/*.yaml", "rules/*.md"]
 "rph_e.contracts" = ["README.md", "v2/*.json", "v2/*.py", "v2/schemas/*.json", "v2/fixtures/*.json"]
 "rph_e.schemas" = ["*.schema.json"]

@@ -437,7 +437,15 @@ def _clip(text: Any, limit: int = MAX_TEXT) -> str | None:
 
 
 def _runs_for_reaction(runtime: Any, reaction_id: str) -> list[dict[str, Any]]:
-    return runtime.db.list_runs(reaction_id=reaction_id, limit=100)
+    from rph_service.preparation_compute import RUN_PREFIX
+
+    # Preparation minimum runs hold a private one-species compute input. They
+    # are visible in the run registry and ComputePort while the ACV mechanism
+    # view reads the published Preparation artifact for this reaction.
+    return [
+        row for row in runtime.db.list_runs(reaction_id=reaction_id, limit=100)
+        if not str(row["run_id"]).startswith(RUN_PREFIX)
+    ]
 
 
 def _run_examined(runtime: Any, row: Mapping[str, Any]) -> dict[str, Any]:

@@ -40,7 +40,7 @@ from acp_contracts.canonical import (
     verify_digest,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "HASH_ALGORITHM",

@@ -14,6 +14,8 @@ Source SHA-256 at generation time (LF-normalised text of each source file):
     compute_spec.v1.schema.json                    8877469a647330fc4c867a4a70691486dbd5519b8a85cff4bf0a625b249d4f3b
     legacy_status_crosswalk.v1.schema.json         ebebeb49a95b2afabdfa40d7f7ba3c2f4d21f2327df04dfce811034e90cc062c
     path_bundle.v1.schema.json                     a2c13213ecf4eba621cc02f088c8aaab12513148893e9f246f61a90dd2426ec6
+    rph.electron_flow_proposal.v1.schema.json      631b15f23fbf2e94154822a5188cc75a13ade52d71cc599ff7d33e4e663bdc63
+    rph.reaction_graph.v2.schema.json              5945ab2cbb241b67749fa20a5dd79e386d6789b39fef5ab82db70277c9f690aa
     seed_proposal.v1.schema.json                   c306c13e9822df5516abf19cf6c1bf21ba00b3789f66b0dbcd7e5ee5754fb548
     states.v1.schema.json                          66b87d8158089c986e421404193eee51991e17c8ee21c6d4116d614a5c40939c
     status_crosswalk.v1.schema.json                b5f7f2ebb9030fbb79566d1c6d94fa958b968cd6882cbeab075c0765e3424468
@@ -57,6 +59,15 @@ __all__ = [
     "ComputeSpec",
     "Condition",
     "ContradictionRule",
+    "PrepElectronEndpoint",
+    "PrepElectronMove",
+    "PrepBondEdit",
+    "PrepChargeEdit",
+    "PrepRadicalEdit",
+    "PrepStereoEdit",
+    "PrepNetEdits",
+    "PrepElectronStep",
+    "ElectronFlowProposalV1",
     "Energy",
     "EnergyChannel",
     "EvidenceFields",
@@ -71,6 +82,21 @@ __all__ = [
     "LegacyStatusCrosswalk",
     "PathFrame",
     "PathBundle",
+    "PrepAtom",
+    "PrepAtomMapEntry",
+    "PrepBond",
+    "PrepCoverage",
+    "PrepDiagnostic",
+    "PrepReference",
+    "PrepIntent",
+    "PrepInventoryScenario",
+    "PrepPathFlow",
+    "PrepPathInstance",
+    "PrepPath",
+    "PrepProvenance",
+    "PrepSpecies",
+    "PrepTransition",
+    "ReactionGraphV2",
     "ReviewEvidence",
     "ReviewState",
     "SelectedFrame",
@@ -97,6 +123,7 @@ __all__ = [
     "ValidationState",
     "ExecutionMode",
     "PathBundleStatus",
+    "PrepAtomRef",
     "SeedProposalStatus",
     "SelectionSource",
     "ValidationStatus",
@@ -128,6 +155,7 @@ ExecutionState = _t.Literal['pending', 'running', 'completed', 'failed', 'cancel
 ValidationState = _t.Literal['not_run', 'incomplete', 'passed', 'failed']
 ExecutionMode = _t.Literal['real', 'dry_run', 'skeleton', 'unknown']
 PathBundleStatus = _t.Literal['unchecked', 'usable', 'unusable', 'needs_review']
+PrepAtomRef = _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
 SeedProposalStatus = _t.Literal['accepted', 'rejected', 'needs_review']
 SelectionSource = _t.Literal['ranking', 'human', 'validation']
 ValidationStatus = _t.Literal['not_run', 'incomplete', 'passed', 'failed']
@@ -141,6 +169,8 @@ SCHEMA_SHA256: _t.Final[dict[str, str]] = {
     "compute_spec.v1": "8877469a647330fc4c867a4a70691486dbd5519b8a85cff4bf0a625b249d4f3b",
     "legacy_status_crosswalk.v1": "ebebeb49a95b2afabdfa40d7f7ba3c2f4d21f2327df04dfce811034e90cc062c",
     "path_bundle.v1": "a2c13213ecf4eba621cc02f088c8aaab12513148893e9f246f61a90dd2426ec6",
+    "rph.electron_flow_proposal.v1": "631b15f23fbf2e94154822a5188cc75a13ade52d71cc599ff7d33e4e663bdc63",
+    "rph.reaction_graph.v2": "5945ab2cbb241b67749fa20a5dd79e386d6789b39fef5ab82db70277c9f690aa",
     "seed_proposal.v1": "c306c13e9822df5516abf19cf6c1bf21ba00b3789f66b0dbcd7e5ee5754fb548",
     "states.v1": "66b87d8158089c986e421404193eee51991e17c8ee21c6d4116d614a5c40939c",
     "status_crosswalk.v1": "b5f7f2ebb9030fbb79566d1c6d94fa958b968cd6882cbeab075c0765e3424468",
@@ -754,6 +784,80 @@ class ContradictionRule(_BaseModel):
     execution_mode: _t.Literal['real', 'dry_run', 'skeleton', 'unknown']
     note: _rt.JsonString
 
+class PrepElectronEndpoint(_BaseModel):
+    """PrepElectronEndpoint"""
+    model_config = _ConfigDict(extra="forbid")
+    kind: _t.Literal['atom', 'bond']
+    atoms: _t.Annotated[list[_t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]], _rt.STRICT_LIST, _Field(min_length=1, max_length=2)]
+
+class PrepElectronMove(_BaseModel):
+    """PrepElectronMove"""
+    model_config = _ConfigDict(extra="forbid")
+    source: PrepElectronEndpoint
+    target: PrepElectronEndpoint
+    electrons: _t.Annotated[_t.Literal[1, 2], _rt.NOT_BOOL]
+
+class PrepBondEdit(_BaseModel):
+    """PrepBondEdit"""
+    model_config = _ConfigDict(extra="forbid")
+    atoms: _t.Annotated[list[_t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    order: _t.Annotated[_t.Literal[0, 1, 1.5, 2, 3, 4], _rt.NOT_BOOL]
+
+class PrepChargeEdit(_BaseModel):
+    """PrepChargeEdit"""
+    model_config = _ConfigDict(extra="forbid")
+    atom: _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    charge: _rt.JsonInteger
+
+class PrepRadicalEdit(_BaseModel):
+    """PrepRadicalEdit"""
+    model_config = _ConfigDict(extra="forbid")
+    atom: _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    electrons: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+
+class PrepStereoEdit(_BaseModel):
+    """PrepStereoEdit"""
+    model_config = _ConfigDict(extra="forbid")
+    atom: _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    tag: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+
+class PrepNetEdits(_BaseModel):
+    """PrepNetEdits"""
+    model_config = _ConfigDict(extra="forbid")
+    bonds: _t.Annotated[list[PrepBondEdit], _rt.STRICT_LIST] = None
+    charges: _t.Annotated[list[PrepChargeEdit], _rt.STRICT_LIST] = None
+    radicals: _t.Annotated[list[PrepRadicalEdit], _rt.STRICT_LIST] = None
+    stereo: _t.Annotated[list[PrepStereoEdit], _rt.STRICT_LIST] = None
+
+class PrepElectronStep(_BaseModel):
+    """PrepElectronStep"""
+    model_config = _ConfigDict(extra="forbid")
+    participant_slots: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]]
+    net_edits: PrepNetEdits = None
+    moves: _t.Annotated[list[PrepElectronMove], _rt.STRICT_LIST, _Field(min_length=1)] = None
+    reversible: _rt.JsonBoolean = None
+    mechanism: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    region: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    grouping_hypothesis: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+
+class ElectronFlowProposalV1(_BaseModel):
+    """A revision-bound, unverified sequence of electron moves or proposed net changes."""
+    model_config = _ConfigDict(extra="forbid", protected_namespaces=())
+    schema_version: _t.Literal['rph.electron_flow_proposal.v1']
+    starting_graph: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    source: _t.Literal['rule', 'llm', 'flower', 'bookkeeper']
+    representation: _t.Literal['native_moves', 'derived_moves', 'net_edits_only']
+    steps: _t.Annotated[list[PrepElectronStep], _rt.STRICT_LIST, _Field(min_length=1)]
+    marking: dict[_rt.JsonString, _t.Annotated[_rt.JsonInteger, _Field(ge=1)]] = None
+    observation_guided: _rt.JsonBoolean = None
+    model_revision: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    checkpoint_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    seed: _rt.JsonInteger = None
+    sampling_budget: _t.Annotated[_rt.JsonInteger, _Field(ge=1)] = None
+    model_score: _rt.JsonNumber = None
+    evidence_refs: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST] = None
+    reason: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+
 class Energy(_BaseModel):
     """Energy record of an asset."""
     model_config = _ConfigDict(extra="allow", protected_namespaces=())
@@ -920,6 +1024,174 @@ class PathBundle(_BaseModel):
     def _contract_rules(self) -> "PathBundle":
         _rules_PathBundle(self.model_dump(exclude_unset=True))
         return self
+
+class PrepAtom(_BaseModel):
+    """PrepAtom"""
+    model_config = _ConfigDict(extra="allow")
+    atom_id: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+    element: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    isotope: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+    formal_charge: _rt.JsonInteger
+    radical_electrons: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+    chiral_tag: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    chiral_neighbors: _t.Annotated[list[_t.Annotated[_rt.JsonInteger, _Field(ge=0)]], _rt.STRICT_LIST, _rt.unique_items, _Field(max_length=4)]
+
+class PrepAtomMapEntry(_BaseModel):
+    """PrepAtomMapEntry"""
+    model_config = _ConfigDict(extra="forbid")
+    source: _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    target: _t.Annotated[list[_t.Union[_t.Annotated[_rt.JsonString, _Field(min_length=1)], _t.Annotated[_rt.JsonInteger, _Field(ge=0)]]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+
+class PrepBond(_BaseModel):
+    """PrepBond"""
+    model_config = _ConfigDict(extra="allow")
+    atoms: _t.Annotated[list[_t.Annotated[_rt.JsonInteger, _Field(ge=0)]], _rt.STRICT_LIST, _Field(min_length=2, max_length=2)]
+    order: _t.Annotated[_t.Literal[1, 1.5, 2, 3, 4], _rt.NOT_BOOL]
+    stereo: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    stereo_atoms: _t.Annotated[list[_t.Annotated[_rt.JsonInteger, _Field(ge=0)]], _rt.STRICT_LIST, _Field(max_length=2)]
+
+class PrepCoverage(_BaseModel):
+    """PrepCoverage"""
+    model_config = _ConfigDict(extra="forbid")
+    status: _t.Literal['ready', 'partial']
+    ruleset_version: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    candidates: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+    deduplicated: _t.Annotated[_rt.JsonInteger, _Field(ge=0)]
+    truncated: _rt.JsonBoolean
+    bounds: dict[_rt.JsonString, _t.Any]
+    scope: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST]
+    rules: _t.Annotated[list[dict[_rt.JsonString, _t.Any]], _rt.STRICT_LIST]
+    frontier: _t.Annotated[list[dict[_rt.JsonString, _t.Any]], _rt.STRICT_LIST]
+
+class PrepDiagnostic(_BaseModel):
+    """PrepDiagnostic"""
+    model_config = _ConfigDict(extra="allow")
+    code: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    message: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+
+class PrepReference(_BaseModel):
+    """PrepReference"""
+    model_config = _ConfigDict(extra="forbid")
+    reference_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    scenario_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    step_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    direction: _t.Literal['forward', 'reverse']
+    marking: dict[_rt.JsonString, _t.Annotated[_rt.JsonInteger, _Field(ge=1)]]
+    bystanders: dict[_rt.JsonString, _t.Annotated[_rt.JsonInteger, _Field(ge=1)]]
+    witness: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST]
+
+class PrepIntent(_BaseModel):
+    """PrepIntent"""
+    model_config = _ConfigDict(extra="forbid")
+    intent_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    kind: _t.Literal['species_minimum', 'ts_search']
+    compute_equivalence_key: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    dependencies: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST, _rt.unique_items]
+    species_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    step_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    path_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    reference_groups: _t.Annotated[list[PrepReference], _rt.STRICT_LIST] = None
+    coordinates: PrepNetEdits = None
+    inputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]] = None
+    outputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]] = None
+    atom_map: _t.Annotated[list[PrepAtomMapEntry], _rt.STRICT_LIST] = None
+
+class PrepInventoryScenario(_BaseModel):
+    """PrepInventoryScenario"""
+    model_config = _ConfigDict(extra="forbid")
+    scenario_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    marking: dict[_rt.JsonString, _t.Annotated[_rt.JsonInteger, _Field(ge=1)]]
+    assumption: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+
+class PrepPathFlow(_BaseModel):
+    """PrepPathFlow"""
+    model_config = _ConfigDict(extra="forbid", protected_namespaces=())
+    source: _t.Literal['rule', 'llm', 'flower', 'bookkeeper']
+    representation: _t.Literal['native_moves', 'derived_moves', 'net_edits_only']
+    moves: _t.Annotated[list[PrepElectronMove], _rt.STRICT_LIST, _Field(min_length=1)] = None
+    model_revision: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    checkpoint_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    seed: _rt.JsonInteger = None
+    sampling_budget: _t.Annotated[_rt.JsonInteger, _Field(ge=1)] = None
+    model_score: _rt.JsonNumber = None
+    evidence_refs: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST] = None
+    reason: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+
+class PrepPathInstance(_BaseModel):
+    """PrepPathInstance"""
+    model_config = _ConfigDict(extra="forbid")
+    inputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]]
+    outputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]]
+    atom_map: _t.Annotated[list[PrepAtomMapEntry], _rt.STRICT_LIST, _Field(min_length=1)]
+    edits: PrepNetEdits
+
+class PrepPath(_BaseModel):
+    """PrepPath"""
+    model_config = _ConfigDict(extra="allow")
+    path_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    mechanism: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    molecularity: _t.Annotated[_rt.JsonInteger, _Field(ge=1)]
+    evidence_state: _t.Literal['hypothesis']
+    region: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    proposal_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    electron_flow: PrepPathFlow = None
+    instance: PrepPathInstance = None
+    flow_signature: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    stereo_constraints: _t.Annotated[list[_t.Annotated[_rt.JsonString, _Field(min_length=1)]], _rt.STRICT_LIST] = None
+    stereo_assignment: _t.Annotated[list[PrepStereoEdit], _rt.STRICT_LIST] = None
+    grouping_hypothesis: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+
+class PrepProvenance(_BaseModel):
+    """PrepProvenance"""
+    model_config = _ConfigDict(extra="forbid")
+    reaction_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    mode: _t.Literal['predict', 'explain']
+    input_sha256: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    parent_graph: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    proposal_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)] = None
+    observation_guided: _rt.JsonBoolean = None
+
+class PrepSpecies(_BaseModel):
+    """PrepSpecies"""
+    model_config = _ConfigDict(extra="allow")
+    species_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    smiles: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    connectivity_key: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    atoms: _t.Annotated[list[PrepAtom], _rt.STRICT_LIST, _Field(min_length=1)]
+    bonds: _t.Annotated[list[PrepBond], _rt.STRICT_LIST]
+    charge: _rt.JsonInteger
+    multiplicity: _t.Optional[_t.Annotated[_rt.JsonInteger, _Field(ge=1)]] = None
+    spin_multiplicities: _t.Annotated[list[_t.Annotated[_rt.JsonInteger, _Field(ge=1)]], _rt.STRICT_LIST] = None
+
+class PrepTransition(_BaseModel):
+    """PrepTransition"""
+    model_config = _ConfigDict(extra="forbid")
+    step_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    inputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]]
+    outputs: dict[_rt.JsonString, _t.Annotated[_rt.JsonString, _Field(min_length=1)]]
+    atom_map: _t.Annotated[list[PrepAtomMapEntry], _rt.STRICT_LIST, _Field(min_length=1)]
+    edits: PrepNetEdits
+    paths: _t.Annotated[list[PrepPath], _rt.STRICT_LIST, _Field(min_length=1)]
+    rule_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    reversible: _rt.JsonBoolean
+
+class ReactionGraphV2(_BaseModel):
+    """Immutable, balanced candidate reaction network."""
+    model_config = _ConfigDict(extra="forbid")
+    schema_version: _t.Literal['rph.reaction_graph.v2']
+    graph_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    topology_id: _t.Annotated[_rt.JsonString, _Field(min_length=1)]
+    context: dict[_rt.JsonString, _t.Any]
+    species: dict[_rt.JsonString, PrepSpecies]
+    transitions: dict[_rt.JsonString, PrepTransition]
+    initial_marking: dict[_rt.JsonString, _t.Annotated[_rt.JsonInteger, _Field(ge=1)]]
+    inventory_scenarios: _t.Annotated[list[PrepInventoryScenario], _rt.STRICT_LIST, _Field(min_length=1)]
+    compute_intents: _t.Annotated[list[PrepIntent], _rt.STRICT_LIST]
+    effective_channels: _t.Annotated[list[dict[_rt.JsonString, _t.Any]], _rt.STRICT_LIST]
+    coverage: PrepCoverage
+    diagnostics: _t.Annotated[list[PrepDiagnostic], _rt.STRICT_LIST]
+    provenance: PrepProvenance
+    observations: dict[_rt.JsonString, _t.Any] = None
 
 class ReviewEvidence(_BaseModel):
     """The four pieces of evidence a human review verdict is bound to."""

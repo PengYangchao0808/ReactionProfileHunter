@@ -23,7 +23,7 @@ PYPROJECT = PROJECT_DIR / "pyproject.toml"
 def test_pyproject_declares_the_kernel_as_an_independent_distribution():
     data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     project = data["project"]
-    assert project["name"] == "acp-contracts" and project["version"] == acp_contracts.__version__ == "0.1.0"
+    assert project["name"] == "acp-contracts" and project["version"] == acp_contracts.__version__ == "0.2.0"
     assert project["requires-python"] == ">=3.11"
     assert project["dependencies"] == ["pydantic>=2.0"], "pydantic only: nothing else is imported by the package"
     assert "scripts" not in project and "entry-points" not in project and "script-files" not in project

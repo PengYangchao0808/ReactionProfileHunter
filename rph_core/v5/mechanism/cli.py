@@ -680,8 +680,22 @@ def _run_export_acp(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point used by ``bin/rph-p`` and ``python -m ...mechanism.cli``."""
 
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    command = next((arg for arg in arguments if not arg.startswith("-")), None)
+    options = {arg.split("=", 1)[0] for arg in arguments if arg.startswith("--")}
+    use_v2 = (
+        command in {"capabilities", "sites", "apply", "verify"}
+        or command == "run" and "--input" in options
+        or command == "inspect" and "--graph" in options
+    )
+    if use_v2:
+        from rph_core.utils.write_guard import guard_write_path
+        from rph_preparation.cli import main as preparation_main
+
+        return preparation_main(arguments, write_guard=lambda path: guard_write_path(path, tool="rph-p"))
+
     parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    args = parser.parse_args(arguments)
     handler = getattr(args, "handler", None)
     if handler is not None:
         try:

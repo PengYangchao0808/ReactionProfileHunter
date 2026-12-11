@@ -1,0 +1,78 @@
+{
+  "version": "1.0.0",
+  "rules": [
+    {
+      "rule_id": "cycloaddition.nitrone_32",
+      "phase": "reaction",
+      "mechanism": "concerted",
+      "source": "RPH-P Minimal V1 nitrone_3_2_direct",
+      "roles": {
+        "dipole": {"smarts": "[O-][N+]=[C]", "labels": ["o", "n", "c"]},
+        "alkene": {"smarts": "[C]=[C]", "labels": ["a", "b"], "symmetric": true}
+      },
+      "molecularity": [1, 2],
+      "pairings": [[["o", "a"], ["c", "b"]], [["o", "b"], ["c", "a"]]],
+      "bonds": [["n", "c", 1], ["a", "b", 1]],
+      "charges": [["o", 0], ["n", 0]],
+      "alkene_geometry": ["a", "b"]
+    },
+    {
+      "rule_id": "cycloaddition.oxyallyl_43_furan",
+      "phase": "reaction",
+      "mechanism": "concerted",
+      "source": "RPH-P Minimal V1 oxyallyl_4_3_furan",
+      "roles": {
+        "oxyallyl": {"smarts": "[O-][C](=[C])[C+]", "labels": ["o", "m", "l", "r"]},
+        "furan": {"smarts": "[c;R1]1[c;R1][c;R1][c;R1][o;R1]1", "labels": ["a", "b", "c", "d", "f"], "symmetric": true}
+      },
+      "molecularity": [1, 2],
+      "pairings": [[["l", "a"], ["r", "d"]], [["l", "d"], ["r", "a"]]],
+      "bonds": [["o", "m", 2], ["m", "l", 1], ["a", "b", 1], ["b", "c", 2], ["c", "d", 1], ["d", "f", 1], ["f", "a", 1]],
+      "charges": [["o", 0], ["r", 0]],
+      "bridge_geometry": ["a", "b", "c", "d", "f"]
+    },
+    {
+      "rule_id": "cycloaddition.oxyallyl_43_diene",
+      "phase": "reaction",
+      "mechanism": "concerted",
+      "source": "Oxyallyl [4+3] open-chain diene topology, within the RPH-P V3 scope",
+      "roles": {
+        "oxyallyl": {"smarts": "[O-][C](=[C])[C+]", "labels": ["o", "m", "l", "r"]},
+        "diene": {"smarts": "[C]=[C]-!@[C]=[C]", "labels": ["a", "b", "c", "d"], "symmetric": true}
+      },
+      "molecularity": [1, 2],
+      "pairings": [[["l", "a"], ["r", "d"]], [["l", "d"], ["r", "a"]]],
+      "bonds": [["o", "m", 2], ["m", "l", 1], ["a", "b", 1], ["b", "c", 2], ["c", "d", 1]],
+      "charges": [["o", 0], ["r", 0]],
+      "diene_geometry": ["a", "b", "c", "d"]
+    },
+    {
+      "rule_id": "activation.nitrone_condensation",
+      "phase": "activation",
+      "mechanism": "activation_net_condensation",
+      "source": "RPH-P Minimal V1 nitrone_condensation",
+      "roles": {
+        "hydroxylamine": {"smarts": "[#6]-[NX3+0;H1]([#1])[OX2+0;H1][#1]", "labels": ["n_sub", "n", "hn", "o", "ho"]},
+        "aldehyde": {"smarts": "[CX3+0;H1](=[OX1])[#6]", "labels": ["c", "ox", "sub"]}
+      },
+      "molecularity": [1, 2],
+      "pairings": [[["n", "c"]]],
+      "bonds": [["n", "c", 2], ["c", "ox", 0], ["n", "hn", 0], ["o", "ho", 0], ["ox", "hn", 1], ["ox", "ho", 1]],
+      "charges": [["n", 1], ["o", -1]]
+    },
+    {
+      "rule_id": "activation.oxyallyl_dmdo",
+      "phase": "activation",
+      "mechanism": "activation_net_oxygen_transfer",
+      "source": "Xiong et al., JACS, DOI 10.1021/ja030416n; net DMDO oxidation and epoxide opening",
+      "roles": {
+        "allenamide": {"smarts": "[CH2]=[C]=[CH]-[N]", "labels": ["l", "m", "r", "n"]},
+        "dmdo": {"smarts": "[CX4;R1]1([CH3])([CH3])[OX2;R1][OX2;R1]1", "labels": ["k", "me1", "me2", "retained", "transferred"], "all_orientations": true}
+      },
+      "molecularity": [2],
+      "pairings": [[["m", "transferred"]]],
+      "bonds": [["retained", "transferred", 0], ["k", "transferred", 0], ["k", "retained", 2], ["m", "r", 1], ["m", "transferred", 1]],
+      "charges": [["transferred", -1], ["r", 1]]
+    }
+  ]
+}

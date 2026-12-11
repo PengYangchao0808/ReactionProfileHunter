@@ -386,6 +386,7 @@ _WRITE_PAYLOAD_KEYS = frozenset(
         "run_dir",
         "graph",
         "graph_path",
+        "preparation",
         "job_spec",
         "obligations",
         "resources",
@@ -1400,6 +1401,12 @@ def _run_view(runtime: "ServiceRuntime", context: _RunContext) -> dict[str, Any]
         for name in ("run_id", "status", "execution_mode", "command_id", "command_type", "project_id", "reaction_id", "created_at", "updated_at")
     }
     view["run_dir"] = None if context.run_dir is None else _relative_to_root(runtime, context.run_dir)
+    from rph_service.preparation_compute import RUN_PREFIX
+
+    if context.run_dir is not None and context.run_id.startswith(RUN_PREFIX):
+        projection = _read_json_object(context.run_dir / FILE_REACTION_GRAPH)
+        if projection and isinstance(projection.get("preparation"), dict):
+            view["preparation"] = projection["preparation"]
     # The registry summary is the aggregate the service recorded for the whole
     # run (the RPH-C manifest only describes the last ``run_pending`` batch).
     raw_summary = context.run_row.get("summary_json")
@@ -2053,7 +2060,21 @@ def _submit(runtime: "ServiceRuntime", request: _Request, actor: Actor, *, resum
             f"payload.execution_mode must be one of {list(ACCEPTED_EXECUTION_MODES)}",
             execution_mode=mode,
         )
-    run_id = _target_run_id(payload, request)
+    preparation = None
+    if "preparation" in payload:
+        from rph_service.preparation_compute import CAPABILITY_ID, PreparationMinimum
+
+        if capability_id != CAPABILITY_ID or mode != ("offline-replay" if resume else "dry_run"):
+            raise _invalid(f"Preparation minima require {CAPABILITY_ID}, with dry_run submit or offline-replay resume")
+        conflicts = set(payload) & {"graph", "graph_path", "obligations", "run_dir", "project_id", "reaction_id"}
+        if conflicts:
+            raise _invalid(f"payload.preparation derives these fields: {sorted(conflicts)}")
+        preparation = PreparationMinimum.from_payload(payload["preparation"])
+        run_id = preparation.run_id
+        if payload.get("run_id") not in (None, run_id):
+            raise _invalid("payload.run_id differs from the selected Preparation minimum's run", run_id=run_id)
+    else:
+        run_id = _target_run_id(payload, request)
     context = _load_run(runtime, run_id)
     run_dir = _resolve_run_dir(runtime, request, payload, run_id=run_id, mode=mode, resume=resume, context=context)
     # A replay / resume never touches a run whose recorded verdict is a science
@@ -2072,7 +2093,11 @@ def _submit(runtime: "ServiceRuntime", request: _Request, actor: Actor, *, resum
                 run_id=run_id,
                 capability_id=capability_id,
             )
-    graph = _load_graph(runtime, payload, run_dir)
+    provenance = None
+    if preparation is None:
+        graph = _load_graph(runtime, payload, run_dir)
+    else:
+        graph, provenance = preparation.project(runtime)
     job_spec = _optional_str(payload, "job_spec")
     if job_spec is not None and job_spec not in capability.job_specs:
         raise _invalid(
@@ -2140,6 +2165,10 @@ def _submit(runtime: "ServiceRuntime", request: _Request, actor: Actor, *, resum
         value = _optional_str(payload, key)
         if value is not None:
             service_payload[key] = value
+    if preparation is not None:
+        service_payload["project_id"] = preparation.scope.project_id
+        service_payload["reaction_id"] = preparation.scope.reaction_id
+        service_payload["compute_port"]["preparation"] = provenance
     command_type = "qc.resume" if (resume or mode == "offline-replay") else "qc.run"
     mutation = _execute_mutation(
         runtime,
@@ -2198,6 +2227,8 @@ def _submit(runtime: "ServiceRuntime", request: _Request, actor: Actor, *, resum
         or {"command": command, "attempt": mutation.attempt, "command_id": mutation.command_id, "status": "running"},
         "poll": None,
     }
+    if provenance is not None:
+        state_data["preparation"] = provenance
     row = mutation.row
     if row is None:
         state_data["poll"] = {"command": "status", "payload": {"run_id": run_id}}

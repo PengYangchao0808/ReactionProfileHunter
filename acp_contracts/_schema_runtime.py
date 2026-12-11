@@ -96,7 +96,15 @@ JsonNumber = Annotated[
     BeforeValidator(_json_number),
 ]
 NOT_BOOL = BeforeValidator(_not_bool)
-STRICT_LIST = Strict()
+
+
+def _json_array(value: Any) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError("expected a JSON array")
+    return value
+
+
+STRICT_LIST = BeforeValidator(_json_array)
 
 _DATE_TIME_SHAPE: Final[re.Pattern[str]] = re.compile(
     r"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}"
