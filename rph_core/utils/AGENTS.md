@@ -1,7 +1,7 @@
 # rph_core/utils/AGENTS.md
 
 ## OVERVIEW
-78-file cross-step infrastructure: QC execution facade, sandbox/toxic-path enforcement, ORCA/xTB/CREST/Multiwfn/Shermo/ISOSTAT runners, geometry/atom-mapping/fragment utilities, V4 checkpoint/resume, provenance, attempt recording, logging, Rich UI, and IO helpers. Plus nested `thermo/` subpackage (541 LOC, Shermo thermochemistry).
+81-file cross-step infrastructure: QC execution facade, sandbox/toxic-path enforcement, ORCA/xTB/CREST/Multiwfn/Shermo/ISOSTAT runners, geometry/atom-mapping/fragment utilities, V4 checkpoint/resume, provenance, attempt recording, logging, Rich UI, and IO helpers. Plus nested `thermo/` subpackage (541 LOC, Shermo thermochemistry), plus the stdlib-only runtime write guard shared with `rph_service` (`service_lock.py`, `write_guard.py`).
 
 ## WHERE TO LOOK
 | File | Role |
@@ -20,6 +20,8 @@
 | `attempt_recorder.py` (86 lines) | Structured attempt/audit records for QC retries and degradations |
 | `artifact_reconciler.py` (204 lines) | Reconcile artifacts after interruptions |
 | `run_id.py` (22 lines) | Per-run identity propagated into manifests, status snapshots, UI filtering |
+| `service_lock.py` (261 lines) | **service.lock OS-lock protocol shared with the service**: `InstanceLock`, `lock_is_held`, `DataRootBusy`; stdlib-only, no import-time side effects |
+| `write_guard.py` (151 lines) | **C-3 domain-CLI write guard**: refuses writes into a data root owned by a live `rph-serve` (`forbidden_writer`); `rph_service.write_guard` is a compatibility forwarder to this module |
 | `provenance.py` (293 lines) | Parent-manifest, atom-mapping and run-chain provenance utilities |
 | `stage_scheduler.py` (252 lines) | Stage scheduling and task orchestration |
 | `stage_progress.py` (499 lines), `s4_progress.py` (375 lines) | Progress reporters — structured events via `event_callback` |
@@ -118,6 +120,7 @@ xtb.enso_thermo(
 ```
 
 ## PROJECT-SPECIFIC RULES
+- **Write guard layering**: `service_lock.py` / `write_guard.py` are the canonical implementation shared by the four domain CLIs and `rph_service`; they must stay stdlib-only, must not read `os.environ`, and must never import `rph_service`. `rph_service/write_guard.py` only re-exports them (asserted by `tests/test_architecture_dependencies.py::test_service_write_guard_is_a_pure_forwarder`). `rph_service/config.py` is the service configuration module (`ServiceConfig`, `load_config`, `default_data_root`, `validate_data_root_side`) that ALSO re-exports `InstanceLock` / `lock_is_held` / `DataRootBusy` from `rph_core.utils.service_lock`, so the historical `from rph_service.config import InstanceLock` path stays valid.
 - **Toxic path**: any path with spaces or `[](){}` must use sandbox execution. `is_path_toxic()` is the gate — check before any QC subprocess.
 - **Executable lookup priority**: `config['executables']` → PATH → fallback. xTB and CREST implement this via `resolve_executable_config`. Never hardcode.
 - **NBO whitelist**: `NBO_WHITELIST` in `qc_interface.py` controls accepted NBO extensions (`*.37`, `*.nbo`, `*.nbo7`). Do not extend without updating whitelist.

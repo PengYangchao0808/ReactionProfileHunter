@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/api.render-result.schema.json",
+  "title": "ChemEx v2 render result",
+  "description": "POST /chem/render result: SVG, depiction and alignment outcome.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "svg",
+    "depiction",
+    "alignment",
+    "matched_atoms"
+  ],
+  "properties": {
+    "svg": {
+      "type": "string",
+      "minLength": 1
+    },
+    "depiction": {
+      "$ref": "#/$defs/depiction"
+    },
+    "alignment": {
+      "enum": [
+        "native",
+        "aligned",
+        "generated",
+        "no_match",
+        "ambiguous",
+        "timed_out"
+      ]
+    },
+    "matched_atoms": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "depiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "template_id",
+        "template_revision",
+        "aligned_molblock_v3000",
+        "rotate_quarters",
+        "flip_x",
+        "flip_y"
+      ],
+      "properties": {
+        "basis": {
+          "enum": [
+            "native",
+            "template",
+            "generated"
+          ]
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aligned_molblock_v3000": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/molblockV3000"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotate_quarters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "flip_x": {
+          "type": "boolean"
+        },
+        "flip_y": {
+          "type": "boolean"
+        }
+      }
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    },
+    "molblockV3000": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "V3000[\\s\\S]*M  END\\s*$"
+    }
+  }
+}

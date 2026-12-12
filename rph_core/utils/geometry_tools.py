@@ -16,6 +16,11 @@ import re
 
 from rph_core.utils.file_io import read_xyz
 
+# thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+from acp_chem_core.geometry import distance as _distance
+from acp_chem_core.geometry import kabsch_rmsd as _kabsch_rmsd
+from acp_chem_core.geometry import rmsd as _rmsd
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,11 +49,8 @@ class GeometryUtils:
         Returns:
             距离 (Å)
         """
-        if atom_i >= len(coords) or atom_j >= len(coords):
-            raise IndexError(f"原子索引超出范围: {atom_i}, {atom_j}")
-
-        vec = coords[atom_i] - coords[atom_j]
-        return float(np.linalg.norm(vec))
+        # thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+        return _distance(coords, atom_i, atom_j)
 
     @staticmethod
     def compute_distance_matrix(coords: np.ndarray) -> np.ndarray:
@@ -283,14 +285,8 @@ class GeometryUtils:
         Returns:
             RMSD (Å)
         """
-        if coords1.shape != coords2.shape:
-            raise ValueError("坐标数组形状不匹配")
-
-        diff = coords1 - coords2
-        mse = np.mean(np.sum(diff**2, axis=1))
-        rmsd = np.sqrt(mse)
-
-        return float(rmsd)
+        # thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+        return _rmsd(coords1, coords2)
 
 
 def kabsch_rmsd(coords1: np.ndarray, coords2: np.ndarray) -> float:
@@ -311,22 +307,8 @@ def kabsch_rmsd(coords1: np.ndarray, coords2: np.ndarray) -> float:
     Returns:
         RMSD in Å after optimal rotation and translation.
     """
-    if coords1.shape != coords2.shape:
-        raise ValueError(f"Shape mismatch: {coords1.shape} vs {coords2.shape}")
-
-    c1 = coords1 - coords1.mean(axis=0)
-    c2 = coords2 - coords2.mean(axis=0)
-
-    cov = c1.T @ c2
-    u, _, vt = np.linalg.svd(cov)
-    rot = u @ vt
-    if np.linalg.det(rot) < 0:
-        vt[-1, :] *= -1
-        rot = u @ vt
-
-    aligned = c2 @ rot.T
-    diff = c1 - aligned
-    return float(np.sqrt(np.mean(np.sum(diff ** 2, axis=1))))
+    # thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+    return _kabsch_rmsd(coords1, coords2)
 
 
 class BondOperations:

@@ -1,0 +1,60 @@
+{
+  "schema_version": "rph_p_fixture_manifest.v1",
+  "description": "Frozen synthetic Wave-0 fixtures for RPH-P Minimal V1.0",
+  "rule_set_version": "rph-p-minimal-rules-1.0.0",
+  "fixtures": {
+    "record_direct_predict.json": {
+      "kind": "record",
+      "mode": "predict",
+      "expected_status": "READY"
+    },
+    "record_direct_explain.json": {
+      "kind": "record",
+      "mode": "explain",
+      "expected_status": "READY"
+    },
+    "record_condensation_predict.json": {
+      "kind": "record",
+      "mode": "predict",
+      "expected_status": "NEEDS_COMPLETION",
+      "expected_diagnostics": [
+        "MISSING_ACTIVE_SPECIES"
+      ]
+    },
+    "record_condensation_explain.json": {
+      "kind": "record",
+      "mode": "explain",
+      "expected_status": "NEEDS_COMPLETION",
+      "expected_diagnostics": [
+        "MISSING_ACTIVE_SPECIES"
+      ]
+    },
+    "species_candidates_direct.json": {
+      "kind": "species_candidates",
+      "expected_status": "READY"
+    },
+    "core_graph_direct_nitrone.json": {
+      "kind": "core_graph",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_products": 1,
+      "expected_forming_bonds_per_path": 2
+    },
+    "completed_graph_direct_nitrone.json": {
+      "kind": "completed_graph",
+      "expected_status": "READY",
+      "expected_paths": 2,
+      "expected_dissipation_edges": 3,
+      "expected_full_core_pes_paths": 2
+    }
+  },
+  "goldens": {
+    "direct_core_graph_hash": "sha256:b1c7ea8a2ae0daa7a3d42a0aaf8dbc37a0ac63524f423ef56ab132278aae90fc",
+    "direct_completed_graph_hash": "sha256:c1bf478ac40a28114c808319f3c8e063f85c0848513cd79c42ac38af8287dea2",
+    "direct_product_species_id": "sp_90effaabd8e4",
+    "direct_path_ids": [
+      "path_4406e4c3d1ba",
+      "path_b40fb31f95f5"
+    ]
+  }
+}

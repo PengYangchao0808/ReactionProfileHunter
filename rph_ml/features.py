@@ -67,6 +67,7 @@ class FeatureMatrices:
     tables_found: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     alias_report: dict[str, Any] = field(default_factory=dict)
+    dropped_empty_columns: list[str] = field(default_factory=list)
 
     @property
     def has_intrinsic(self) -> bool:
@@ -75,6 +76,10 @@ class FeatureMatrices:
     @property
     def has_condition(self) -> bool:
         return not self.condition.empty and len(self.condition.columns) > 0
+
+    @property
+    def n_intrinsic_columns_with_values(self) -> int:
+        return int(sum(1 for column in self.intrinsic.columns if self.intrinsic[column].notna().any()))
 
     def intrinsic_columns(self, families: Sequence[str] | None = None) -> list[str]:
         if families is None:
@@ -383,15 +388,29 @@ def build_feature_matrices(
     families: Sequence[str] | None = None,
     condition_features: Any = None,
     aliases: Mapping[str, Any] | None = None,
+    admitted_observations: Iterable[str] | None = None,
 ) -> FeatureMatrices:
     """Build the aligned intrinsic and condition design matrices.
 
     ``aliases`` optionally rewrites graph-native entity ids to the
     observation-scoped ids they were bridged to (see :mod:`rph_ml.bridge`).
+
+    ``admitted_observations`` (rule A6, real training mode only) restricts the
+    intrinsic join to the observations the admission report admitted.  Rows that
+    are not admitted keep no intrinsic values, so a dry-run / explain-derived
+    feature row can never leak into a real fit (negative cases B-4/B-5/F-3).
+    Columns that end up with no value at all are dropped and recorded, so
+    "all features missing" is reported as unavailable rather than as an
+    all-NaN design matrix.
     """
 
     frame = load_observations(observations)
     tables = resolve_feature_tables(features)
+    admitted = (
+        {str(item) for item in admitted_observations}
+        if admitted_observations is not None
+        else None
+    )
     if condition_features is not None and "E1" not in tables:
         e1 = condition_features
         tables["E1"] = e1 if isinstance(e1, pd.DataFrame) else _load_parquet(Path(e1))
@@ -447,9 +466,14 @@ def build_feature_matrices(
 
     per_observation: dict[str, dict[str, float]] = {}
     table_hit: dict[str, int] = {kind: 0 for kind in intrinsic_tables}
+    admitted_excluded = 0
     for _, observation in frame.iterrows():
         observation_id = str(observation["observation_id"])
         record: dict[str, float] = {}
+        if admitted is not None and observation_id not in admitted:
+            admitted_excluded += 1
+            per_observation[observation_id] = record
+            continue
         for kind, table in intrinsic_tables.items():
             matches = _match_feature_rows(table, observation, kind=kind)
             if not matches:
@@ -478,6 +502,7 @@ def build_feature_matrices(
         if table_hit.get(kind, 0) == 0:
             unmatched_tables.append(kind)
 
+    dropped_empty_columns: list[str] = []
     if column_source:
         intrinsic = pd.DataFrame.from_records(
             [per_observation[observation_id] for observation_id in frame["observation_id"].astype(str)],
@@ -485,6 +510,13 @@ def build_feature_matrices(
         )
         intrinsic = intrinsic.reindex(columns=list(column_source))
         intrinsic = intrinsic.fillna(np.nan)
+        # Empty columns are *reported*, not dropped: the historical bundle shape
+        # is preserved (callers see the declared columns), while the fit treats
+        # "no value in any row" as unavailable instead of fitting an all-NaN
+        # matrix.
+        dropped_empty_columns = [
+            column for column in intrinsic.columns if not intrinsic[column].notna().any()
+        ]
     else:
         intrinsic = pd.DataFrame(index=frame["observation_id"].astype(str).tolist())
 
@@ -533,6 +565,25 @@ def build_feature_matrices(
             "status": "missing",
             "reason": "observations.substrate_id is empty; intrinsic joins cannot be matched",
         }
+    if dropped_empty_columns:
+        missing_reasons["intrinsic_columns_without_values"] = {
+            "status": "partial",
+            "count": len(dropped_empty_columns),
+            "columns": dropped_empty_columns,
+            "reason": (
+                "intrinsic feature columns had no usable value (missing/not real); "
+                "an all-NaN matrix is reported as unavailable, never fitted"
+            ),
+        }
+    if admitted is not None and admitted_excluded:
+        missing_reasons["admission_excluded_observations"] = {
+            "status": "partial",
+            "count": admitted_excluded,
+            "reason": (
+                "observations rejected by the rule-A6 admission report do not "
+                "contribute intrinsic features to a real fit"
+            ),
+        }
 
     # ---- condition design matrix -------------------------------------------
     engine_condition = engine_condition_matrix(frame)
@@ -579,6 +630,7 @@ def build_feature_matrices(
         tables_found=sorted(tables),
         notes=notes,
         alias_report=alias_report,
+        dropped_empty_columns=dropped_empty_columns,
     )
     logger.info(
         "built design matrices: observations=%d intrinsic_columns=%d condition_columns=%d families=%s",

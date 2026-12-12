@@ -6,9 +6,12 @@ import math
 from dataclasses import dataclass
 from typing import Sequence, Tuple
 
-from rph_core.utils.constants import HARTREE_TO_KCAL
+from acp_qc_io import ThermoProtocol, ensemble_thermodynamics, hartree
 
 
+#: Legacy value of the gas constant (kcal/mol/K).  The arithmetic now lives in
+#: ``acp_qc_io``; the literal is kept because ``packages/acp-chem-core`` reads
+#: it from this source as the legacy reference.
 GAS_CONSTANT_KCAL_MOL_K = 1.98720425864083e-3
 
 
@@ -49,47 +52,28 @@ def calculate_ensemble_thermodynamics(
     if not all(math.isfinite(value) for value in energies):
         raise ValueError("Conformer free energies must all be finite")
 
-    if degeneracies is None:
-        normalized_degeneracies = (1,) * len(energies)
-    else:
-        raw_degeneracies = tuple(degeneracies)
-        if any(
-            isinstance(value, bool)
-            or not math.isfinite(float(value))
-            or float(value) != int(value)
-            for value in raw_degeneracies
-        ):
-            raise ValueError("Every conformer degeneracy must be a finite integer")
-        normalized_degeneracies = tuple(int(value) for value in raw_degeneracies)
-        if len(normalized_degeneracies) != len(energies):
-            raise ValueError("degeneracies and free_energies_hartree must have equal length")
-        if any(value < 1 for value in normalized_degeneracies):
-            raise ValueError("Every conformer degeneracy must be at least one")
-
-    reference = min(energies)
-    relative = tuple((value - reference) * HARTREE_TO_KCAL for value in energies)
-    rt = GAS_CONSTANT_KCAL_MOL_K * temperature
-    log_weights = tuple(
-        math.log(degeneracy) - delta_g / rt
-        for degeneracy, delta_g in zip(normalized_degeneracies, relative)
-    )
-    max_log_weight = max(log_weights)
-    scaled_weights = tuple(math.exp(value - max_log_weight) for value in log_weights)
-    scaled_sum = math.fsum(scaled_weights)
-    log_partition = max_log_weight + math.log(scaled_sum)
-    partition = math.exp(log_partition)
-    weights = tuple(math.exp(value) for value in log_weights)
-    populations = tuple(value / scaled_sum for value in scaled_weights)
-    g_conf_kcal = -rt * log_partition
-    ensemble_free_energy = reference + g_conf_kcal / HARTREE_TO_KCAL
-
-    return EnsembleThermodynamics(
+    # thin adapter over acp_qc_io (single implementation since 2026-12-10).
+    # The four checks above keep the legacy exception order and messages; the
+    # degeneracy validation and the arithmetic are the kernel's.  The protocol
+    # only carries the temperature here: the legacy function has no standard
+    # state or frequency cutoff, and none enters the arithmetic.
+    protocol = ThermoProtocol(
         temperature_k=temperature,
-        relative_free_energies_kcal=relative,
-        relative_partition_weights=weights,
-        boltzmann_populations=populations,
-        partition_function_relative=partition,
-        conformational_free_energy_correction_kcal=g_conf_kcal,
-        reference_free_energy_hartree=reference,
-        ensemble_free_energy_hartree=ensemble_free_energy,
+        standard_state="legacy-s1-unspecified",
+        qrrho_frequency_cutoff_cm1=None,
+        imaginary_frequency_threshold_cm1=-10.0,
+        label="s1_ensemble",
+    )
+    result = ensemble_thermodynamics(
+        [hartree(value) for value in energies], protocol, degeneracies=degeneracies
+    )
+    return EnsembleThermodynamics(
+        temperature_k=result.temperature_k,
+        relative_free_energies_kcal=result.relative_free_energies_kcal,
+        relative_partition_weights=result.relative_partition_weights,
+        boltzmann_populations=result.boltzmann_populations,
+        partition_function_relative=result.partition_function_relative,
+        conformational_free_energy_correction_kcal=result.conformational_free_energy_correction_kcal,
+        reference_free_energy_hartree=result.reference_free_energy_hartree,
+        ensemble_free_energy_hartree=result.ensemble_free_energy_hartree,
     )

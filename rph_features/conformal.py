@@ -5,19 +5,28 @@ call: relative electronic energies, reaction-center distance/angle statistics,
 the fraction of conformers that satisfy a versioned geometry rule, and the
 preorganisation energy of the lowest hit conformer.
 
-Data sources, in resolution order:
+Rule A5 read boundary (design section 2, negative case J-1): F2 only reads what
+the ``qc_asset.v1`` *declares*, never a job directory.  Data sources, in
+resolution order:
 
 * per-conformer assets (``conformer_id`` set) and their structured evidence
   (``energy.hartree``, ``forming_distances_angstrom`` / ``center_angle_degree``)
   -- the contract path,
-* an ensemble declared by a ``conformer_search`` asset
-  (``evidence["conformer_ensemble"]``) or hinted by
-  ``evidence["conformer_source"]``,
-* the conventional CREST job layout
-  ``<work_dir>/work/jobs/<obligation_id>/crest_conformers.xyz``
-  (plus ``crest.energies``),
+* a conformer ensemble declared by a ``conformer_search`` asset through
+  ``evidence["conformer_ensemble"]`` (geometry/energy file pointers), or
+  through its declared ``files[]`` (``role="ensemble"`` /
+  ``role="ensemble_energies"``),
 * ``missing`` + reason.
 
+The historical fallbacks that scanned the job-directory layout or followed an
+``evidence["conformer_source"]`` filename hint are deleted (R3-5, recon F-11):
+a real asset must declare the ensemble as an artifact, and F never guesses a
+path from the run-directory layout.
+
+Only single-molecule *electronic* energies are used -- a conformer energy is
+``energy.kind=="electronic_energy"`` with an ensemble scope of
+``single_conformer``/``conformer_ensemble``; no population, thermal or Gibbs
+corrections, and no experimental temperature is ever read (negative case A-6).
 A multi-frame XYZ is parsed deterministically: every frame must carry the
 species' atom count (a mismatching frame is skipped and counted), the frame
 comment carries the absolute GFN2-xTB energy in hartree, and the parsed
@@ -26,9 +35,6 @@ distances and angles are measured in *the species' own geometry order*,
 resolved through :mod:`rph_features.sources`' map-table helpers -- a product's
 conformers are embedded from the product's mapped SMILES, so the reactant's
 index space must never be reused.
-
-Only electronic energies are used -- no population, thermal or Gibbs
-corrections, and no experimental temperature is ever read.
 """
 
 from __future__ import annotations
@@ -60,10 +66,12 @@ _ENERGY_TOLERANCE_HARTREE = 1e-6
 #: A decimal float (a plain integer is not treated as an energy hint).
 _DECIMAL_FLOAT = re.compile(r"[-+]?\d+\.\d+(?:[eE][-+]?\d+)?")
 
-#: Conventional CREST file names inside ``<work_dir>/work/jobs/<obligation>/``.
-_CONVENTIONAL_GEOMETRY_NAME = "crest_conformers.xyz"
-_CONVENTIONAL_ENERGY_NAME = "crest.energies"
-_JOB_DIR_PARTS = ("work", "jobs")
+#: Declared ``files[]`` roles that carry a conformer ensemble (rule A5/J-1).
+_ENSEMBLE_FILE_ROLES = frozenset({"ensemble"})
+_ENSEMBLE_ENERGY_FILE_ROLES = frozenset({"ensemble_energies"})
+
+#: Ensemble scopes that may describe one conformer's electronic energy (A-6).
+_CONFORMER_ENERGY_SCOPES = frozenset({"single_conformer", "conformer_ensemble"})
 
 _F2_FEATURE_IDS = tuple(
     definition["feature_id"]
@@ -84,6 +92,9 @@ class ConformerRecord:
     distances: tuple[float, ...] | None = None
     angle: float | None = None
     geometry_source: str | None = None
+    execution_mode: str = "unknown"
+    energy_kind: str | None = None
+    ensemble_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -581,10 +592,10 @@ def _display_path(
     target = Path(path)
     for base in _work_dirs_for_asset(ctx, asset):
         try:
-            return str(target.relative_to(base))
+            return target.relative_to(base).as_posix()
         except ValueError:
             continue
-    return str(target)
+    return target.as_posix()
 
 
 def _as_positive_int(value: Any) -> int | None:
@@ -610,51 +621,39 @@ def _ensemble_method(
     return None
 
 
-def _ensemble_hint_path(
+def _declared_ensemble_files(
     ctx: sources.AssetContext, asset: Mapping[str, Any]
-) -> Path | None:
-    """Locate a conventional ensemble named by ``evidence.conformer_source``."""
+) -> dict[str, Path]:
+    """Resolve the ``files[]`` entries that declare a conformer ensemble (J-1).
 
-    evidence = sources.asset_evidence(asset)
-    raw = str(evidence.get("conformer_source") or "")
-    if ".xyz" not in raw.lower():
-        return None
-    obligation_id = str(asset.get("obligation_id") or "").strip()
-    for name in re.findall(r"[A-Za-z0-9_.\-]+\.xyz", raw):
-        for base in _work_dirs_for_asset(ctx, asset):
-            candidates = [base / name]
-            if obligation_id:
-                candidates.append(base.joinpath(*_JOB_DIR_PARTS, obligation_id, name))
-            for candidate in candidates:
-                if candidate.is_file():
-                    return candidate
-    return None
+    Only the artifact roles the contract declares (``ensemble`` /
+    ``ensemble_energies``) are considered.  Never a filename hint and never a
+    directory scan: an asset that does not declare its ensemble simply has none.
+    """
 
-
-def _conventional_ensemble_paths(
-    ctx: sources.AssetContext, asset: Mapping[str, Any]
-) -> tuple[Path, Path | None] | None:
-    obligation_id = str(asset.get("obligation_id") or "").strip()
-    if not obligation_id:
-        return None
-    for base in _work_dirs_for_asset(ctx, asset):
-        job_dir = base.joinpath(*_JOB_DIR_PARTS, obligation_id)
-        geometry = job_dir / _CONVENTIONAL_GEOMETRY_NAME
-        if not geometry.is_file():
+    resolved: dict[str, Path] = {}
+    for entry in asset.get("files") or ():
+        if not isinstance(entry, Mapping):
             continue
-        energy = job_dir / _CONVENTIONAL_ENERGY_NAME
-        return geometry, energy if energy.is_file() else None
-    return None
+        role = str(entry.get("role") or "").strip().lower()
+        if role not in _ENSEMBLE_FILE_ROLES and role not in _ENSEMBLE_ENERGY_FILE_ROLES:
+            continue
+        path = sources.resolve_asset_path(ctx, asset, entry.get("path"), must_exist=True)
+        if path is not None:
+            resolved[role] = path
+    return resolved
 
 
 def _resolve_ensemble_source(
     ctx: sources.AssetContext, asset: Mapping[str, Any]
 ) -> tuple[EnsembleSource | None, str | None]:
-    """Resolve one conformer_search asset to an ensemble file.
+    """Resolve one conformer_search asset to a *declared* ensemble artifact.
 
-    Returns ``(source, failure_reason)``: ``failure_reason`` is set only when an
-    ensemble was *declared* (or the conventional file exists) but cannot be
-    reached, so a caller can tell "no ensemble" from "broken ensemble".
+    Returns ``(source, failure_reason)``.  ``failure_reason`` is set only when
+    an ensemble was declared but cannot be reached, so a caller can tell "no
+    ensemble declared" from "broken ensemble".  There is deliberately no
+    fallback to the historical job-directory CREST layout
+    (rule A5 / J-1).
     """
 
     evidence = sources.asset_evidence(asset)
@@ -682,33 +681,22 @@ def _resolve_ensemble_source(
             )
         failure = "conformer_ensemble_unreadable"
 
-    hint_path = _ensemble_hint_path(ctx, asset)
-    if hint_path is not None:
-        energy_path = hint_path.parent / _CONVENTIONAL_ENERGY_NAME
-        return (
-            EnsembleSource(
-                geometry_path=hint_path,
-                energy_path=energy_path if energy_path.is_file() else None,
-                method=_ensemble_method(asset, {}),
-                n_conformers_declared=None,
-                origin="conformer_source",
-            ),
-            None,
-        )
-
-    conventional = _conventional_ensemble_paths(ctx, asset)
-    if conventional is not None:
-        geometry_path, energy_path = conventional
+    roles = _declared_ensemble_files(ctx, asset)
+    geometry_path = roles.get("ensemble")
+    if geometry_path is not None:
         return (
             EnsembleSource(
                 geometry_path=geometry_path,
-                energy_path=energy_path,
+                energy_path=roles.get("ensemble_energies"),
                 method=_ensemble_method(asset, {}),
                 n_conformers_declared=None,
-                origin="conventional",
+                origin="declared_files",
             ),
             None,
         )
+    if roles:
+        # An ensemble-energy artifact without its geometry is a broken declaration.
+        failure = "conformer_ensemble_unreadable"
     return None, failure
 
 
@@ -794,16 +782,41 @@ def _center_geometry(
     )
 
 
+def _conformer_energy_gate_reason(
+    asset: Mapping[str, Any], *, require_energy: bool = True
+) -> str | None:
+    """Return why an asset's energy may not enter the F2 ensemble (rule A-6).
+
+    A conformer energy must be a *single-molecule electronic* energy.  A
+    ``relative_energy``/``barrier`` value, a missing kind or an ensemble scope
+    outside ``single_conformer``/``conformer_ensemble`` is structurally
+    ineligible: F2 never presents a conformer single-point energy as a free
+    energy (negative case A-6).  A declared ensemble file may carry the per-frame
+    energies itself, so ``require_energy=False`` only checks kind/scope.
+    """
+
+    if require_energy and sources.asset_energy_hartree(asset) is None:
+        return "missing_energy"
+    kind = sources.asset_energy_kind(asset)
+    if kind is None or kind != "electronic_energy":
+        return "energy_kind_mismatch"
+    scope = sources.asset_ensemble_scope(asset)
+    if scope not in _CONFORMER_ENERGY_SCOPES:
+        return "ensemble_scope_mismatch"
+    return None
+
+
 def _legacy_record(
     ctx: sources.AssetContext,
     asset: Mapping[str, Any],
     pairs: Sequence[tuple[int, int]],
 ) -> ConformerRecord:
-    """The contract path: one asset == one conformer."""
+    """The contract path: one asset == one conformer (gated by rule A5/A-6)."""
 
     evidence = sources.asset_evidence(asset)
     energy = sources.asset_energy_hartree(asset)
-    usable = sources.asset_is_usable(asset) and energy is not None
+    gate_reason = sources.feature_gate_reason(ctx, asset) or _conformer_energy_gate_reason(asset)
+    usable = gate_reason is None
     distances, angle = _structured_geometry(evidence)
     geometry_source = "evidence" if distances is not None else None
     if distances is None:
@@ -821,6 +834,9 @@ def _legacy_record(
         distances=distances,
         angle=angle,
         geometry_source=geometry_source,
+        execution_mode=sources.asset_execution_mode(asset),
+        energy_kind=sources.asset_energy_kind(asset),
+        ensemble_scope=sources.asset_ensemble_scope(asset),
     )
 
 
@@ -829,9 +845,14 @@ def _ensemble_records(
     source: EnsembleSource,
     ensemble: XyzEnsemble,
     pairs: Sequence[tuple[int, int]],
+    *,
+    usable: bool,
 ) -> list[ConformerRecord]:
     level = sources.asset_level(asset)
     asset_id = sources.asset_id(asset)
+    mode = sources.asset_execution_mode(asset)
+    kind = sources.asset_energy_kind(asset)
+    scope = sources.asset_ensemble_scope(asset)
     records: list[ConformerRecord] = []
     for index, frame in enumerate(ensemble.frames):
         distances, angle = _center_geometry(frame.geometry, pairs)
@@ -841,10 +862,13 @@ def _ensemble_records(
                 level=level,
                 method=source.method,
                 energy_hartree=frame.energy_hartree,
-                usable=True,
+                usable=usable,
                 distances=distances,
                 angle=angle,
                 geometry_source=f"{source.geometry_path}#frame={index}",
+                execution_mode=mode,
+                energy_kind=kind,
+                ensemble_scope=scope,
             )
         )
     return records
@@ -858,9 +882,12 @@ def collect_conformer_ensemble(
 ) -> ConformerCollection:
     """Collect the conformer ensemble of ``species`` as ensemble records.
 
-    Per-conformer assets keep the contract path.  A usable ``conformer_search``
-    asset with a resolvable ensemble file is expanded into one record per frame
-    instead; the rest of its metadata (level/method/path) stays attached.
+    Only assets that pass the rule-A5 gate may contribute a usable record.  A
+    usable ``conformer_search`` asset whose ensemble artifact is *declared*
+    (``evidence.conformer_ensemble`` or ``files[]`` role ensemble) is expanded
+    into one record per frame instead; the rest of its metadata (level/method/
+    path) stays attached.  When every candidate is gated out, the collection
+    carries the most informative gate reason instead of a generic ``no_asset``.
     """
 
     species_id = str(species.get("species_id") or "")
@@ -882,6 +909,18 @@ def collect_conformer_ensemble(
         selected.append(asset)
     if not selected:
         return ConformerCollection()
+    gated_reason = sources.first_gate_reason(ctx, selected)
+    if gated_reason is not None and not any(
+        sources.asset_feature_usable(ctx, asset) for asset in selected
+    ):
+        return ConformerCollection(
+            reason=gated_reason,
+            provenance={
+                "gate_reason": gated_reason,
+                "n_selected_assets": len(selected),
+                "n_usable_conformer_records": 0,
+            },
+        )
 
     natoms = sources.natoms_hint(ctx, selected)
     pairs, pairs_source, pairs_reason = _resolve_species_center_pairs_status(
@@ -892,8 +931,27 @@ def collect_conformer_ensemble(
     records: list[ConformerRecord] = []
     ensemble_info: list[dict[str, Any]] = []
     ensemble_reason: str | None = None
+
+    def remember(reason: str | None) -> None:
+        nonlocal ensemble_reason
+        if reason and ensemble_reason is None:
+            ensemble_reason = reason
+
     for asset in selected:
-        if sources.asset_job_type(asset) == "conformer_search" and sources.asset_is_usable(asset):
+        gate_reason = sources.feature_gate_reason(ctx, asset)
+        if gate_reason:
+            remember(gate_reason)
+            records.append(_legacy_record(ctx, asset, center_pairs))
+            continue
+        is_ensemble_asset = sources.asset_job_type(asset) == "conformer_search"
+        energy_reason = _conformer_energy_gate_reason(
+            asset, require_energy=not is_ensemble_asset
+        )
+        if energy_reason:
+            remember(energy_reason)
+            records.append(_legacy_record(ctx, asset, center_pairs))
+            continue
+        if is_ensemble_asset:
             source, failure = _resolve_ensemble_source(ctx, asset)
             ensemble: XyzEnsemble | None = None
             if source is not None:
@@ -902,7 +960,9 @@ def collect_conformer_ensemble(
                     failure = load_failure
             if source is not None and ensemble is not None:
                 records.extend(
-                    _ensemble_records(asset, source, ensemble, center_pairs)
+                    _ensemble_records(
+                        asset, source, ensemble, center_pairs, usable=True
+                    )
                 )
                 asset_evidence = sources.asset_evidence(asset)
                 ensemble_evidence = sources.as_mapping(
@@ -951,19 +1011,19 @@ def collect_conformer_ensemble(
                         "energy_crosscheck": _crosscheck_energy_file(
                             ensemble, source.energy_path
                         ),
+                        "execution_mode": sources.asset_execution_mode(asset),
                     }
                 )
                 continue
             if failure:
                 logger.warning(
-                    "conformer_search asset %s of %s has no readable ensemble (%s); "
-                    "falling back to its structured record",
+                    "conformer_search asset %s of %s has no readable declared "
+                    "ensemble (%s); falling back to its structured record",
                     sources.asset_id(asset),
                     species_id,
                     failure,
                 )
-                if ensemble_reason is None:
-                    ensemble_reason = failure
+                remember(failure)
         records.append(_legacy_record(ctx, asset, center_pairs))
 
     provenance: dict[str, Any] = {
@@ -972,8 +1032,12 @@ def collect_conformer_ensemble(
         "center_pairs_source": pairs_source,
         "center_pairs_reason": pairs_reason,
         "ensemble_sources": ensemble_info,
+        "n_selected_assets": len(selected),
         "n_conformer_records": len(records),
         "n_usable_conformer_records": sum(1 for record in records if record.usable),
+        "execution_mode": sources.aggregate_execution_mode(
+            record.execution_mode for record in records
+        ),
     }
     if ensemble_reason:
         provenance["reason"] = ensemble_reason
@@ -1020,8 +1084,9 @@ def compute_conformer_features(
     """Compute every F2 feature for one species.
 
     ``provenance`` (optional) receives one entry per species describing how the
-    ensemble was resolved: file, frame counts, truncation and the reaction
-    centre index space.  It is the caller's job to expose it in the bundle.
+    ensemble was resolved: file, frame counts, truncation, the reaction centre
+    index space and the aggregated execution mode.  It is the caller's job to
+    expose it in the bundle.
     """
 
     collection = collect_conformer_ensemble(ctx, graph, species, specs_bundle)
@@ -1032,15 +1097,39 @@ def compute_conformer_features(
     level = _level_of(records, specs_bundle)
     all_ids = tuple(sorted({record.asset_id for record in records}))
     usable_ids = tuple(sorted({record.asset_id for record in records if record.usable}))
+    usable_records = [record for record in records if record.usable]
+    mode = (
+        sources.aggregate_execution_mode(record.execution_mode for record in usable_records)
+        if usable_records
+        else sources.aggregate_execution_mode(record.execution_mode for record in records)
+    )
+    derivation = sources.graph_derivation_mode(graph)
     rule = GeometryRule.from_specs(specs_bundle)
     results: dict[str, specs.FeatureValue] = {}
 
+    def ok(value: float | int, *, source_ids: Sequence[str] = usable_ids) -> specs.FeatureValue:
+        return _OK(
+            value,
+            level=level,
+            source_asset_ids=source_ids,
+            execution_mode=mode,
+            derivation=derivation,
+        )
+
+    def missing(
+        reason: str, *, source_ids: Sequence[str] = all_ids
+    ) -> specs.FeatureValue:
+        return _MISSING(
+            reason,
+            level=level,
+            source_asset_ids=source_ids,
+            execution_mode=mode,
+            derivation=derivation,
+        )
+
     def fill_missing(reason: str) -> dict[str, specs.FeatureValue]:
         for feature_id in _F2_FEATURE_IDS:
-            results.setdefault(
-                feature_id,
-                _MISSING(reason, level=level, source_asset_ids=all_ids),
-            )
+            results.setdefault(feature_id, missing(reason))
         return results
 
     if not records:
@@ -1049,16 +1138,17 @@ def compute_conformer_features(
     energy_records = [
         record for record in records if record.usable and record.energy_hartree is not None
     ]
+    if not energy_records:
+        # Rule A5: no usable conformer energy is a missing feature, never a
+        # fabricated "0 valid conformers" value.
+        return fill_missing(collection.reason or "zero_valid_conformers")
     n_valid = len(energy_records)
-    results["F2.n_valid_conformers"] = _OK(n_valid, level=level, source_asset_ids=all_ids)
+    results["F2.n_valid_conformers"] = ok(n_valid, source_ids=all_ids)
 
     geometry_records = [record for record in energy_records if record.distances]
-    results["F2.n_geometry_valid_conformers"] = _OK(
-        len(geometry_records), level=level, source_asset_ids=all_ids
+    results["F2.n_geometry_valid_conformers"] = ok(
+        len(geometry_records), source_ids=all_ids
     )
-
-    if not energy_records:
-        return fill_missing(collection.reason or "zero_valid_conformers")
 
     energy_min = min(record.energy_hartree for record in energy_records)  # type: ignore[type-var]
     relative_pairs = [
@@ -1069,12 +1159,8 @@ def compute_conformer_features(
         for record in energy_records
     ]
     values = [relative for _record, relative in relative_pairs]
-    results["F2.relative_energy_span_kcal"] = _OK(
-        max(values) - min(values), level=level, source_asset_ids=usable_ids
-    )
-    results["F2.relative_energy_mean_kcal"] = _OK(
-        sum(values) / len(values), level=level, source_asset_ids=usable_ids
-    )
+    results["F2.relative_energy_span_kcal"] = ok(max(values) - min(values))
+    results["F2.relative_energy_mean_kcal"] = ok(sum(values) / len(values))
 
     if not geometry_records:
         return fill_missing("geometry_unavailable")
@@ -1085,21 +1171,14 @@ def compute_conformer_features(
         if rule.hit(record.distances or (), record.angle)
     ]
     n_hit = len(hits)
-    results["F2.n_hit_conformers"] = _OK(n_hit, level=level, source_asset_ids=all_ids)
-    results["F2.hit_ratio"] = _OK(
-        n_hit / len(geometry_records),
-        level=level,
-        source_asset_ids=usable_ids,
-    )
+    results["F2.n_hit_conformers"] = ok(n_hit, source_ids=all_ids)
+    results["F2.hit_ratio"] = ok(n_hit / len(geometry_records))
     if n_hit == 0:
-        results["F2.preorganization_energy_kcal"] = _MISSING(
-            "zero_hits", level=level, source_asset_ids=usable_ids
-        )
+        results["F2.preorganization_energy_kcal"] = missing("zero_hits")
     else:
-        results["F2.preorganization_energy_kcal"] = _OK(
+        results["F2.preorganization_energy_kcal"] = ok(
             min(relative for _record, relative in hits),
-            level=level,
-            source_asset_ids=tuple(sorted({record.asset_id for record, _ in hits})),
+            source_ids=tuple(sorted({record.asset_id for record, _ in hits})),
         )
 
     min_distances = [min(record.distances) for record in geometry_records if record.distances]
@@ -1108,23 +1187,15 @@ def compute_conformer_features(
         for record in geometry_records
         if record.distances
     ]
-    results["F2.center_distance_min_angstrom"] = _OK(
-        min(min_distances), level=level, source_asset_ids=usable_ids
-    )
-    results["F2.center_distance_mean_angstrom"] = _OK(
-        sum(mean_distances) / len(mean_distances),
-        level=level,
-        source_asset_ids=usable_ids,
+    results["F2.center_distance_min_angstrom"] = ok(min(min_distances))
+    results["F2.center_distance_mean_angstrom"] = ok(
+        sum(mean_distances) / len(mean_distances)
     )
     angles = [record.angle for record in geometry_records if record.angle is not None]
     if angles:
-        results["F2.center_angle_mean_degree"] = _OK(
-            sum(angles) / len(angles), level=level, source_asset_ids=usable_ids
-        )
+        results["F2.center_angle_mean_degree"] = ok(sum(angles) / len(angles))
     else:
-        results["F2.center_angle_mean_degree"] = _MISSING(
-            "geometry_unavailable", level=level, source_asset_ids=usable_ids
-        )
+        results["F2.center_angle_mean_degree"] = missing("geometry_unavailable")
     return fill_missing("not_computed")
 
 

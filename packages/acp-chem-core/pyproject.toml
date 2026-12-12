@@ -1,0 +1,49 @@
+# Independently buildable distribution: the shared chemistry / geometry kernel.
+#
+#   pip install acp-chem-core                     -> numpy-only base
+#   pip install "acp-chem-core[topology]"         -> adds RDKit (acp_chem_core.topology)
+#
+# The import package `acp_chem_core` lives at the REPOSITORY ROOT (next to
+# rph_core / rph_e), because this repository guarantees that a plain checkout
+# works without installation (bin/* wrappers and tests/conftest.py put only the
+# repo root on sys.path).  This project directory therefore reaches it through
+# an explicit package mapping; `packages.find` cannot see "../..".
+#
+# The base install imports no RDKit: `rdkit` is imported only inside
+# `acp_chem_core/topology/_rdkit.py`.  The distribution never imports rph_core /
+# rph_e / rph_features / rph_ml / rph_service nor the sibling kernels.
+
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acp-chem-core"
+version = "0.1.0"
+description = "Shared chemistry and geometry kernel: units (CODATA 2018), 3D geometry / Kabsch, six-level identity, AtomUID order maps and pure atom-map handling; RDKit only behind the `topology` extra"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "QCcalc Team" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+]
+
+# Base dependency: numpy only (+ the standard library).
+dependencies = ["numpy>=1.20"]
+
+[project.optional-dependencies]
+# RDKit-dependent functions (canonical SMILES, stereo perception, embedding,
+# species-from-SMILES).  The single import site is acp_chem_core/topology/_rdkit.py.
+topology = ["rdkit>=2021.09"]
+
+# The import package sits at the repository root, two levels above this project
+# directory; every (sub)package is listed explicitly.  The repository-root
+# distribution bundles the same single source.
+[tool.setuptools]
+package-dir = { "" = "../.." }
+packages = ["acp_chem_core", "acp_chem_core.topology"]

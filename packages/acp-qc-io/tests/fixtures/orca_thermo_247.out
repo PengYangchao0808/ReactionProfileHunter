@@ -1,0 +1,19 @@
+--------------------------
+FINAL SINGLE POINT ENERGY    -76.32325481
+--------------------------
+
+-----------------------------
+THERMOCHEMISTRY AT 247.55K
+-----------------------------
+
+Temperature                       ...   247.55 K
+Pressure                          ... 1.00000 atm (1 atm = 1.01325 bar)
+
+Zero point energy ... 0.02119283 Eh
+Total thermal energy -76.27661429 Eh
+Total Enthalpy ... -76.27566108 Eh
+Final Gibbs free energy ... -76.29316355 Eh
+G-E(el) ... 0.03009126 Eh
+
+****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 4 seconds 500 msec.

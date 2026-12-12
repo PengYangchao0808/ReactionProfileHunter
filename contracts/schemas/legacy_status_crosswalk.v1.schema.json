@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:legacy_status_crosswalk.v1",
+  "title": "LegacyStatusCrosswalk",
+  "x-schema-id": "legacy_status_crosswalk.v1",
+  "x-extra-fields": "forbid",
+  "description": "Shape of the crosswalk data document contracts/crosswalk/legacy-status-crosswalk.v1.json. The crosswalk is data: this schema keeps the table itself well-formed (every rule names its source system, every axis value is one of the canonical axis values, every source lists the legacy literals it knows), while status_crosswalk.v1 defines the results the table produces. Unknown fields are rejected so a typo in a rule cannot silently disable it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "description", "canonical_axes", "evidence_slots", "rules", "non_interchangeable", "sources", "review_rules", "execution_state_rules", "validation_state_rules", "execution_mode_rules", "execution_mode_contradictions", "excluded_lookalikes"],
+  "properties": {
+    "schema_version": {"const": "legacy-status-crosswalk.v1"},
+    "description": {"type": "string", "minLength": 1},
+    "canonical_axes": {
+      "title": "CanonicalAxes",
+      "description": "The legal values of the five canonical axes. They must equal the enums of states.v1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lifecycle_stage", "review_verdict", "execution_state", "validation_state", "execution_mode"],
+      "properties": {
+        "lifecycle_stage": {"$ref": "#/$defs/AxisValues"},
+        "review_verdict": {"$ref": "#/$defs/AxisValues"},
+        "execution_state": {"$ref": "#/$defs/AxisValues"},
+        "validation_state": {"$ref": "#/$defs/AxisValues"},
+        "execution_mode": {"$ref": "#/$defs/AxisValues"}
+      }
+    },
+    "evidence_slots": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 4, "description": "The evidence slots a human review verdict is bound to."},
+    "rules": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "description": "The mapping rules, in plain text."},
+    "non_interchangeable": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 2, "description": "Legacy `<source_system>.<literal>` pairs that are never equivalent to one another by name."},
+    "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}, "x-unique-by": ["source_system"]},
+    "review_rules": {"type": "array", "items": {"$ref": "#/$defs/ReviewRule"}},
+    "execution_state_rules": {"type": "array", "items": {"$ref": "#/$defs/ExecutionStateRule"}},
+    "validation_state_rules": {"type": "array", "items": {"$ref": "#/$defs/ValidationStateRule"}},
+    "execution_mode_rules": {"type": "array", "items": {"$ref": "#/$defs/ExecutionModeRule"}},
+    "execution_mode_contradictions": {"type": "array", "items": {"$ref": "#/$defs/ContradictionRule"}},
+    "excluded_lookalikes": {"type": "array", "items": {"$ref": "#/$defs/ExcludedLookalike"}}
+  },
+  "$defs": {
+    "AxisValues": {
+      "title": "AxisValues",
+      "description": "Non-empty list of the values of one canonical axis.",
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "minItems": 1
+    },
+    "SourceSystemId": {
+      "title": "SourceSystemId",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+      "description": "Dotted lower-case source system id, for example `chemex_v2` or `rph_core_v5.asset`."
+    },
+    "RuleId": {
+      "title": "RuleId",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_*]+)+$",
+      "description": "Rule id: the source system id, a dot, then the legacy literal (`*` for a wildcard rule)."
+    },
+    "Condition": {
+      "title": "Condition",
+      "description": "A rule applies only when the record field at the dotted path equals this value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "equals"],
+      "properties": {
+        "field": {"type": "string", "pattern": "\\S"},
+        "equals": {"type": ["string", "number", "boolean", "null"]}
+      }
+    },
+    "Verdict": {
+      "title": "Verdict",
+      "description": "The canonical (lifecycle_stage, review_verdict) pair a rule maps to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lifecycle_stage", "review_verdict"],
+      "properties": {
+        "lifecycle_stage": {"$ref": "#/$defs/LifecycleStage"},
+        "review_verdict": {"$ref": "#/$defs/ReviewVerdict"}
+      }
+    },
+    "Source": {
+      "title": "Source",
+      "description": "One legacy source system and where its status and evidence live.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_system", "kind", "description", "known_statuses", "source_refs", "source_verified"],
+      "properties": {
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "kind": {"enum": ["review", "computation"], "description": "`review` sources map to the review axes, `computation` sources to the computation-evidence axes."},
+        "description": {"type": "string", "minLength": 1},
+        "status_field": {"type": ["string", "null"], "description": "Dotted path of the legacy status inside the adapter record, or null when the caller passes the literal as `legacy_status`."},
+        "known_statuses": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Every legacy literal this source can produce."},
+        "human_guard": {"$ref": "#/$defs/Condition", "description": "When set, the reviewer slot counts only if the record field has this value (for example actor = human)."},
+        "evidence_fields": {
+          "title": "EvidenceFields",
+          "description": "Dotted path of each review evidence slot inside the adapter record; null when the source carries no such field.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reviewer", "reviewed_at", "content_sha256", "event_id"],
+          "properties": {
+            "reviewer": {"type": ["string", "null"]},
+            "reviewed_at": {"type": ["string", "null"]},
+            "content_sha256": {"type": ["string", "null"]},
+            "event_id": {"type": ["string", "null"]}
+          }
+        },
+        "evidence_notes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Per-slot explanation of where the evidence comes from."},
+        "source_refs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Path:line citations of the legacy literals and carriers."},
+        "source_verified": {"enum": ["read", "cited_only"], "description": "`read`: the cited source was read in this checkout. `cited_only`: the literal is taken from a cited document; the source itself was not available."}
+      }
+    },
+    "ReviewRule": {
+      "title": "ReviewRule",
+      "description": "How one legacy review status maps, with and without complete evidence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_system", "legacy_status", "decision_kind", "with_complete_evidence", "without_complete_evidence", "note"],
+      "properties": {
+        "id": {"$ref": "#/$defs/RuleId"},
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "legacy_status": {"type": "string", "minLength": 1},
+        "decision_kind": {"enum": ["none", "final", "non_final"], "description": "`none` is not a human decision; `final` is verify / reject; `non_final` is flag / changes requested."},
+        "with_complete_evidence": {"anyOf": [{"$ref": "#/$defs/Verdict"}, {"type": "null"}]},
+        "without_complete_evidence": {"$ref": "#/$defs/Verdict"},
+        "note": {"type": "string"}
+      }
+    },
+    "ExecutionStateRule": {
+      "title": "ExecutionStateRule",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_system", "legacy_status", "execution_state"],
+      "properties": {
+        "id": {"$ref": "#/$defs/RuleId"},
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "legacy_status": {"type": "string", "minLength": 1, "description": "Legacy literal, or `*` for every literal of the source."},
+        "when": {"$ref": "#/$defs/Condition"},
+        "execution_state": {"$ref": "#/$defs/ExecutionState"},
+        "note": {"type": "string"}
+      }
+    },
+    "ValidationStateRule": {
+      "title": "ValidationStateRule",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_system", "legacy_status", "validation_state"],
+      "properties": {
+        "id": {"$ref": "#/$defs/RuleId"},
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "legacy_status": {"type": "string", "minLength": 1},
+        "when": {"$ref": "#/$defs/Condition"},
+        "validation_state": {"$ref": "#/$defs/ValidationState"},
+        "note": {"type": "string"}
+      }
+    },
+    "ExecutionModeRule": {
+      "title": "ExecutionModeRule",
+      "description": "Explicit legacy execution-mode literals and the evidence mode each maps to; every other value maps to `otherwise`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_system", "field", "legacy_values", "otherwise"],
+      "properties": {
+        "id": {"$ref": "#/$defs/RuleId"},
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "field": {"type": "string", "pattern": "\\S"},
+        "legacy_values": {"type": "object", "additionalProperties": {"$ref": "#/$defs/ExecutionMode"}, "description": "Legacy literal to canonical evidence mode."},
+        "otherwise": {"$ref": "#/$defs/ExecutionMode", "description": "Mode for an absent or unrecognized legacy value."},
+        "note": {"type": "string"}
+      }
+    },
+    "ContradictionRule": {
+      "title": "ContradictionRule",
+      "description": "A record field that contradicts the legacy mode downgrades the evidence mode (fail-closed).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_system", "field", "equals", "legacy_mode", "execution_mode", "note"],
+      "properties": {
+        "id": {"$ref": "#/$defs/RuleId"},
+        "source_system": {"$ref": "#/$defs/SourceSystemId"},
+        "field": {"type": "string", "pattern": "\\S"},
+        "equals": {"type": ["string", "number", "boolean", "null"]},
+        "legacy_mode": {"type": "string", "minLength": 1, "description": "Legacy mode the contradiction applies to."},
+        "execution_mode": {"$ref": "#/$defs/ExecutionMode", "description": "Mode the record is downgraded to."},
+        "note": {"type": "string"}
+      }
+    },
+    "ExcludedLookalike": {
+      "title": "ExcludedLookalike",
+      "description": "A legacy literal that looks like a review or validation verdict and must never be mapped to one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_system", "literal", "not_a", "reason"],
+      "properties": {
+        "source_system": {"type": "string", "minLength": 1},
+        "literal": {"type": "string", "minLength": 1},
+        "not_a": {"enum": ["review_verdict", "validation_state"]},
+        "reason": {"type": "string", "minLength": 1}
+      }
+    },
+    "LifecycleStage": {
+      "title": "LifecycleStage",
+      "type": "string",
+      "enum": ["draft", "in_review", "decided"]
+    },
+    "ReviewVerdict": {
+      "title": "ReviewVerdict",
+      "type": "string",
+      "enum": ["unreviewed", "flagged", "verified", "rejected"]
+    },
+    "ExecutionState": {
+      "title": "ExecutionState",
+      "type": "string",
+      "enum": ["pending", "running", "completed", "failed", "cancelled", "skipped", "unknown"]
+    },
+    "ValidationState": {
+      "title": "ValidationState",
+      "type": "string",
+      "enum": ["not_run", "incomplete", "passed", "failed"]
+    },
+    "ExecutionMode": {
+      "title": "ExecutionMode",
+      "type": "string",
+      "enum": ["real", "dry_run", "skeleton", "unknown"]
+    }
+  }
+}

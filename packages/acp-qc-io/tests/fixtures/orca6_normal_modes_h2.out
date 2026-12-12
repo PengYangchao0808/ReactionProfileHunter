@@ -1,0 +1,24 @@
+NORMAL MODES
+------------
+
+These modes are the Cartesian displacements weighted by the diagonal matrix
+M(i,i)=1/sqrt(m[i]) where m[i] is the mass of the displaced atom
+Thus, these vectors are normalized but *not* orthogonal
+
+          0          1          2          3          4          5
+      0     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+      1     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+      2     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+      3     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+      4     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+      5     0.250000     0.250000     0.250000     0.250000     0.250000     0.250000
+          6
+      0     0.250000
+      1     0.250000
+      2     0.250000
+      3     0.250000
+      4     0.250000
+      5     0.250000
+
+****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 2 seconds 100 msec.

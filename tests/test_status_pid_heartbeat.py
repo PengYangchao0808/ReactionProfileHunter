@@ -12,6 +12,7 @@ from rph_core.steps.step3_lowlevel import LowLevelEngine
 from rph_core.utils import orca_interface as orca_module
 from rph_core.utils.config_loader import load_config
 from rph_core.utils.orca_interface import ORCAInterface
+from rph_core.utils.launch_guard import mint_qc_permit
 from rph_core.utils.qc_models import QCJobResult
 from rph_core.utils.s4_progress import S4ProgressReporter
 from rph_core.utils.stage_progress import StageProgressReporter
@@ -347,16 +348,22 @@ def test_orca_interface_run_orca_accepts_subprocess_callback_without_breaking_ca
     inp_file.write_text("! B97-3c\n", encoding="utf-8")
     callback_pids: list[int] = []
 
-    out_file = interface._run_orca(
-        inp_file,
-        tmp_path,
-        timeout=1,
-        subprocess_callback=lambda process: callback_pids.append(process.pid),
-    )
+    # A direct ORCA launch is a QC compute site: the launch-permit brake fires
+    # before the process even starts, so the test has to hold a permit the way
+    # ``RealExecutor.execute`` does in production.
+    qc_site = "utils.orca_interface.ORCAInterface._execute_orca_process"
+    with mint_qc_permit(site=qc_site, run_id="run-heartbeat", obligation_id="ob-heartbeat", job_key="k" * 64, attempt=1, execution_mode="real"):
+        out_file = interface._run_orca(
+            inp_file,
+            tmp_path,
+            timeout=1,
+            subprocess_callback=lambda process: callback_pids.append(process.pid),
+        )
     assert out_file == inp_file.with_suffix(".out")
     assert callback_pids == [2468]
     assert interface._last_subprocess is None
 
-    second_out_file = interface._run_orca(inp_file, tmp_path, timeout=1)
+    with mint_qc_permit(site=qc_site, run_id="run-heartbeat", obligation_id="ob-heartbeat", job_key="k" * 64, attempt=1, execution_mode="real"):
+        second_out_file = interface._run_orca(inp_file, tmp_path, timeout=1)
     assert second_out_file.exists()
     assert interface._last_subprocess is None

@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/api.structure-candidate.schema.json",
+  "title": "ChemEx v2 structure candidate",
+  "description": "OCSR / clipboard parse candidate with provider provenance and confidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "structure",
+    "provider",
+    "input_sha256",
+    "confidence",
+    "warnings"
+  ],
+  "properties": {
+    "structure": {
+      "$ref": "#/$defs/mol"
+    },
+    "provider": {
+      "enum": [
+        "molscribe",
+        "indigo",
+        "rdkit"
+      ]
+    },
+    "input_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "depiction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "basis",
+        "template_id",
+        "template_revision",
+        "aligned_molblock_v3000",
+        "rotate_quarters",
+        "flip_x",
+        "flip_y"
+      ],
+      "properties": {
+        "basis": {
+          "enum": [
+            "native",
+            "template",
+            "generated"
+          ]
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "template_revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "aligned_molblock_v3000": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/molblockV3000"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotate_quarters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "flip_x": {
+          "type": "boolean"
+        },
+        "flip_y": {
+          "type": "boolean"
+        }
+      }
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    },
+    "mol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_smiles",
+        "molblock_v3000",
+        "coordinate_origin",
+        "source_crop_id",
+        "depiction"
+      ],
+      "properties": {
+        "canonical_smiles": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "molblock_v3000": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/molblockV3000"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coordinate_origin": {
+          "enum": [
+            "none",
+            "document",
+            "chemdraw",
+            "ocsr",
+            "editor",
+            "generated"
+          ]
+        },
+        "source_crop_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "depiction": {
+          "$ref": "#/$defs/depiction"
+        }
+      },
+      "not": {
+        "properties": {
+          "canonical_smiles": {
+            "type": "null"
+          },
+          "molblock_v3000": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_smiles",
+          "molblock_v3000"
+        ]
+      },
+      "$comment": "a Mol must carry canonical_smiles and/or molblock_v3000"
+    },
+    "molblockV3000": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "V3000[\\s\\S]*M  END\\s*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

@@ -17,6 +17,7 @@ from rdkit.Chem import AllChem
 
 from rph_core.utils import qc_jobs
 from rph_core.utils.data_types import QCResult
+from rph_core.utils.launch_guard import mint_qc_permit
 from rph_core.v5 import contracts
 from rph_core.v5.planning import assets as asset_module
 from rph_core.v5.planning.conformer import refine
@@ -24,6 +25,21 @@ from rph_core.v5.planning.executor import JobOutcome, RealExecutor, build_real_a
 
 
 TARGET = "[CH3:1][C@H:2]([OH:3])[C@@H:4]([F:5])[CH3:6]"
+
+#: Launch site of the CREST ``-mdopt`` ensemble boundary exercised directly
+#: here; the real executor mints the same ``qc`` permit while dispatching.
+_CREST_ENSEMBLE_SITE = "utils.qc_jobs.run_crest_ensemble"
+
+
+def _crest_ensemble_permit():
+    return mint_qc_permit(
+        site=_CREST_ENSEMBLE_SITE,
+        run_id="run-test",
+        obligation_id="ob-test",
+        job_key="job-test",
+        attempt=1,
+        execution_mode="real",
+    )
 
 
 def _embed(seed: int) -> tuple[tuple[str, ...], np.ndarray]:
@@ -246,7 +262,10 @@ def test_executor_builds_a_readable_cpu_asset(
         "multiplicity": 1,
         "reaction_center_bonds": [[2, 4]],
     }
-    outcome = executor._run_conformer_search(obligation)
+    # Dispatch through ``execute`` so the branch's A2 post-fill captures the
+    # declared input deck: without it the asset builder refuses to claim done
+    # (``input_deck_unavailable``) and the readable-asset contract below fails.
+    outcome = executor.execute(obligation)
     assert outcome.status == "done"
     assert outcome.result_geometry is not None and outcome.result_geometry.is_file()
     assert "conformers.xyz" in outcome.extra_files
@@ -395,9 +414,10 @@ def test_run_crest_ensemble_maps_optimized_frames_back_to_conf_ids(
 
     monkeypatch.setattr(qc_jobs, "resolve_executable_config", fake_exec)
     monkeypatch.setattr(qc_jobs.subprocess, "run", fake_run)
-    batch = qc_jobs.run_crest_ensemble(
-        specs, directory=tmp_path, config={}, charge=0, multiplicity=1, threads=4
-    )
+    with _crest_ensemble_permit():
+        batch = qc_jobs.run_crest_ensemble(
+            specs, directory=tmp_path, config={}, charge=0, multiplicity=1, threads=4
+        )
 
     assert batch["engine"] == "crest_mdopt"
     assert batch["n_ok"] == 2 and batch["n_failed"] == 0 and batch["ok"] is True

@@ -1,0 +1,1296 @@
+#!/usr/bin/env python3
+"""``rph-flow`` -- R3-6 vertical closed loop across E -> P -> C -> F -> ML.
+
+This command is *orchestration only*: every step calls an existing public
+function of ``rph_e``, ``rph_core.v5.mechanism``, ``rph_core.v5.planning``,
+``rph_features`` or ``rph_ml``.  It owns no chemistry, no contract logic and no
+QC launch path, and it is the only new entry point of round 3 (plan section
+12.3 R3-6).  It never writes research data: every output lives in an
+explicitly selected run directory and the default is the git-ignored
+``.v5_local/`` tree.
+
+Rule C-3 applies to it exactly as to the four domain CLIs: a data root owned by
+a live ``rph-serve`` process is refused (``rph_core.utils.write_guard``,
+``forbidden_writer`` -> exit 2) while ordinary temporary development
+directories stay writable (negative case C-3).
+
+Sub-commands
+------------
+
+``dry-run``
+    The deterministic in-process E -> P -> C -> F -> ML loop of the frozen
+    native ChemEx V2 p05 fixtures plus a frozen simulated reaction record:
+
+    1. **E** -- ``ingest_native_v2`` the p05 native V2 paper/reaction fixtures,
+       run the frozen review command to ``verified`` with an explicit
+       ``rph-flow-dry-run`` machine actor (round 3 has no human sign-off UI and
+       every closure stays ``machine_candidate``; this review is *simulated*
+       and labelled as such), then project ``literature_graph.v1`` and
+       ``observation_evidence.v1``.  The reported ``Qty`` values are kept
+       verbatim (no x100, no midpoint).
+    2. **E -> P** -- ``record_builder.build_record_batch(mode="predict")`` over
+       the verified reactions.  The native p05 rows carry no reported
+       structures (R3-1a/D-028), so every row is honestly returned as
+       ``unresolved`` / ``no_structures`` and no structure is invented; the
+       white-list constructor is still the only E -> P path.
+    3. **P** -- the frozen simulated reaction record (``record_direct_predict``)
+       goes through the six RPH-P tools and the section-6.6 auto projection,
+       producing ``reaction_graph.v1.json`` + ``projection_receipt.v1``.
+    4. **C** -- ``plan_jobs`` + ``run_pending(executor={"kind": "dry_run"})``:
+       contract-shaped dry-run assets only, ``execution_mode="dry_run"``.
+    5. **F** -- ``extract_features`` + ``write_feature_bundle``: zero QC calls,
+       every value row carries its execution mode and derivation.
+    6. **ML** -- ``build_admission_report(training_mode="real")`` over the E
+       observation evidence and the dry-run feature bundle, plus the dry-run
+       feature gate probe.  ``dry_run`` features are refused
+       (``execution_mode_not_real``) and ``real_training_eligible`` stays
+       ``false``: a dry-run can never become real training data.
+
+    The printed JSON summary is deterministic: it contains no timestamps, no
+    absolute paths and no random ids (the same inputs always produce the same
+    summary).  The command creates no ZIP archive and launches no QC program.
+
+``real-check``
+    Walks one system through the real-compute admission chain:
+    ``qc.plan`` (``load_profile`` + ``plan_jobs``) -> rule A4 identity
+    preflight -> A2/A3 state checks on an existing run directory (when present)
+    -> optionally ``qc.run`` (``run_pending(executor={"kind": "qc"})``, the only
+    real dispatch path; every launch stays behind the frozen launch-permit
+    brake) -> ``verify_run_integrity`` (``integrity_report.v1``).  Without
+    ``--execute`` the command stops at the admission boundary and dispatches
+    nothing; tests monkeypatch the executor so no QC program is started.
+
+``verify``
+    Runs the read-only ``verify_run_integrity`` over an existing run directory
+    and emits its ``integrity_report.v1`` conclusion.  A missing declared file
+    or a hash mismatch is reported and the exit code is non-zero.
+
+Exit codes
+----------
+
+``0`` success, ``2`` input/output/contract error, ``3`` partial (refused or
+unresolved admission, failed stage), ``5`` integrity error (``verify``).
+
+Sub-command exit codes follow the frozen V5 CLI convention (0/2/3) with the
+integrity verdict mapped to 5 so that a broken run directory is visibly
+different from a usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping, Sequence
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+SCHEMA_FLOW_SUMMARY = "rph_flow_summary.v1"
+SCHEMA_DISPATCH_ADMISSION = "rph_flow_dispatch_admission.v1"
+
+FILE_FLOW_SUMMARY = "rph_flow_summary.v1.json"
+FILE_DISPATCH_ADMISSION = "dispatch_admission.v1.json"
+FILE_INTEGRITY_REPORT = "integrity_report.v1.json"
+
+EXIT_OK = 0
+EXIT_INPUT_ERROR = 2
+EXIT_PARTIAL = 3
+EXIT_INTEGRITY_ERROR = 5
+
+DEFAULT_LEVEL = "L2"
+DEFAULT_RESOURCES: dict[str, Any] = {"max_cores": 8, "memory_gb": 16}
+
+#: Fixed build stamp for the reproducible dry-run projections of the frozen
+#: fixtures; the *printed summary* never carries a timestamp.
+DRY_RUN_TIMESTAMP = "2026-01-01T00:00:00Z"
+
+#: Explicit, non-human review actor of the simulated E review (round 3 has no
+#: sign-off entry point; every closure stays ``machine_candidate``).
+REVIEW_ACTOR = {
+    "actor_id": "rph-flow-dry-run",
+    "display_name": "rph-flow dry-run (simulated review, no human signature)",
+}
+
+E_FIXTURES = ("p05.paper", "p05.reactions")
+DEFAULT_P_RECORD = PROJECT_ROOT / "tests" / "rph_p_fixtures" / "record_direct_predict.json"
+
+DEFAULT_OUT_ROOT = PROJECT_ROOT / ".v5_local" / "rph-flow"
+
+#: Entries this command owns inside an output directory (``--force`` may
+#: replace exactly these and nothing else).
+OWNED_OUTPUT_ENTRIES = (
+    "e",
+    "p",
+    "c",
+    "f",
+    "ml",
+    "runs",
+    FILE_FLOW_SUMMARY,
+    FILE_DISPATCH_ADMISSION,
+    FILE_INTEGRITY_REPORT,
+)
+
+#: Artifacts the dry-run chain must produce (paths relative to its run dir).
+DRY_RUN_ARTIFACTS = (
+    "e/literature_graph.v1.json",
+    "e/observation_evidence.v1.json",
+    "e/e2p_record_batch.v1.json",
+    "p/reaction_graph.v1.json",
+    "p/tools/projection_receipt.v1.json",
+    "c/qc_asset.v1.json",
+    "c/run_manifest.v1.json",
+    "f/features.v1.json",
+    "f/feature_provenance.v1.json",
+    "f/species_features.parquet",
+    "f/path_features.parquet",
+    "f/pair_features.parquet",
+    "ml/admission_report.v1.json",
+)
+
+
+class FlowError(RuntimeError):
+    """A flow stage could not complete; carries the CLI exit code."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "flow_error",
+        exit_code: int = EXIT_PARTIAL,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.exit_code = exit_code
+
+
+# ---------------------------------------------------------------------------
+# Small helpers (I/O only -- never domain logic)
+# ---------------------------------------------------------------------------
+
+
+def _rel(path: Path | str, root: Path = PROJECT_ROOT) -> str:
+    """Render a path relative to *root* (POSIX separators) for the summary."""
+
+    candidate = Path(path)
+    try:
+        return candidate.resolve().relative_to(root.resolve()).as_posix()
+    except (ValueError, OSError):
+        return candidate.as_posix()
+
+
+def _write_json(path: Path, payload: Mapping[str, Any]) -> Path:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return target
+
+
+def _emit(summary: Mapping[str, Any]) -> None:
+    print(json.dumps(summary, indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def _emit_error(command: str | None, code: str, message: str) -> None:
+    _emit(
+        {
+            "schema_version": SCHEMA_FLOW_SUMMARY,
+            "command": command,
+            "ok": False,
+            "error": {"code": code, "message": message},
+        }
+    )
+
+
+def _prepare_out_dir(
+    out_dir: Path, *, force: bool, keep: Sequence[str] = ()
+) -> Path:
+    """Create the run directory, refusing to silently overwrite earlier runs."""
+
+    kept = set(keep)
+    target = Path(out_dir)
+    if target.exists():
+        if not target.is_dir():
+            raise FlowError(
+                f"output path {target} exists and is not a directory",
+                code="output_conflict",
+                exit_code=EXIT_INPUT_ERROR,
+            )
+        occupied = [
+            name
+            for name in OWNED_OUTPUT_ENTRIES
+            if name not in kept and (target / name).exists()
+        ]
+        if occupied and not force:
+            raise FlowError(
+                f"output directory {target} already contains rph-flow artifacts "
+                f"({', '.join(occupied)}); pass --force to replace them or choose a "
+                "new --out directory",
+                code="output_exists",
+                exit_code=EXIT_INPUT_ERROR,
+            )
+        if force:
+            for name in OWNED_OUTPUT_ENTRIES:
+                if name in kept:
+                    continue
+                owned = target / name
+                if owned.is_dir():
+                    shutil.rmtree(owned)
+                elif owned.exists():
+                    owned.unlink()
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _validate_then_prepare(
+    validate: Callable[[], Mapping[str, Any]],
+    out_dir: Path,
+    *,
+    force: bool,
+    keep: Sequence[str] = (),
+) -> tuple[dict[str, Any], Path]:
+    """Validate every input, then create/replace the output directory.
+
+    ``--force`` may remove the previous run only once the inputs are known good:
+    validation runs first, so an invalid input leaves the output directory
+    exactly as it was -- nothing is created and nothing is removed.
+    """
+
+    inputs = dict(validate())
+    return inputs, _prepare_out_dir(out_dir, force=force, keep=keep)
+
+
+def _resolve_out(args: argparse.Namespace, command: str) -> Path:
+    if getattr(args, "out", None):
+        return Path(args.out).expanduser()
+    return DEFAULT_OUT_ROOT / command
+
+
+def _parse_resources(value: str | None) -> dict[str, Any]:
+    if not value:
+        return dict(DEFAULT_RESOURCES)
+    path = Path(value).expanduser()
+    if path.exists():
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        try:
+            payload = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise FlowError(
+                f"--resources is neither an existing file nor JSON: {exc}",
+                code="invalid_resources",
+                exit_code=EXIT_INPUT_ERROR,
+            ) from exc
+    if not isinstance(payload, dict):
+        raise FlowError(
+            "--resources must resolve to a JSON object",
+            code="invalid_resources",
+            exit_code=EXIT_INPUT_ERROR,
+        )
+    return payload
+
+
+def _resolve_record(path: str | Path | None) -> Path:
+    """The P record fixture: it must exist and parse before the output is touched."""
+
+    candidate = Path(path).expanduser() if path else DEFAULT_P_RECORD
+    if not candidate.is_file():
+        raise FlowError(
+            f"P record fixture not found: {candidate}",
+            code="missing_record",
+            exit_code=EXIT_INPUT_ERROR,
+        )
+    # Parsing here (the P stage would parse it again) keeps a malformed record
+    # from failing only after ``--force`` already removed the previous run.
+    json.loads(candidate.read_text(encoding="utf-8"))
+    return candidate
+
+
+def _load_graph(path: Path) -> dict[str, Any]:
+    from rph_core.v5 import contracts as v5contracts
+
+    payload = v5contracts.read_json_mapping(Path(path))
+    v5contracts.validate_reaction_graph(payload)
+    return dict(payload)
+
+
+def _job_type_counts(obligations: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for obligation in obligations:
+        job_type = str(obligation.get("job_type") or "")
+        counts[job_type] = counts.get(job_type, 0) + 1
+    return {key: counts[key] for key in sorted(counts)}
+
+
+def _artifact_check(out_dir: Path, names: Sequence[str]) -> list[str]:
+    missing = [name for name in names if not (Path(out_dir) / name).is_file()]
+    if missing:
+        raise FlowError(
+            "dry-run did not produce its declared artifacts: " + ", ".join(missing),
+            code="missing_artifact",
+            exit_code=EXIT_PARTIAL,
+        )
+    return list(names)
+
+
+# ---------------------------------------------------------------------------
+# Stage E: native V2 -> literature graph / observation evidence -> P records
+# ---------------------------------------------------------------------------
+
+
+def _review_checks_for(reaction: Mapping[str, Any]) -> dict[str, Any]:
+    """The same evidence-matched checks the frozen E review command expects."""
+
+    from rph_e.review.operations import CHECKS_KEYS
+
+    evidence_ids = [
+        str(item["evidence_id"])
+        for item in (reaction.get("evidence") or [])
+        if isinstance(item, Mapping) and item.get("evidence_id")
+    ]
+    return {
+        key: {"result": "matched", "evidence_ids": list(evidence_ids), "reason": None}
+        for key in CHECKS_KEYS
+    }
+
+
+def _stage_e(out_dir: Path) -> dict[str, Any]:
+    """E: native V2 ingest -> simulated review -> literature graph/evidence -> P."""
+
+    from rph_e import contracts as econtracts
+    from rph_e.literature_graph import (
+        build_literature_graph_from_state,
+        build_observation_evidence_from_state,
+        write_literature_graph,
+        write_observation_evidence,
+    )
+    from rph_e.mapping import record_builder
+    from rph_e.review import ClaimStore, apply_review_command
+    from rph_e.workspace import ingest_native_v2, open_workspace
+
+    stage_dir = Path(out_dir) / "e"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    paper = econtracts.load_fixture(E_FIXTURES[0])
+    reaction_file = econtracts.load_fixture(E_FIXTURES[1])
+    workspace = open_workspace(stage_dir / "workspace")
+    ingest_native_v2(workspace, paper, reaction_file)
+
+    ref = {"project_id": paper["project_id"], "paper_id": paper["paper_id"]}
+    claims = ClaimStore()
+    claim = claims.acquire(ref, REVIEW_ACTOR["actor_id"])
+    state = workspace.paper_state(ref)
+    reaction_ids = sorted(state.reactions)
+    for index, reaction_id in enumerate(reaction_ids):
+        reaction = state.reactions[reaction_id]
+        command = {
+            "project_id": ref["project_id"],
+            "paper_id": ref["paper_id"],
+            "reaction_id": reaction_id,
+            "client_op_id": f"rph-flow-simulated-review-{index:02d}",
+            "claim_id": claim["claim_id"],
+            "expected_version": reaction["version"],
+            "operation": {"kind": "verify", "checks": _review_checks_for(reaction)},
+        }
+        apply_review_command(
+            workspace, command, claims=claims, actor=REVIEW_ACTOR, now=DRY_RUN_TIMESTAMP
+        )
+
+    state = workspace.paper_state(ref)
+    literature = build_literature_graph_from_state(state, created_at=DRY_RUN_TIMESTAMP)
+    evidence = build_observation_evidence_from_state(state, created_at=DRY_RUN_TIMESTAMP)
+    literature_path = write_literature_graph(
+        literature, stage_dir / "literature_graph.v1.json"
+    )
+    evidence_path = write_observation_evidence(
+        evidence, stage_dir / "observation_evidence.v1.json"
+    )
+
+    verified_reactions = [
+        state.reactions[reaction_id]
+        for reaction_id in sorted(state.reactions)
+        if str(state.reactions[reaction_id].get("status")) == "verified"
+    ]
+    batch = record_builder.build_record_batch(verified_reactions, mode="predict")
+    batch_path = _write_json(stage_dir / "e2p_record_batch.v1.json", batch)
+
+    reason_counts: dict[str, int] = {}
+    for entry in batch.get("unresolved") or []:
+        reason = str(entry.get("reason") or "unknown")
+        reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    predict_inputs = [
+        str((record.get("derivation") or {}).get("input_digest") or "")
+        for record in batch.get("records") or []
+        if isinstance(record.get("derivation"), Mapping)
+        and (record.get("derivation") or {}).get("input_digest")
+    ]
+    unresolved_participants = sum(
+        len(edge["participants"]["unresolved"])
+        for edge in literature.get("hyperedges") or []
+    )
+    qty_rows = [
+        {
+            "observation_id": item.get("observation_id"),
+            "metric": item.get("metric"),
+            "raw": (item.get("qty") or {}).get("raw"),
+            "operator": (item.get("qty") or {}).get("operator"),
+            "value": (item.get("qty") or {}).get("value"),
+            "unit": (item.get("qty") or {}).get("unit"),
+        }
+        for item in evidence.get("observations") or []
+    ]
+    return {
+        "source": {
+            "kind": "native_chemex_v2",
+            "fixtures": list(E_FIXTURES),
+            "project_id": literature.get("project_id"),
+            "paper_id": literature.get("paper_id"),
+            "hash_algorithm": econtracts.HASH_ALGORITHM,
+        },
+        "review": {
+            "simulated": True,
+            "actor_id": REVIEW_ACTOR["actor_id"],
+            "machine_candidate": True,
+            "reactions": len(reaction_ids),
+            "verified": len(verified_reactions),
+        },
+        "literature_graph": {
+            "schema_version": literature.get("schema_version"),
+            "nodes": len(literature.get("nodes") or []),
+            "hyperedges": len(literature.get("hyperedges") or []),
+            "unresolved_participants": unresolved_participants,
+            "exclusions": dict(literature.get("exclusions") or {}),
+            "artifact": _rel(literature_path, out_dir),
+        },
+        "observation_evidence": {
+            "schema_version": evidence.get("schema_version"),
+            "observations": len(evidence.get("observations") or []),
+            "exclusions": dict(evidence.get("exclusions") or {}),
+            "qty": qty_rows,
+            "artifact": _rel(evidence_path, out_dir),
+        },
+        "e_to_p": {
+            "mode": batch.get("mode"),
+            "schema_version": batch.get("schema_version"),
+            "records": int((batch.get("counts") or {}).get("records") or 0),
+            "unresolved": int((batch.get("counts") or {}).get("unresolved") or 0),
+            "by_reason": {key: reason_counts[key] for key in sorted(reason_counts)},
+            "predict_inputs": len(predict_inputs),
+            "predict_input_digests": sorted(predict_inputs),
+            "note": (
+                "the frozen native p05 rows report no structures (R3-1a/D-028); "
+                "the white-list builder refuses to invent one, so the P segment of "
+                "this dry-run uses the frozen simulated reaction record. The "
+                "PredictInput white-list path itself is covered by the R3-2 tests."
+            ),
+            "artifact": _rel(batch_path, out_dir),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage P: simulated reaction record -> six tools -> projected graph
+# ---------------------------------------------------------------------------
+
+
+def _stage_p(out_dir: Path, record_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    from rph_core.v5 import contracts as v5contracts
+    from rph_core.v5.mechanism import api as mechanism_api
+    from rph_core.v5.mechanism.minimal import api as papi
+
+    stage_dir = Path(out_dir) / "p"
+    tools_dir = stage_dir / "tools"
+    record = json.loads(Path(record_path).read_text(encoding="utf-8"))
+    result = papi.run_record(record, mode="predict", out_dir=tools_dir)
+    graph = result.get("artifacts", {}).get("reaction_graph")
+    if not isinstance(graph, Mapping):
+        reason = (result.get("projection") or {}).get("reason") or "no projection was written"
+        raise FlowError(
+            f"P projection is unresolved ({reason}); the simulated reaction record "
+            f"{result.get('record_id')!r} cannot become a reaction graph",
+            code="p_projection_unresolved",
+            exit_code=EXIT_PARTIAL,
+        )
+    v5contracts.validate_reaction_graph(graph)
+    canonical_path = mechanism_api.write_graph(
+        graph, stage_dir / "reaction_graph.v1.json"
+    )
+    receipt = result.get("artifacts", {}).get("projection_receipt") or {}
+    return (
+        {
+            "record": {
+                "fixture": _rel(record_path, PROJECT_ROOT),
+                "record_id": result.get("record_id"),
+                "mode": result.get("mode"),
+                "reaction_type": record.get("reaction_type"),
+                "status": result.get("status"),
+            },
+            "projection": {
+                "status": (result.get("projection") or {}).get("status"),
+                "projection_schema": receipt.get("schema_version"),
+                "input_digest": receipt.get("input_digest"),
+            },
+            "graph": {
+                "schema_version": graph.get("schema_version"),
+                "graph_id": graph.get("graph_id"),
+                "content_hash": graph.get("content_hash"),
+                "mechanism_review_status": graph.get("mechanism_review_status"),
+                "species": len(graph.get("species") or []),
+                "steps": len(graph.get("steps") or []),
+                "pathways": len(graph.get("pathways") or []),
+            },
+            "artifacts": [
+                _rel(canonical_path, out_dir),
+                _rel(tools_dir / "projection_receipt.v1.json", out_dir),
+                _rel(tools_dir / "completed_graph.json", out_dir),
+                _rel(tools_dir / "validation.json", out_dir),
+            ],
+        },
+        dict(graph),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage C: plan + dry-run execution
+# ---------------------------------------------------------------------------
+
+
+def _stage_c(
+    out_dir: Path,
+    graph: Mapping[str, Any],
+    *,
+    level: str,
+    resources: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from rph_core.v5 import contracts as v5contracts
+    from rph_core.v5.planning import api as capi
+
+    profile = capi.load_profile(level)
+    obligations = capi.plan_jobs(graph, profile)
+    if not obligations:
+        raise FlowError(
+            f"planner returned no obligations for graph {graph.get('graph_id')!r}",
+            code="empty_plan",
+            exit_code=EXIT_PARTIAL,
+        )
+    run_dir = Path(out_dir) / "c"
+    result = capi.run_pending(
+        obligations,
+        resources,
+        out_dir=run_dir,
+        graph=graph,
+        executor={"kind": "dry_run"},
+    )
+    asset_file = capi.read_assets(run_dir / v5contracts.FILE_QC_ASSET)
+    assets = [asset for asset in (asset_file.get("assets") or []) if isinstance(asset, Mapping)]
+    return (
+        {
+            "level": profile.get("level"),
+            "profile_id": profile.get("profile_id"),
+            "obligations": len(obligations),
+            "job_type_counts": _job_type_counts(obligations),
+            "run": {
+                "schema_version": result.get("schema_version"),
+                "executor": result.get("executor"),
+                "dry_run": bool(result.get("dry_run")),
+                "status": result.get("status"),
+                "counts": dict(result.get("counts") or {}),
+            },
+            "assets": {
+                "schema_version": asset_file.get("schema_version"),
+                "total": len(assets),
+                "statuses": sorted({str(asset.get("status")) for asset in assets}),
+                "execution_modes": sorted(
+                    {str(asset.get("execution_mode")) for asset in assets}
+                ),
+                "artifacts": [
+                    _rel(run_dir / v5contracts.FILE_QC_ASSET, out_dir),
+                    _rel(run_dir / v5contracts.FILE_RUN_MANIFEST, out_dir),
+                ],
+            },
+        },
+        asset_file,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage F: intrinsic feature extraction
+# ---------------------------------------------------------------------------
+
+
+def _stage_f(
+    out_dir: Path, graph: Mapping[str, Any], asset_file: Mapping[str, Any]
+) -> tuple[dict[str, Any], Path]:
+    from rph_features import api as fapi
+
+    bundle = fapi.extract_features(graph, asset_file)
+    feature_dir = Path(out_dir) / "f"
+    index = fapi.write_feature_bundle(bundle, feature_dir)
+    tables = bundle.get("tables") or {}
+    return (
+        {
+            "feature_version": bundle.get("feature_version"),
+            "spec_version": bundle.get("spec_version") or fapi.SPEC_VERSION,
+            "qc_calls": int(bundle.get("qc_calls") or 0),
+            "features_execution_mode": bundle.get("features_execution_mode"),
+            "execution_modes": dict(bundle.get("execution_modes") or {}),
+            "tables": {name: int(len(frame)) for name, frame in sorted(tables.items())},
+            "provenance_sha256": index.get("feature_provenance_sha256"),
+            "artifacts": [
+                _rel(feature_dir / "features.v1.json", out_dir),
+                _rel(feature_dir / "feature_provenance.v1.json", out_dir),
+                _rel(feature_dir / "species_features.parquet", out_dir),
+                _rel(feature_dir / "path_features.parquet", out_dir),
+                _rel(feature_dir / "pair_features.parquet", out_dir),
+            ],
+        },
+        feature_dir,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage ML: admission of the dry-run chain in real-training mode
+# ---------------------------------------------------------------------------
+
+
+def _stage_ml(
+    out_dir: Path,
+    *,
+    evidence: Mapping[str, Any],
+    graph: Mapping[str, Any],
+    feature_dir: Path,
+) -> dict[str, Any]:
+    import pandas as pd
+
+    from rph_ml import admission as mladmission
+
+    observations = pd.DataFrame(
+        [
+            {"observation_id": str(item.get("observation_id"))}
+            for item in (evidence.get("observations") or [])
+            if isinstance(item, Mapping) and item.get("observation_id")
+        ]
+    )
+    report = mladmission.build_admission_report(
+        observations,
+        feature_dir,
+        training_mode="real",
+        label_evidence=evidence,
+    )
+    report_path = mladmission.write_admission_report(report, Path(out_dir) / "ml")
+
+    # Feature-gate probe: join the F path rows through the documented admission
+    # join keys (the F path table is keyed by the elementary-step id) and let the
+    # frozen A5 gate decide.  No label and no feature value is fabricated here.
+    probe_result: dict[str, Any] | None = None
+    steps = [step for step in (graph.get("steps") or []) if isinstance(step, Mapping)]
+    if steps:
+        inputs = mladmission.resolve_admission_inputs(feature_dir)
+        probe = mladmission.feature_admission(
+            {"observation_id": str(steps[0].get("step_id"))},
+            inputs.tables,
+            inputs.asset_provenance,
+            require_real=True,
+        )
+        probe_result = {
+            "probe": "F path rows (elementary-step keyed) against the A5 real-data gate",
+            "execution_mode": probe.get("execution_mode"),
+            "derivation": probe.get("derivation"),
+            "n_joined_rows": probe.get("n_joined_rows"),
+            "n_ok_rows": probe.get("n_ok_rows"),
+            "reasons": list(probe.get("reasons") or []),
+            "verdict": "refused" if probe.get("reasons") else "admitted",
+        }
+
+    dry_run_refused = bool(
+        probe_result is not None
+        and probe_result["verdict"] == "refused"
+        and "execution_mode_not_real" in probe_result["reasons"]
+    )
+    summary = dict(report.get("summary") or {})
+    modes = dict(report.get("execution_modes") or {})
+    return {
+        "training_mode": report.get("training_mode"),
+        "real_training_eligible": bool(report.get("real_training_eligible")),
+        "summary": summary,
+        "execution_modes": modes,
+        "label_evidence": {
+            "source": "rph_e.observation_evidence.v1",
+            "n_entries": len(evidence.get("observations") or []),
+        },
+        "feature_gate": probe_result,
+        "verdict": (
+            "dry_run_not_trainable"
+            if (summary.get("n_admitted") == 0 and dry_run_refused)
+            else "inspect_admission_report"
+        ),
+        "artifact": _rel(report_path, out_dir),
+    }
+
+
+# ---------------------------------------------------------------------------
+# dry-run command
+# ---------------------------------------------------------------------------
+
+
+def _run_dry_run(args: argparse.Namespace) -> int:
+    # --force may remove the previous run only once the inputs are known good.
+    inputs, out_dir = _validate_then_prepare(
+        lambda: {
+            "record_path": _resolve_record(args.record),
+            "resources": _parse_resources(args.resources),
+        },
+        _resolve_out(args, "dry-run"),
+        force=bool(args.force),
+    )
+    record_path = inputs["record_path"]
+
+    e_block = _stage_e(out_dir)
+    p_block, graph = _stage_p(out_dir, record_path)
+    c_block, asset_file = _stage_c(
+        out_dir, graph, level=args.level, resources=inputs["resources"]
+    )
+    f_block, feature_dir = _stage_f(out_dir, graph, asset_file)
+    evidence = json.loads(
+        (out_dir / "e" / "observation_evidence.v1.json").read_text(encoding="utf-8")
+    )
+    ml_block = _stage_ml(out_dir, evidence=evidence, graph=graph, feature_dir=feature_dir)
+
+    artifacts = _artifact_check(out_dir, DRY_RUN_ARTIFACTS)
+    zip_archives = sorted(path.as_posix() for path in out_dir.rglob("*.zip"))
+    checks = {
+        "executor": c_block["run"]["executor"],
+        "dry_run_executor": c_block["run"]["executor"] == "dry_run",
+        "assets_all_dry_run": c_block["assets"]["execution_modes"] == ["dry_run"],
+        "features_dry_run": f_block["features_execution_mode"] == "dry_run",
+        "real_qc_launched": False,
+        "qc_calls": f_block["qc_calls"],
+        "zip_archives": len(zip_archives),
+        "real_training_eligible": ml_block["real_training_eligible"],
+    }
+    summary = {
+        "schema_version": SCHEMA_FLOW_SUMMARY,
+        "command": "dry-run",
+        "ok": True,
+        "execution_mode": "dry_run",
+        "level": args.level,
+        "fixtures": {
+            "e": list(E_FIXTURES),
+            "p_record": _rel(record_path, PROJECT_ROOT),
+        },
+        "stages": {"e": e_block, "p": p_block, "c": c_block, "f": f_block, "ml": ml_block},
+        "checks": checks,
+        "artifacts": artifacts,
+    }
+    _write_json(out_dir / FILE_FLOW_SUMMARY, summary)
+    print(f"rph-flow: dry-run artifacts -> {out_dir}", file=sys.stderr)
+    _emit(summary)
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------------------
+# real-check command
+# ---------------------------------------------------------------------------
+
+
+def _real_check_graph_source(args: argparse.Namespace) -> dict[str, Any]:
+    """Locate and validate the graph input without touching the output directory.
+
+    ``--graph`` and ``--flow-dir`` are read-only inputs, so their file is parsed
+    here and a malformed graph is rejected before ``--force`` can remove the
+    previous run.  The record-fixture fallback only needs its record file to
+    exist and parse here: building that graph runs the P stage, which writes
+    below the output directory and therefore happens after it is prepared.
+    """
+
+    if args.graph:
+        path = Path(args.graph).expanduser()
+        if not path.is_file():
+            raise FlowError(
+                f"--graph file not found: {path}",
+                code="missing_graph",
+                exit_code=EXIT_INPUT_ERROR,
+            )
+        return {"kind": "graph_file", "path": path, "graph": _load_graph(path)}
+    if args.flow_dir:
+        flow_dir = Path(args.flow_dir).expanduser()
+        for candidate in (
+            flow_dir / "p" / "reaction_graph.v1.json",
+            flow_dir / "p" / "reaction_graph.json",
+        ):
+            if candidate.is_file():
+                return {
+                    "kind": "flow_dir",
+                    "path": candidate,
+                    "graph": _load_graph(candidate),
+                }
+        raise FlowError(
+            f"--flow-dir {flow_dir} has no p/reaction_graph.v1.json (run "
+            "'rph-flow dry-run --out <dir>' first)",
+            code="missing_graph",
+            exit_code=EXIT_INPUT_ERROR,
+        )
+    record_path = _resolve_record(args.record)
+    return {"kind": "record_fixture", "path": record_path, "graph": None}
+
+
+def _real_check_graph(
+    source: Mapping[str, Any], out_dir: Path
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Finish the graph input of ``real-check`` now that the output dir exists."""
+
+    path = Path(source["path"])
+    if source["graph"] is not None:
+        return dict(source["graph"]), {
+            "kind": source["kind"],
+            "path": _rel(path, PROJECT_ROOT),
+        }
+    _p_block, graph = _stage_p(out_dir, path)
+    return graph, {"kind": "record_fixture", "path": _rel(path, PROJECT_ROOT)}
+
+
+def _identity_preflight(obligations: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Rule A4 admission check; reuses the real executor's frozen gate function."""
+
+    from rph_core.v5.planning.executor import IdentityUnresolved, _resolved_identity
+
+    refused: list[dict[str, Any]] = []
+    for obligation in obligations:
+        try:
+            _resolved_identity(obligation)
+        except IdentityUnresolved:
+            missing = [
+                name for name in ("charge", "multiplicity") if obligation.get(name) is None
+            ]
+            refused.append(
+                {
+                    "obligation_id": obligation.get("obligation_id"),
+                    "job_key": obligation.get("job_key"),
+                    "job_type": obligation.get("job_type"),
+                    "reason": "identity_unresolved",
+                    "missing": missing,
+                }
+            )
+    return {
+        "rule": "A4",
+        "checked": len(obligations),
+        "resolved": len(obligations) - len(refused),
+        "refused": refused,
+        "eligible": not refused,
+    }
+
+
+def _integrity_a2_block(report: Mapping[str, Any] | None) -> dict[str, Any]:
+    if report is None:
+        return {
+            "checked": 0,
+            "reason": "run_not_started",
+            "enforced_at": "dispatch (A2) and verify_run_integrity (A2/A7)",
+        }
+    error_codes: dict[str, int] = {}
+    for error in report.get("errors") or []:
+        code = str(error.get("code") or "unknown")
+        error_codes[code] = error_codes.get(code, 0) + 1
+    return {
+        "checked": int(report.get("checked") or 0),
+        "ok": bool(report.get("ok")),
+        "summary": dict(report.get("summary") or {}),
+        "errors": len(report.get("errors") or []),
+        "error_codes": {key: error_codes[key] for key in sorted(error_codes)},
+    }
+
+
+def _integrity_a3_block(report: Mapping[str, Any] | None) -> dict[str, Any]:
+    if report is None:
+        return {
+            "checked": 0,
+            "reason": "run_not_started",
+            "enforced_at": "dispatch (D-017/D-044)",
+        }
+    assets = [asset for asset in (report.get("assets") or []) if isinstance(asset, Mapping)]
+    declared = sum(1 for asset in assets if asset.get("input_fingerprint"))
+    return {
+        "checked": len(assets),
+        "input_fingerprints_declared": declared,
+        "input_fingerprints_missing": len(assets) - declared,
+        "enforced_at": "dispatch (D-017/D-044); reuse gate refuses changed or missing fingerprints",
+    }
+
+
+def _run_real_check(args: argparse.Namespace) -> int:
+    from rph_core.v5 import contracts as v5contracts
+    from rph_core.v5.planning import api as capi
+
+    # --force may remove the previous run only once the inputs are known good.
+    inputs, out_dir = _validate_then_prepare(
+        lambda: {
+            "graph_source": _real_check_graph_source(args),
+            "resources": _parse_resources(args.resources) if args.execute else None,
+        },
+        _resolve_out(args, "real-check"),
+        force=bool(args.force),
+        keep=("runs",) if args.resume else (),
+    )
+    graph, graph_source = _real_check_graph(inputs["graph_source"], out_dir)
+
+    profile = capi.load_profile(args.level)
+    obligations = capi.plan_jobs(graph, profile)
+    admission = _identity_preflight(obligations)
+
+    run_dir = (
+        Path(args.run_dir).expanduser()
+        if args.run_dir
+        else out_dir / "runs" / str(args.level)
+    )
+    asset_path = run_dir / v5contracts.FILE_QC_ASSET
+    pre_integrity = capi.verify_run_integrity(run_dir) if asset_path.is_file() else None
+
+    executed = False
+    run_block: dict[str, Any] | None = None
+    skip_reason: str | None = None
+    integrity_report: Mapping[str, Any] | None = pre_integrity
+    if args.execute:
+        if not admission["eligible"]:
+            # Rule A4 is an admission gate, not a warning: a refused system is
+            # not dispatched.  This keeps a "check" command from launching real
+            # QC for chemistry whose electronic state is unresolved (D-040).
+            skip_reason = (
+                "rule A4 refused at least one obligation; nothing was dispatched"
+            )
+        else:
+            executed = True
+            result = capi.run_pending(
+                obligations,
+                inputs["resources"],
+                out_dir=run_dir,
+                graph=graph,
+                executor={"kind": "qc"},
+                resume=bool(args.resume),
+            )
+            counts = dict(result.get("counts") or {})
+            run_block = {
+                "executor": result.get("executor"),
+                "status": result.get("status"),
+                "counts": counts,
+                "failures": [
+                    {
+                        "obligation_id": item.get("obligation_id"),
+                        "job_type": item.get("job_type"),
+                        "reason": item.get("reason"),
+                    }
+                    for item in (result.get("failures") or [])
+                    if isinstance(item, Mapping)
+                ],
+            }
+            if asset_path.is_file():
+                integrity_report = capi.verify_run_integrity(run_dir)
+
+    integrity_path: str | None = None
+    if integrity_report is not None:
+        _write_json(out_dir / FILE_INTEGRITY_REPORT, integrity_report)
+        integrity_path = FILE_INTEGRITY_REPORT
+
+    a4 = admission
+    a2 = _integrity_a2_block(integrity_report)
+    a3 = _integrity_a3_block(integrity_report)
+
+    if not obligations:
+        verdict = "no_obligations"
+        exit_code = EXIT_PARTIAL
+    elif a4["refused"]:
+        verdict = "refused"
+        exit_code = EXIT_PARTIAL
+    elif args.execute and (run_block or {}).get("status") != "complete":
+        verdict = "run_" + str((run_block or {}).get("status") or "unknown")
+        exit_code = EXIT_PARTIAL
+    elif integrity_report is not None and not integrity_report.get("ok"):
+        verdict = "integrity_error"
+        exit_code = EXIT_INTEGRITY_ERROR
+    elif args.execute:
+        verdict = "admitted"
+        exit_code = EXIT_OK
+    else:
+        verdict = "admitted_preflight"
+        exit_code = EXIT_OK
+
+    refusal_reasons: dict[str, int] = {}
+    for item in a4["refused"]:
+        key = str(item.get("reason") or "unknown")
+        refusal_reasons[key] = refusal_reasons.get(key, 0) + 1
+    dispatch_admission = {
+        "schema_version": SCHEMA_DISPATCH_ADMISSION,
+        "level": profile.get("level"),
+        "profile_id": profile.get("profile_id"),
+        "graph": {
+            "schema_version": graph.get("schema_version"),
+            "graph_id": graph.get("graph_id"),
+            "content_hash": graph.get("content_hash"),
+            "source": graph_source,
+        },
+        "plan": {
+            "obligations": len(obligations),
+            "job_type_counts": _job_type_counts(obligations),
+        },
+        "a4": a4,
+        "a2": a2,
+        "a3": a3,
+        "refusal_reasons": {key: refusal_reasons[key] for key in sorted(refusal_reasons)},
+        "execute_requested": bool(args.execute),
+        "executed": executed,
+        "execute_skipped_reason": skip_reason,
+        "verdict": verdict,
+        "dispatch_gate": (
+            "run_pending(executor=qc) mints frozen launch permits only inside "
+            "RealExecutor.execute, after the rule-A4 gate; nothing is dispatched here"
+        ),
+    }
+    dispatch_path = _write_json(out_dir / FILE_DISPATCH_ADMISSION, dispatch_admission)
+
+    summary = {
+        "schema_version": SCHEMA_FLOW_SUMMARY,
+        "command": "real-check",
+        "ok": exit_code == EXIT_OK,
+        "level": profile.get("level"),
+        "graph": dispatch_admission["graph"],
+        "plan": dispatch_admission["plan"],
+        "admission_report": dispatch_admission,
+        "execute": {
+            "requested": bool(args.execute),
+            "performed": executed,
+            "skipped_reason": skip_reason,
+            "run": run_block,
+        },
+        "integrity_report": (
+            {
+                "schema_version": integrity_report.get("schema_version"),
+                "ok": bool(integrity_report.get("ok")),
+                "checked": int(integrity_report.get("checked") or 0),
+                "summary": dict(integrity_report.get("summary") or {}),
+                "error_codes": dict(a2.get("error_codes") or {}),
+                "artifact": integrity_path,
+            }
+            if integrity_report is not None
+            else None
+        ),
+        "verdict": verdict,
+        "artifacts": [FILE_DISPATCH_ADMISSION]
+        + ([FILE_INTEGRITY_REPORT] if integrity_path else []),
+    }
+    _write_json(out_dir / FILE_FLOW_SUMMARY, summary)
+    print(f"rph-flow: real-check artifacts -> {out_dir}", file=sys.stderr)
+    _emit(summary)
+    return exit_code
+
+
+# ---------------------------------------------------------------------------
+# verify command
+# ---------------------------------------------------------------------------
+
+
+def _run_verify(args: argparse.Namespace) -> int:
+    from rph_core.v5.planning import api as capi
+
+    run_dir = Path(args.run).expanduser()
+    report = capi.verify_run_integrity(run_dir)
+    error_codes: dict[str, int] = {}
+    for error in report.get("errors") or []:
+        code = str(error.get("code") or "unknown")
+        error_codes[code] = error_codes.get(code, 0) + 1
+    ok = bool(report.get("ok"))
+    summary = {
+        "schema_version": SCHEMA_FLOW_SUMMARY,
+        "command": "verify",
+        "ok": ok,
+        "run_dir": _rel(run_dir),
+        "verdict": "verified" if ok else "integrity_error",
+        "integrity_report": {
+            "schema_version": report.get("schema_version"),
+            "ok": ok,
+            "checked": int(report.get("checked") or 0),
+            "summary": dict(report.get("summary") or {}),
+            "errors": [
+                {
+                    "code": item.get("code"),
+                    "asset_id": item.get("asset_id"),
+                    "message": item.get("message"),
+                }
+                for item in (report.get("errors") or [])
+            ],
+            "warnings": [
+                {
+                    "code": item.get("code"),
+                    "asset_id": item.get("asset_id"),
+                }
+                for item in (report.get("warnings") or [])
+            ],
+            "error_codes": {key: error_codes[key] for key in sorted(error_codes)},
+        },
+    }
+    if args.out:
+        out_dir = _prepare_out_dir(
+            _resolve_out(args, "verify"), force=bool(args.force)
+        )
+        report_path = _write_json(out_dir / FILE_INTEGRITY_REPORT, report)
+        summary["artifacts"] = [_rel(report_path, out_dir)]
+        _write_json(out_dir / FILE_FLOW_SUMMARY, summary)
+    _emit(summary)
+    return EXIT_OK if ok else EXIT_INTEGRITY_ERROR
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--out",
+        default=None,
+        help=(
+            "output directory (default: .v5_local/rph-flow/<command>; the "
+            "directory is never written outside this argument)"
+        ),
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace the rph-flow artifacts already present in --out",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="rph-flow",
+        description=(
+            "RPH round-3 vertical closed loop: dry-run E->P->C->F->ML, "
+            "real-compute admission check, run integrity verification"
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    dry_run = subparsers.add_parser(
+        "dry-run",
+        help="deterministic in-process E->P->C->F->ML closed loop (no QC, no ZIP)",
+    )
+    _add_common_arguments(dry_run)
+    dry_run.add_argument(
+        "--level",
+        default=DEFAULT_LEVEL,
+        help=f"V5 theory level for the dry-run plan (default {DEFAULT_LEVEL})",
+    )
+    dry_run.add_argument(
+        "--record",
+        default=None,
+        help=(
+            "frozen RPH-P reaction record for the P->C->F->ML segment "
+            "(default: tests/rph_p_fixtures/record_direct_predict.json)"
+        ),
+    )
+    dry_run.add_argument(
+        "--resources",
+        default=None,
+        help="resources JSON file or inline JSON object for the dry-run executor",
+    )
+    dry_run.set_defaults(handler=_run_dry_run)
+
+    real_check = subparsers.add_parser(
+        "real-check",
+        help="qc.plan -> A2/A3/A4 admission -> optional qc.run -> integrity report",
+    )
+    _add_common_arguments(real_check)
+    real_check.add_argument(
+        "--level",
+        default=DEFAULT_LEVEL,
+        help=f"V5 theory level to plan (default {DEFAULT_LEVEL})",
+    )
+    real_check.add_argument("--graph", default=None, help="reaction_graph.v1.json")
+    real_check.add_argument(
+        "--flow-dir",
+        default=None,
+        help="output directory of a previous 'dry-run' (uses its p/reaction_graph)",
+    )
+    real_check.add_argument(
+        "--record",
+        default=None,
+        help="frozen RPH-P record used when no --graph/--flow-dir is given",
+    )
+    real_check.add_argument(
+        "--run-dir",
+        default=None,
+        help="existing run directory to check (default: <out>/runs/<level>)",
+    )
+    real_check.add_argument(
+        "--execute",
+        action="store_true",
+        help=(
+            "dispatch admitted obligations through qc.run (real QC, behind the "
+            "frozen launch-permit brake); without it the command stops at the "
+            "admission boundary and launches nothing"
+        ),
+    )
+    real_check.add_argument(
+        "--resume",
+        action="store_true",
+        help="with --execute: reuse verifiable assets and retry pending ones",
+    )
+    real_check.add_argument(
+        "--resources",
+        default=None,
+        help="resources JSON file or inline JSON object for the real executor",
+    )
+    real_check.set_defaults(handler=_run_real_check)
+
+    verify = subparsers.add_parser(
+        "verify", help="verify_run_integrity over an existing run directory"
+    )
+    verify.add_argument("--run", required=True, help="run directory to verify")
+    verify.add_argument(
+        "--out",
+        default=None,
+        help="optional directory to write integrity_report.v1.json into",
+    )
+    verify.add_argument(
+        "--force",
+        action="store_true",
+        help="replace the rph-flow reports already present in --out",
+    )
+    verify.set_defaults(handler=_run_verify)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    command = getattr(args, "command", None)
+    # Rule C-3: a root owned by a live rph-serve is off limits; the guard only
+    # inspects the output paths (the domain CLIs do the same in their main()).
+    from rph_core.utils.write_guard import WriteForbidden, guard_cli_writes, guard_write_path
+
+    try:
+        guard_cli_writes(args, tool="rph-flow")
+        if command == "real-check" and bool(getattr(args, "execute", False)):
+            if getattr(args, "run_dir", None):
+                # ``real-check --execute`` rewrites the run directory it is given.
+                guard_write_path(args.run_dir, tool="rph-flow", what="--run-dir (--execute)")
+        return int(args.handler(args))
+    except WriteForbidden as exc:
+        _emit_error(command, exc.code, str(exc))
+        return EXIT_INPUT_ERROR
+    except FlowError as exc:
+        _emit_error(command, exc.code, str(exc))
+        return exc.exit_code
+    except (ValueError, OSError, KeyError) as exc:
+        _emit_error(command, "invalid_input", f"{type(exc).__name__}: {exc}")
+        return EXIT_INPUT_ERROR
+    except Exception as exc:  # noqa: BLE001 - one CLI must not traceback on a stage failure
+        _emit_error(command, "stage_failed", f"{type(exc).__name__}: {exc}")
+        return EXIT_PARTIAL
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

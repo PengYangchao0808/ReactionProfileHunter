@@ -14,7 +14,26 @@ from unittest.mock import patch
 import pytest
 
 from rph_core.utils import avgflow_interface, qc_jobs
+from rph_core.utils.launch_guard import mint_qc_permit
 from rph_core.v5 import contracts
+
+#: The launch site guarded for a direct call in these unit tests; the real
+#: executor mints the same ``qc`` permit while it dispatches the obligation.
+_AVGFLOW_GENERATE_SITE = "utils.avgflow_interface.generate_raw_ensemble"
+
+
+def _generate_raw_ensemble(**kwargs):
+    """Call the AvgFlow launch boundary under a scoped qc permit (D-5)."""
+
+    with mint_qc_permit(
+        site=_AVGFLOW_GENERATE_SITE,
+        run_id="run-test",
+        obligation_id="ob-test",
+        job_key="job-test",
+        attempt=1,
+        execution_mode="real",
+    ):
+        return avgflow_interface.generate_raw_ensemble(**kwargs)
 
 
 def _config(tmp_path: Path, *, enabled: bool = True, generation_config: Path | None = None) -> dict:
@@ -145,7 +164,7 @@ def test_generate_raw_ensemble_builds_the_full_request(tmp_path: Path) -> None:
         return _fake_completed(command, stdout="ok\n")
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
-        payload = avgflow_interface.generate_raw_ensemble(
+        payload = _generate_raw_ensemble(
             species=species,
             obligation=obligation,
             options=options,
@@ -225,7 +244,7 @@ def test_raw_hash_mismatch_forces_regeneration(tmp_path: Path) -> None:
         return _fake_completed(command)
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
-        payload = avgflow_interface.generate_raw_ensemble(
+        payload = _generate_raw_ensemble(
             species=species,
             obligation=obligation,
             options=options,
@@ -248,7 +267,7 @@ def test_launcher_exit_codes_are_preserved(tmp_path: Path, returncode: int, expe
         return_value=_fake_completed(["launcher"], returncode=returncode, stderr="boom"),
     ):
         with pytest.raises(avgflow_interface.AvgFlowError) as exc:
-            avgflow_interface.generate_raw_ensemble(
+            _generate_raw_ensemble(
                 species=species,
                 obligation=obligation,
                 options=options,
@@ -278,7 +297,7 @@ def test_symbol_mismatch_fails_loud(tmp_path: Path) -> None:
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
         with pytest.raises(avgflow_interface.AvgFlowError) as exc:
-            avgflow_interface.generate_raw_ensemble(
+            _generate_raw_ensemble(
                 species=species,
                 obligation=obligation,
                 options=options,
@@ -309,7 +328,7 @@ def test_incomplete_generation_fails_loud(tmp_path: Path) -> None:
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
         with pytest.raises(avgflow_interface.AvgFlowError) as exc:
-            avgflow_interface.generate_raw_ensemble(
+            _generate_raw_ensemble(
                 species=species,
                 obligation=obligation,
                 options=options,
@@ -385,7 +404,7 @@ def test_changed_generation_config_invalidates_reuse(tmp_path: Path) -> None:
         return _fake_completed(command)
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=first_run):
-        first = avgflow_interface.generate_raw_ensemble(
+        first = _generate_raw_ensemble(
             species=species,
             obligation=obligation,
             options=options,
@@ -411,7 +430,7 @@ def test_changed_generation_config_invalidates_reuse(tmp_path: Path) -> None:
         return _fake_completed(command)
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=second_run):
-        second = avgflow_interface.generate_raw_ensemble(
+        second = _generate_raw_ensemble(
             species=species,
             obligation=obligation,
             options=options,
@@ -451,7 +470,7 @@ def test_adaptive_target_mode_passes_target_and_exposes_accepted(tmp_path: Path)
         return _fake_completed(command, stdout="ok\n")
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
-        payload = avgflow_interface.generate_raw_ensemble(
+        payload = _generate_raw_ensemble(
             species=species,
             obligation=obligation,
             options=options,
@@ -495,7 +514,7 @@ def test_adaptive_low_yield_fails_with_exit_14(tmp_path: Path) -> None:
 
     with patch.object(avgflow_interface.subprocess, "run", side_effect=fake_run):
         with pytest.raises(avgflow_interface.AvgFlowError) as exc:
-            avgflow_interface.generate_raw_ensemble(
+            _generate_raw_ensemble(
                 species=species,
                 obligation=obligation,
                 options=options,

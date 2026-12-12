@@ -152,7 +152,10 @@ def test_failed_primary_retries_the_next_peak_frames(
     assert calls[1].name == "frame_01"
     assert calls[1].parent.name == "seed_sweep"
     fallback = outcome.evidence["ts_seed_fallback"]
-    assert fallback["policy"] == "scan_frame_sweep"
+    # The policy names the whole fallback chain, not the branch that succeeded:
+    # the frame sweep is followed by the prior-level TS, so a sweep win still
+    # records ``+prior_ts``.
+    assert fallback["policy"] == "scan_frame_sweep+prior_ts"
     assert fallback["selected"] == "best_conformer_surface_scan_abc.003.xyz"
     assert len(fallback["attempts"]) == 1
     assert fallback["attempts"][0]["frame"] == "best_conformer_surface_scan_abc.003.xyz"

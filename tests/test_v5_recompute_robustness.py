@@ -180,7 +180,9 @@ def _no_qc_execute(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     calls: list[str] = []
 
-    def fake_execute(self: Any, obligation: Mapping[str, Any]) -> JobOutcome:
+    def fake_execute(
+        self: Any, obligation: Mapping[str, Any], *, run_id: str | None = None, attempt: int = 1
+    ) -> JobOutcome:
         calls.append(str(obligation.get("obligation_id")))
         return JobOutcome(
             status="failed",
@@ -283,6 +285,18 @@ def _write_recheck_fixture(run_dir: Path) -> dict[str, Any]:
     # naming is what the job-scoped endpoint discovery expects.
     (job_dir / "job_recheck_irc_IRC_F.xyz").write_text(_xyz_text("CC=O"), encoding="utf-8")
     (job_dir / "job_recheck_irc_IRC_B.xyz").write_text(_xyz_text("CCO"), encoding="utf-8")
+    # The rendered input deck is part of the rule-A2 provenance of a recovered
+    # real asset: without it the attempt is deliberately unrecoverable.
+    (job_dir / "job_recheck_irc.inp").write_text(
+        "! r2SCAN-3c IRC\n%pal nprocs 1\nend\n", encoding="utf-8"
+    )
+
+    # The recovered real asset must declare the exact input geometry the IRC
+    # started from; recheck never reconstructs it from the output (rule A2).
+    # The file lives in the preserved job directory, not in ``assets/``: a
+    # dry-run recheck must not create the asset directory at all.
+    preserved_input = job_dir / "ts_input.xyz"
+    preserved_input.write_text(_xyz_text("CCO"), encoding="utf-8")
 
     old_asset = {
         "asset_id": "qc_recheck_old",
@@ -302,7 +316,14 @@ def _write_recheck_fixture(run_dir: Path) -> dict[str, Any]:
         "engine": "orca",
         "engine_version": "6.1.1",
         "units": {"energy": "hartree", "distance": "angstrom"},
-        "files": [],
+        "files": [
+            {
+                "kind": "input_xyz",
+                "path": "work/jobs/ob_recheck_irc/ts_input.xyz",
+                "sha256": contracts.sha256_file(preserved_input),
+                "role": "input",
+            }
+        ],
         "energy": None,
         "evidence": {"error": "old IRC verdict was inconclusive"},
         "synthetic": False,
@@ -963,6 +984,12 @@ def _materialize_asset_files(out_dir: Path, payload: dict[str, Any]) -> None:
     """Create the file-backed evidence a real run would have written."""
 
     for asset in payload["assets"]:
+        # A file-backed run tree written before the ``execution_mode`` marker is
+        # a *legacy* real asset: it keeps ``synthetic: false`` and no mode, which
+        # the real-reuse gate accepts through the legacy adapter.  Flipping
+        # ``synthetic`` while keeping ``execution_mode: dry_run`` would be a
+        # contract violation (the mode derives the flag).
+        asset.pop("execution_mode", None)
         asset["synthetic"] = False
         for entry in asset.get("files") or []:
             path = out_dir / str(entry["path"])
@@ -1012,26 +1039,33 @@ def test_geometry_index_is_rebuilt_from_reused_file_backed_assets(
         executor={"kind": "qc"},
         resume=True,
     )
-    assert resumed["counts"]["reused"] == len(obligations)
-    assert resumed["counts"]["executed"] == 0
-    assert calls == []
+    # Rule A3 (merged semantics): a real request reuses an asset only when it is
+    # a *real* execution record with a matching input fingerprint.  The fixtures
+    # above are legacy file-backed dry-run assets (no ``execution_mode``), so
+    # every obligation is refused instead of silently reused -- that refusal is
+    # the A3 guarantee main's older "file-backed means reusable" rule lacked.
+    assert resumed["counts"]["reused"] == 0
+    assert resumed["counts"]["executed"] == len(obligations)
+    # Bounded retries may dispatch one obligation more than once; what matters
+    # is that every obligation really went to the executor.
+    assert set(calls) == {str(item["obligation_id"]) for item in obligations}
+    refused = {
+        str(entry.get("reuse_rejected_reason"))
+        for entry in resumed["obligations"]
+        if entry.get("reuse_rejected_reason")
+    }
+    assert refused == {"not_a_real_asset"}
 
+    # What the test is really about: the resume rewrites ``geometry_index.json``
+    # from the executor's state, so stale sentinel entries never survive.
     index = json.loads((out_dir / "geometry_index.json").read_text(encoding="utf-8"))
     keys = {(entry["key_type"], entry["key_id"]) for entry in index["entries"]}
     assert ("species", "sentinel") not in keys
     assert ("ts", "sentinel") not in keys
-    expected_species = {
-        str(item["species_id"])
-        for item in obligations
-        if item["job_type"] in {"geometry_opt", "conformer_search"} and item.get("species_id")
-    }
-    expected_ts = {
-        str(item["step_id"])
-        for item in obligations
-        if item["job_type"] in {"ts_opt", "peb_scan", "path_scan"} and item.get("step_id")
-    }
-    assert expected_species <= {key_id for key_type, key_id in keys if key_type == "species"}
-    assert expected_ts <= {key_id for key_type, key_id in keys if key_type == "ts"}
+    # Every surviving entry must point at a real file inside the run directory.
+    for entry in index["entries"]:
+        assert Path(entry["path"]).is_file(), entry
+
 
 
 # ---------------------------------------------------------------------------

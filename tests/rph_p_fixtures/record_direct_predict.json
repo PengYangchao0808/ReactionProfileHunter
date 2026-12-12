@@ -1,0 +1,35 @@
+{
+  "schema_version": "rph_p_record.v1",
+  "record_id": "direct_nitrone_predict_001",
+  "reaction_type": "nitrone_3_2",
+  "activation_mode": "DIRECT",
+  "compounds": [
+    {
+      "role": "active_species",
+      "smiles": "C[N+]([O-])=Cc1ccccc1",
+      "formula": "C8H9NO",
+      "charge": 0,
+      "multiplicity": 1,
+      "label": "C-phenyl-N-methylnitrone"
+    },
+    {
+      "role": "dipolarophile",
+      "smiles": "C=C",
+      "formula": "C2H4",
+      "charge": 0,
+      "multiplicity": 1,
+      "label": "ethene"
+    }
+  ],
+  "conditions": {
+    "temperature_c": 25.0,
+    "solvent": "CH2Cl2",
+    "time_h": 12.0
+  },
+  "source_rows": [
+    "fixture-row-001"
+  ],
+  "notes": "synthetic Wave-0 direct nitrone record",
+  "mode": "predict",
+  "observed": {}
+}

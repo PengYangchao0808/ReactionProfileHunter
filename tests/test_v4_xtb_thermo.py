@@ -4,6 +4,22 @@ from pathlib import Path
 import pytest
 
 from rph_core.steps.conformer_search import xtb_thermo
+from rph_core.utils.launch_guard import mint_qc_permit
+
+#: R2-2: the V4 xTB thermo runner is a registered launch site; the test must
+#: hold a qc launch permit exactly like the real execution path does.
+_XTB_THERMO_SITE = "steps.conformer_search.xtb_thermo.run_xtb_enso"
+
+
+def _permit():
+    return mint_qc_permit(
+        site=_XTB_THERMO_SITE,
+        run_id="pytest-run",
+        obligation_id="pytest-obligation",
+        job_key="pytest-job",
+        attempt=1,
+        execution_mode="real",
+    )
 
 
 def test_xtb_thermo_uses_configured_bhess_and_removes_oversized_stack(
@@ -26,16 +42,17 @@ def test_xtb_thermo_uses_configured_bhess_and_removes_oversized_stack(
     monkeypatch.setenv("OMP_STACKSIZE", "4G")
     monkeypatch.setattr(xtb_thermo.subprocess, "run", fake_run)
 
-    result = xtb_thermo.run_xtb_enso(
-        xtb_bin=Path("xtb"),
-        coord_file=coord,
-        output_dir=tmp_path / "run",
-        nproc=4,
-        gfn_level=1,
-        bhess_level="normal",
-        omp_stacksize=None,
-        max_scc_iterations=1000,
-    )
+    with _permit():
+        result = xtb_thermo.run_xtb_enso(
+            xtb_bin=Path("xtb"),
+            coord_file=coord,
+            output_dir=tmp_path / "run",
+            nproc=4,
+            gfn_level=1,
+            bhess_level="normal",
+            omp_stacksize=None,
+            max_scc_iterations=1000,
+        )
 
     assert result.success is True
     assert result.g_rrho_correction_hartree == 0.125
@@ -66,9 +83,10 @@ def test_xtb_thermo_rejects_inconsistent_energy_ledger(monkeypatch, tmp_path: Pa
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(xtb_thermo.subprocess, "run", fake_run)
-    result = xtb_thermo.run_xtb_enso(
-        Path("xtb"), coord, tmp_path / "run", ledger_tolerance_hartree=1.0e-7
-    )
+    with _permit():
+        result = xtb_thermo.run_xtb_enso(
+            Path("xtb"), coord, tmp_path / "run", ledger_tolerance_hartree=1.0e-7
+        )
 
     assert result.success is False
     assert result.g_rrho_correction_hartree is None
@@ -89,7 +107,8 @@ def test_xtb_thermo_rejects_non_finite_energy_ledger(monkeypatch, tmp_path: Path
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(xtb_thermo.subprocess, "run", fake_run)
-    result = xtb_thermo.run_xtb_enso(Path("xtb"), coord, tmp_path / "run")
+    with _permit():
+        result = xtb_thermo.run_xtb_enso(Path("xtb"), coord, tmp_path / "run")
 
     assert result.success is False
     assert result.g_rrho_correction_hartree is None

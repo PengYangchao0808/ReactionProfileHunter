@@ -33,6 +33,7 @@ directory.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import tempfile
 from datetime import datetime, timezone
@@ -42,6 +43,7 @@ from typing import Any, Mapping, Sequence
 from rph_core.utils import orca_interface
 from rph_core.v5 import contracts
 from rph_core.v5.planning import assets as asset_module
+from rph_core.v5.planning.assets import _sequence
 from rph_core.v5.planning.executor import (
     JobOutcome,
     build_real_asset,
@@ -57,6 +59,10 @@ _ASSET_FILENAME = contracts.FILE_QC_ASSET
 _RUN_MANIFEST_FILENAME = contracts.FILE_RUN_MANIFEST
 #: How far up the directory tree the reaction graph auto-discovery searches.
 _MAX_GRAPH_SEARCH_DEPTH = 6
+#: Attempt directory name of the rule-C2 per-attempt layout.
+_ATTEMPT_DIR_RE = re.compile(r"^attempt-(\d+)$")
+#: Input-deck suffixes the QC layer may have rendered for a preserved attempt.
+_DECK_SUFFIXES = (".inp", ".gjf", ".com")
 
 
 def _utc_stamp() -> str:
@@ -73,12 +79,6 @@ def _text(value: Any) -> str:
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
-
-
-def _sequence(value: Any) -> list[Any]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        return []
-    return list(value)
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +181,56 @@ def _latest_terminated_output(job_dir: Path) -> Path | None:
     return candidates[-1]
 
 
+def _candidate_job_dirs(run_dir: Path, obligation_id: str) -> list[Path]:
+    """Return the job directories to inspect for one obligation, newest first.
+
+    The rule-C2 layout is ``work/jobs/<obligation_id>/attempt-<n>/``; runs made
+    before the attempt-directory change kept everything in
+    ``work/jobs/<obligation_id>/`` directly, which stays readable as a legacy
+    fallback (historical runs are never rewritten).  Attempt directories are
+    ordered by their numeric attempt, not by mtime.
+    """
+
+    base = Path(run_dir) / "work" / "jobs" / obligation_id
+    if not base.is_dir():
+        return []
+    attempts: list[tuple[int, Path]] = []
+    for child in base.iterdir():
+        if not child.is_dir():
+            continue
+        match = _ATTEMPT_DIR_RE.match(child.name)
+        if match:
+            attempts.append((int(match.group(1)), child))
+    attempts.sort(key=lambda item: item[0], reverse=True)
+    return [path for _index, path in attempts] + [base]
+
+
+def _find_input_deck(job_dir: Path, out_file: Path) -> Path | None:
+    """Locate the rendered input deck that produced ``out_file``.
+
+    ORCA names the input file after the output base name
+    (``<base>.inp`` next to ``<base>.out``); when that exact file is gone the
+    newest rendered input file of the attempt directory is used instead.  The
+    deck is required for a rule-A2 real asset, so a missing deck makes the
+    finding unrecoverable rather than producing a done asset without provenance.
+    """
+
+    job_dir = Path(job_dir)
+    preferred = job_dir / f"{Path(out_file).stem}.inp"
+    if preferred.is_file():
+        return preferred
+    candidates = [
+        path
+        for suffix in _DECK_SUFFIXES
+        for path in job_dir.glob(f"*{suffix}")
+        if path.is_file()
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda path: (path.stat().st_mtime, path.name))
+    return candidates[-1]
+
+
 def _endpoint_sources(out_file: Path) -> list[Path]:
     """Resolve this attempt's endpoint files with the fixed ORCA discovery."""
 
@@ -221,7 +271,22 @@ def _attempt_number(payload: Mapping[str, Any], job_key: str) -> int:
     return highest + 1
 
 
-def _step_charge(graph: Mapping[str, Any], step_id: str) -> int:
+def _identity_opt(value: Any) -> int | None:
+    """Parse a preserved charge/spin, keeping an explicit null (identity null)."""
+
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return int(value)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _step_charge(graph: Mapping[str, Any], step_id: str) -> int | None:
+    """Total declared charge of a step's reactants (``None`` if any is unresolved)."""
+
     species = {
         _text(item.get("species_id")): item
         for item in _sequence(graph.get("species"))
@@ -240,10 +305,14 @@ def _step_charge(graph: Mapping[str, Any], step_id: str) -> int:
         ids = [str(item) for item in _sequence(_mapping(step).get("products"))]
     total = 0
     for species_id in ids:
-        try:
-            total += int(_mapping(species.get(species_id)).get("charge") or 0)
-        except (TypeError, ValueError):
+        payload = species.get(species_id)
+        if payload is None:
             continue
+        charge = _identity_opt(payload.get("charge"))
+        if charge is None:
+            # Identity null semantics: never silently sum a null charge as 0.
+            return None
+        total += charge
     return total
 
 
@@ -268,10 +337,19 @@ def _energy_payload(
         else:
             reference = "gas"
     return {
+        # Rule-A2 shape: the value plus what the number is (kind/reference/
+        # ensemble scope).  The legacy method/basis/hartree keys stay so the
+        # existing F reader keeps working until R3-5.
+        "value": float(hartree),
+        "unit": contracts.UNITS["energy_hartree"],
+        "kind": "electronic_energy",
+        "model_profile_ref": _text(old_asset.get("profile_id"))
+        or _text(old_asset.get("job_spec")),
+        "reference": reference,
+        "ensemble_scope": "single_conformer",
         "method": method,
         "basis": basis,
         "hartree": float(hartree),
-        "reference": reference,
     }
 
 
@@ -323,16 +401,24 @@ def _judge_asset(
         finding["reason"] = "asset_has_no_obligation_id"
         return finding
 
-    job_dir = Path(run_dir) / "work" / "jobs" / obligation_id
-    finding["job_dir"] = str(job_dir)
-    if not job_dir.is_dir():
+    job_dirs = _candidate_job_dirs(run_dir, obligation_id)
+    base_dir = Path(run_dir) / "work" / "jobs" / obligation_id
+    finding["job_dir"] = str(base_dir)
+    if not job_dirs:
         finding["reason"] = "job_directory_missing"
         return finding
 
-    out_file = _latest_terminated_output(job_dir)
-    if out_file is None:
+    job_dir: Path | None = None
+    out_file: Path | None = None
+    for candidate in job_dirs:
+        terminated = _latest_terminated_output(candidate)
+        if terminated is not None:
+            job_dir, out_file = candidate, terminated
+            break
+    if job_dir is None or out_file is None:
         finding["reason"] = "no_normally_terminated_output"
         return finding
+    finding["job_dir"] = str(job_dir)
     finding["irc_attempt"] = out_file.name
 
     sources = _endpoint_sources(out_file)
@@ -353,7 +439,16 @@ def _judge_asset(
         finding["reason"] = "asset_has_no_step_id"
         return finding
     job_options = dict(_mapping(old_asset.get("job_spec_options")))
-    charge = int(old_asset.get("charge") or _step_charge(graph, step_id))
+    # Identity null semantics: the preserved asset is authoritative when it
+    # declares an electronic state; otherwise the step's declared species decide.
+    stored_charge = _identity_opt(old_asset.get("charge"))
+    charge = stored_charge if stored_charge is not None else _step_charge(graph, step_id)
+    if charge is None:
+        finding["reason"] = (
+            "identity_unresolved: neither the old asset nor the step graph declares "
+            "a charge; the IRC endpoints cannot be re-judged"
+        )
+        return finding
     endpoints = identify_irc_endpoints(
         graph,
         step_id,
@@ -382,6 +477,18 @@ def _judge_asset(
     energy_hartree = last_scf_energy(out_file)
     if energy_hartree is None:
         finding["reason"] = f"judged output {out_file.name} records no FINAL SINGLE POINT ENERGY"
+        return finding
+    input_deck = _find_input_deck(job_dir, out_file)
+    if input_deck is None:
+        # Rule A2 / D-017: a done real asset must record the exact input deck;
+        # without it the preserved output cannot be turned into a verifiable asset.
+        finding["reason"] = "input_deck_missing_for_the_judged_attempt"
+        return finding
+    finding["input_deck"] = str(input_deck)
+    if _preserved_input(run_dir, old_asset) is None:
+        # The new asset must also declare the exact input geometry; recheck never
+        # reconstructs it from the output.
+        finding["reason"] = "preserved_input_geometry_missing"
         return finding
     energy = _energy_payload(old_asset, job_options, energy_hartree)
     if not energy["method"]:
@@ -424,6 +531,7 @@ def _build_new_asset(
     job_options = dict(_mapping(finding.get("job_options")))
     input_geometry = _preserved_input(run_dir, old_asset)
     out_file: Path = finding["out_file"]
+    input_deck = Path(str(finding.get("input_deck"))) if finding.get("input_deck") else None
     outcome = JobOutcome(
         status="done",
         job_type="irc",
@@ -435,8 +543,14 @@ def _build_new_asset(
         energy_hartree=finding["energy_hartree"],
         converged=True,
         orca_version=orca_interface.extract_orca_version_from_output(out_file),
-        charge=int(finding.get("charge") or 0),
-        multiplicity=int(old_asset.get("multiplicity") or 1),
+        charge=_identity_opt(finding.get("charge")),
+        multiplicity=_identity_opt(old_asset.get("multiplicity")),
+        # Rule A2 / D-017: the preserved rendered input deck and the normal
+        # termination record of the judged attempt are part of the new asset.
+        input_deck=input_deck,
+        job_directory=Path(str(finding.get("job_dir"))) if finding.get("job_dir") else None,
+        terminated_normally=True,
+        engine_status="complete",
     )
     outcome.evidence.update(
         {
@@ -486,8 +600,8 @@ def _build_new_asset(
         "pathway_id": old_asset.get("pathway_id"),
         "conformer_id": old_asset.get("conformer_id"),
         "job_options": job_options,
-        "charge": int(finding.get("charge") or 0),
-        "multiplicity": int(old_asset.get("multiplicity") or 1),
+        "charge": _identity_opt(finding.get("charge")),
+        "multiplicity": _identity_opt(old_asset.get("multiplicity")),
     }
     asset = build_real_asset(
         obligation=obligation,

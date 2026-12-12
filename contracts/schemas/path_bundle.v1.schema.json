@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:path_bundle.v1",
+  "title": "PathBundle",
+  "x-schema-id": "path_bundle.v1",
+  "x-extra-fields": "extensions",
+  "description": "PES2TS PathBundle field semantics (E:/Calculations/AI4S_ML_Studys/PES2TS/pes2ts_core/contracts/core.py, read-only reference; no PES2TS code is imported). Names and meanings are PES2TS's own: the wire literals `schema_name` and `schema_version` are the PES2TS contract literals, `path_bundle.v1` is the ACP schema id. A PathBundle is one executed scan path: ordered frames of N-atoms geometry in a fixed atom-map order, with channel-keyed energies in hartree. Unknown top-level fields are rejected except the namespaced `extensions` object, exactly as PES2TS validate_document does. NOT re-expressed here (enforced by the PES2TS validator): frame atom_map_ids equal the bundle atom_map_ids, lengths equal n_atoms, one element order across frames, and no mixed methods inside one energy channel. `status` is a path-usability classification of the ranking/validation pipeline; it is not a human review verdict and it is not mapped to the canonical validation axis by the crosswalk.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_name", "schema_version", "object_id", "created_at", "producer", "input_refs", "content_sha256", "status", "reaction_id", "case_id", "plan_id", "candidate_id", "execution_id", "acp_task_id", "atom_map_ids", "n_atoms", "energy_reference", "frames", "supersedes"],
+  "properties": {
+    "schema_name": {"const": "PathBundle", "description": "PES2TS contract object name."},
+    "schema_version": {"const": "pes2ts_contracts_v1", "description": "PES2TS contract version literal."},
+    "object_id": {"type": "string", "minLength": 1, "description": "Identity of this object (PES2TS builds it as `path:<execution_id>`)."},
+    "created_at": {"type": "string", "format": "date-time"},
+    "producer": {"type": "object", "additionalProperties": true, "description": "Producing component and version."},
+    "input_refs": {"type": "array", "description": "References to the inputs the object was derived from."},
+    "content_sha256": {"$ref": "#/$defs/Sha256Hex", "description": "PES2TS scientific-content digest (seal_document: excludes content_sha256, created_at, producer and generated_at). Its algorithm is PES2TS stable_json_dumps + SHA-256, which is NOT acp.canonical-json.v1; this protocol does not recompute or re-hash it."},
+    "status": {"$ref": "#/$defs/PathBundleStatus"},
+    "reaction_id": {"type": "string", "minLength": 1},
+    "case_id": {"type": "string", "minLength": 1},
+    "plan_id": {"type": "string", "minLength": 1},
+    "candidate_id": {"type": "string", "minLength": 1, "description": "Identifies the executed ScanPlan candidate."},
+    "execution_id": {"type": "string", "minLength": 1},
+    "acp_task_id": {"type": ["string", "null"], "description": "ACP task identity, or null when the path did not run through ACP."},
+    "atom_map_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true, "description": "Unique positive atom identities in map order; one per atom."},
+    "n_atoms": {"type": "integer", "minimum": 1},
+    "energy_reference": {"type": "string", "minLength": 1, "description": "Energy reference of the frames, for example absolute_hartree, relative_hartree, frame_zero_constrained_physical."},
+    "frames": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/PathFrame"},
+      "x-sequence-index": "frame_index",
+      "description": "Ordered frames; `frame_index` is the zero-based position in this array."
+    },
+    "supersedes": {"type": ["string", "null"], "description": "Object this bundle replaces, or null."},
+    "extensions": {"type": "object", "additionalProperties": true, "description": "Namespaced extension keys (for example `pes2ts.acp_method_provenance.v1`). The only unknown top-level field PES2TS accepts."}
+  },
+  "$defs": {
+    "Sha256Hex": {
+      "title": "Sha256Hex",
+      "description": "Lowercase hexadecimal SHA-256 digest: exactly 64 characters in [0-9a-f]. No `sha256:` prefix.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "PathBundleStatus": {
+      "title": "PathBundleStatus",
+      "description": "PES2TS PathBundle statuses: `unchecked` not yet classified, `usable` accepted as a seed source by ranking/validation, `unusable` rejected as a seed source, `needs_review` not decided.",
+      "type": "string",
+      "enum": ["unchecked", "usable", "unusable", "needs_review"]
+    },
+    "EnergyChannel": {
+      "title": "EnergyChannel",
+      "description": "One energy channel of a frame. `unit` is hartree; `method_id` identifies the method or is explicitly null (unknown).",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["value", "unit", "method_id"],
+      "properties": {
+        "value": {"type": "number", "description": "Energy value in hartree."},
+        "unit": {"const": "hartree"},
+        "method_id": {"type": ["string", "null"], "description": "Method identity, or null when the method is explicitly unknown."}
+      }
+    },
+    "PathFrame": {
+      "title": "PathFrame",
+      "description": "One frame of the path. The well-known keys are typed; producers may add more (for example geometry_ref, converged, target_coordinate, retry_history).",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["frame_id", "frame_index", "atom_map_ids", "elements", "geometry", "energies"],
+      "properties": {
+        "frame_id": {"type": "string", "minLength": 1, "description": "Non-empty frame identity, unique inside the bundle."},
+        "frame_index": {"type": "integer", "minimum": 0, "description": "Zero-based position of the frame in `frames`."},
+        "atom_map_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true, "description": "Atom identities in the same order for every frame."},
+        "elements": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Element symbol per atom, in map order."},
+        "geometry": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "N x 3 coordinates, one row per atom in map order."},
+        "energies": {"type": "object", "additionalProperties": {"anyOf": [{"$ref": "#/$defs/EnergyChannel"}, {"type": "null"}]}, "description": "Channel-keyed energies (for example scan_electronic, refined_electronic); a channel value may be null."},
+        "geometry_ref": {"type": ["string", "null"]},
+        "converged": {"type": ["boolean", "null"], "description": "Whether the optimizer converged for this frame; null when not reported."}
+      }
+    }
+  }
+}

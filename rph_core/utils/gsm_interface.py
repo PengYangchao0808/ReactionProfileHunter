@@ -34,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.utils.qc_models import GsmSearchSpec, QCJobResult
 from rph_core.utils.resource_utils import resolve_executable_config
 
@@ -232,6 +233,7 @@ def _run_process(
 ) -> tuple[int | None, bool, str]:
     """Run pyGSM in its own session; return ``(returncode, timed_out, error)``."""
 
+    require_launch_permit("utils.gsm_interface._run_process", "qc")
     env = dict(os.environ)
     env.update(
         {

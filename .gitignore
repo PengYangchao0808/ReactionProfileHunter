@@ -21,6 +21,10 @@ build/
 *.out
 !input.xyz
 
+# acp-qc-io kernel test fixtures: synthetic ORCA-shaped text (runbook T04-C)
+!packages/acp-qc-io/tests/fixtures/*.out
+!packages/acp-qc-io/tests/fixtures/*.xyz
+
 # 运行输出目录
 Output/
 rph_output/
@@ -32,6 +36,7 @@ test_ui_verify/rx_manual/
 *.gbw
 *.engrad
 *.hess
+!packages/acp-qc-io/tests/fixtures/*.hess
 *.trj
 *.xtboptok
 .xtboptok

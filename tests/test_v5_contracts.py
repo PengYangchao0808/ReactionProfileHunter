@@ -287,6 +287,155 @@ def test_qc_asset_synthetic_marker_must_be_boolean() -> None:
         c.validate_qc_asset(payload)
 
 
+# ---------------------------------------------------------------------------
+# Rule A2 increment (R3-4): real assets are strict, historical assets adapt
+# ---------------------------------------------------------------------------
+
+
+def _real_asset_payload() -> dict:
+    """A syntactically complete real asset (rule A2, decision D-020)."""
+
+    payload = _asset_payload()
+    asset = payload["assets"][0]
+    asset.update(
+        {
+            "execution_mode": "real",
+            "attempt": 1,
+            "synthetic": False,
+            "input_digest": "sha256:" + "1" * 64,
+            "output_digest": "sha256:" + "2" * 64,
+            "input_fingerprint": "sha256:" + "3" * 64,
+            "observed_engine_version": None,
+            "geometry_ref": "a" * 64,
+            "atom_order_ref": "sha256:" + "4" * 64,
+            "electronic_state": {"charge": 0, "multiplicity": 1},
+            "engine_reported": {
+                "terminated_normally": True,
+                "optimization_converged": True,
+                "n_imaginary": 0,
+            },
+            "energy": {
+                "value": -100.0,
+                "unit": "hartree",
+                "kind": "electronic_energy",
+                "model_profile_ref": "v5_L2_test",
+                "reference": "gas",
+                "ensemble_scope": "single_conformer",
+                "method": "r2SCAN-3c",
+                "basis": None,
+                "hartree": -100.0,
+            },
+            "files": [
+                {
+                    "artifact_ref": "qc_abc123:opt.xyz",
+                    "kind": "opt_xyz",
+                    "path": "assets/qc_abc123/opt.xyz",
+                    "sha256": "b" * 64,
+                    "size_bytes": 1234,
+                    "mime_type": "chemical/x-xyz",
+                    "role": "optimized",
+                }
+            ],
+        }
+    )
+    return payload
+
+
+def test_validate_qc_asset_accepts_complete_real_asset() -> None:
+    c.validate_qc_asset(_real_asset_payload())
+
+
+@pytest.mark.parametrize(
+    "missing_key",
+    (
+        "input_digest",
+        "output_digest",
+        "input_fingerprint",
+        "observed_engine_version",
+        "electronic_state",
+        "engine_reported",
+        "energy",
+        "geometry_ref",
+        "atom_order_ref",
+    ),
+)
+def test_validate_qc_asset_real_asset_requires_a2_fields(missing_key: str) -> None:
+    payload = _real_asset_payload()
+    payload["assets"][0].pop(missing_key)
+    with pytest.raises(c.ContractError):
+        c.validate_qc_asset(payload)
+
+
+def test_validate_qc_asset_real_asset_rejects_unresolved_identity() -> None:
+    payload = _real_asset_payload()
+    payload["assets"][0]["electronic_state"] = {"charge": None, "multiplicity": 1}
+    with pytest.raises(c.ContractError, match="charge"):
+        c.validate_qc_asset(payload)
+
+
+def test_validate_qc_asset_real_asset_requires_file_metadata() -> None:
+    for key in ("artifact_ref", "sha256", "size_bytes", "mime_type", "role"):
+        payload = _real_asset_payload()
+        payload["assets"][0]["files"][0].pop(key)
+        with pytest.raises(c.ContractError):
+            c.validate_qc_asset(payload)
+
+
+def test_validate_qc_asset_real_done_asset_requires_output_digest() -> None:
+    payload = _real_asset_payload()
+    payload["assets"][0]["output_digest"] = None
+    with pytest.raises(c.ContractError, match="output_digest"):
+        c.validate_qc_asset(payload)
+
+    # A failed attempt may legitimately have no output digest.
+    payload = _real_asset_payload()
+    payload["assets"][0]["status"] = "failed"
+    payload["assets"][0]["output_digest"] = None
+    c.validate_qc_asset(payload)
+
+
+def test_validate_qc_asset_legacy_payload_is_not_rejected() -> None:
+    # D-016: historical assets have no execution_mode / strong fields yet.
+    legacy = _asset_payload()
+    c.validate_qc_asset(legacy)
+    assert c.execution_mode_of(legacy["assets"][0]) == c.LEGACY_EXECUTION_MODE
+    assert c.synthetic_flag(legacy["assets"][0]) is True  # conservative default
+
+
+def test_execution_mode_helpers_follow_d015() -> None:
+    payload = _real_asset_payload()
+    asset = payload["assets"][0]
+    assert c.execution_mode_of(asset) == "real"
+    assert c.synthetic_flag(asset) is False
+
+    dry = dict(asset, execution_mode="dry_run", synthetic=True)
+    assert c.synthetic_flag(dry) is True
+    assert c.execution_mode_of(dry) == "dry_run"
+
+    legacy = {"synthetic": False}
+    assert c.execution_mode_of(legacy) == c.LEGACY_EXECUTION_MODE
+    adapted = c.adapt_legacy_asset(legacy)
+    assert adapted["execution_mode"] == c.LEGACY_EXECUTION_MODE
+    assert adapted["synthetic"] is False
+
+
+def test_integrity_contract_constants_are_versioned() -> None:
+    assert c.SCHEMA_INTEGRITY_REPORT == "integrity_report.v1"
+    assert c.EXECUTION_MODES == ("real", "dry_run", "skeleton")
+    assert set(c.INTEGRITY_ERROR_CODES) == {
+        "missing_file",
+        "hash_mismatch",
+        "missing_hash",
+        "version_unobserved",
+        "not_terminated",
+        "integrity_error",
+    }
+    assert "deck" in c.FILE_ROLES
+    assert c.mime_type_for("a/b.xyz") == "chemical/x-xyz"
+    assert c.is_sha256("sha256:" + "a" * 64)
+    assert not c.is_sha256("nope")
+
+
 def test_features_index_synthetic_count_must_be_non_negative_int() -> None:
     payload = {
         "schema_version": c.SCHEMA_FEATURES_INDEX,
@@ -303,3 +452,163 @@ def test_features_index_synthetic_count_must_be_non_negative_int() -> None:
         broken["synthetic_assets"] = bad
         with pytest.raises(c.ContractError):
             c.validate_features_index(broken)
+
+
+# ---------------------------------------------------------------------------
+# reaction_graph: identity null semantics (design section 6.5 / rule A4)
+# ---------------------------------------------------------------------------
+
+
+def test_validate_graph_accepts_explicit_null_identity() -> None:
+    graph = _graph_payload()
+    for species in graph["species"]:
+        species["charge"] = None
+        species["multiplicity"] = None
+    graph["content_hash"] = c.content_hash(graph)
+    # The keys stay required; an explicit null value is legal (unresolved).
+    c.validate_reaction_graph(graph)
+
+
+def test_validate_graph_rejects_missing_identity_keys() -> None:
+    for key in ("charge", "multiplicity"):
+        graph = _graph_payload()
+        graph["species"][0].pop(key)
+        graph["content_hash"] = c.content_hash(graph)
+        with pytest.raises(c.ContractError, match="missing required keys"):
+            c.validate_reaction_graph(graph)
+
+
+def test_validate_graph_rejects_non_integer_identity_values() -> None:
+    for bad in ("0", 0.5, True):
+        graph = _graph_payload()
+        graph["species"][0]["charge"] = bad
+        graph["content_hash"] = c.content_hash(graph)
+        with pytest.raises(c.ContractError, match="charge must be an integer or null"):
+            c.validate_reaction_graph(graph)
+
+    for bad in (0, -1, "1", False):
+        graph = _graph_payload()
+        graph["species"][0]["multiplicity"] = bad
+        graph["content_hash"] = c.content_hash(graph)
+        with pytest.raises(c.ContractError, match="multiplicity"):
+            c.validate_reaction_graph(graph)
+
+
+def test_identity_conflict_is_a_contract_error_with_code() -> None:
+    error = c.IdentityConflict("alias X names two structures", alias="X")
+    assert isinstance(error, c.ContractError)
+    assert error.code == "identity_conflict"
+    assert error.alias == "X"
+
+
+# ---------------------------------------------------------------------------
+# optional per-step fields D-022 (standard_state) / D-023 (stoichiometry)
+# ---------------------------------------------------------------------------
+
+
+def _step_graph(**step_fields) -> dict:
+    graph = _graph_payload()
+    graph["steps"][0].update(step_fields)
+    graph["content_hash"] = c.content_hash(graph)
+    return graph
+
+
+def _good_stoichiometry() -> list[dict]:
+    # Positive coefficients as written by the compatibility projection; the side
+    # is implied by the step's reactants/products lists.
+    return [
+        {"species_id": "sp_nitrone", "nu": 1},
+        {"species_id": "sp_alkene", "nu": 1},
+        {"species_id": "sp_product", "nu": 1},
+    ]
+
+
+def _good_standard_state() -> dict:
+    return {"state": "solution", "concentration_molar": 0.1, "declared_by": "lead"}
+
+
+def test_graph_without_optional_step_fields_stays_valid() -> None:
+    graph = _graph_payload()
+    assert "stoichiometry" not in graph["steps"][0]
+    assert "standard_state" not in graph["steps"][0]
+    c.validate_reaction_graph(graph)
+
+
+def test_graph_accepts_stoichiometry_and_standard_state() -> None:
+    graph = _step_graph(
+        stoichiometry=_good_stoichiometry(), standard_state=_good_standard_state()
+    )
+    c.validate_reaction_graph(graph)
+    # The entry order of the list is content (the projection sorts it, but the
+    # contract does not require one particular order).
+    graph = _step_graph(stoichiometry=list(reversed(_good_stoichiometry())))
+    c.validate_reaction_graph(graph)
+
+
+def test_standard_state_vocabulary_is_open() -> None:
+    for state in ("gas", "solution", "solid", "microemulsion"):
+        graph = _step_graph(standard_state={"state": state})
+        c.validate_reaction_graph(graph)
+
+
+@pytest.mark.parametrize(
+    "stoichiometry",
+    [
+        [],
+        [{"species_id": "sp_nitrone", "nu": 0}],
+        [{"species_id": "sp_nitrone", "nu": 1.0}],
+        [{"species_id": "sp_nitrone", "nu": True}],
+        [{"species_id": "sp_nitrone", "nu": "1"}],
+        [{"species_id": "sp_nitrone"}],
+        [{"nu": 1}],
+        [{"species_id": "sp_unknown", "nu": 1}],
+        [
+            {"species_id": "sp_nitrone", "nu": -1},
+            {"species_id": "sp_nitrone", "nu": 1},
+        ],
+        "sp_nitrone",
+    ],
+)
+def test_graph_rejects_malformed_stoichiometry(stoichiometry) -> None:
+    graph = _step_graph(stoichiometry=stoichiometry)
+    with pytest.raises(c.ContractError, match="stoichiometry|nu|species_id"):
+        c.validate_reaction_graph(graph)
+
+
+@pytest.mark.parametrize(
+    "standard_state",
+    [
+        {},
+        {"concentration_molar": 0.1},
+        {"state": ""},
+        {"state": "   "},
+        {"state": 1},
+        {"state": "solution", "concentration_molar": "0.1"},
+        {"state": "solution", "concentration_molar": True},
+        {"state": "solution", "declared_by": ""},
+        {"state": "solution", "declared_by": 3},
+        {"state": "solution", "unknown_field": 1},
+        "solution",
+    ],
+)
+def test_graph_rejects_malformed_standard_state(standard_state) -> None:
+    graph = _step_graph(standard_state=standard_state)
+    with pytest.raises(c.ContractError, match="standard_state|state|declared_by|concentration"):
+        c.validate_reaction_graph(graph)
+
+
+def test_validate_step_stoichiometry_helper_is_reusable() -> None:
+    c.validate_step_stoichiometry(
+        _good_stoichiometry(), ["sp_nitrone", "sp_alkene", "sp_product"], label="step"
+    )
+    with pytest.raises(c.ContractError):
+        c.validate_step_stoichiometry([], ["sp_nitrone"], label="step")
+    c.validate_standard_state_declaration(_good_standard_state(), label="step")
+
+
+def test_optional_step_fields_participate_in_the_content_hash() -> None:
+    baseline = c.content_hash(_graph_payload())
+    graph = _step_graph(stoichiometry=_good_stoichiometry())
+    assert c.content_hash(graph) != baseline
+    graph = _step_graph(standard_state=_good_standard_state())
+    assert c.content_hash(graph) != baseline

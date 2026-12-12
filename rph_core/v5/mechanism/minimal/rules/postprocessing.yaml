@@ -1,0 +1,142 @@
+# RPH-P Minimal V1.0 -- postprocessing transform rules.
+#
+# Owner: Workstream B (`rph-p/recovery`).  Postprocessing rules describe what a
+# record's *observed* product would require beyond the core cycloaddition
+# (deprotection / re-aromatisation / oxidation-state completion).  In Minimal
+# V1.0 these rules are registered but intentionally NOT executed: transforming a
+# record through them returns `UNSUPPORTED` with a diagnostic carrying the
+# declared preconditions, so the gap is explicit instead of silently guessed.
+#
+# Envelope: frozen `rph_p_rule.v1`.  Like `activation.yaml` this file is a
+# family bundle (`content.rules`), because the frozen loader accepts exactly one
+# YAML document per rule file and this workstream owns exactly two files.  See
+# the activation.yaml header for the full contract-gap note.
+
+schema_version: rph_p_rule.v1
+rule_id: postprocessing_rules
+version: 0.1.0
+kind: transform
+family: postprocessing
+description: >-
+  Registered provisional postprocessing transform rules (O-deprotection,
+  re-aromatisation).  Not executable in Minimal V1.0.
+content:
+  bundle_schema: rph_p_transform_rule_bundle.v1
+  rules:
+    nitrone_postprocessing_deprotection:
+      version: 0.1.0
+      family: postprocessing
+      description: >-
+        Bounded deprotection of an O-protected hydroxylamine (e.g. THP/Boc-type
+        protection) that must occur before in-situ nitrone condensation.
+        Registered with explicit preconditions and a declared leaving species;
+        the Minimal V1.0 executor refuses it so a deprotection route is never
+        silently assumed.
+      stage: postprocessing
+      reaction_type: nitrone_3_2
+      activation_mode: null
+      executor: unsupported
+      requires_roles:
+        - precursor
+      precursor_patterns:
+        - kind: protected_hydroxylamine
+          role: precursor
+          smarts: "[NX3;H1][OX2][CX4]"
+          atom_labels:
+            - N
+            - O
+            - C
+          description: >-
+            N-H hydroxylamine whose oxygen carries a carbon protecting group
+            (THP/Boc-type).  The O-C bond must be cleaved before condensation.
+      product_pattern:
+        role: active_species
+        smarts: "[NX3;H1][OX2;H1]"
+        atom_labels:
+          - N
+          - O
+        constructed_from_precursors: false
+      leaving_species:
+        - name: protecting_group_fragment
+          smiles: "C"
+          formula: CH4
+          elements:
+            C: 1
+            H: 4
+          note: >-
+            Placeholder fragment; the real leaving group depends on the
+            protecting group and is NOT inferred by this registered-only rule.
+      preconditions:
+        - code: PROTECTED_OXYGEN
+          description: the hydroxylamine oxygen must carry a carbon protecting group.
+        - code: DEPROTECTION_CONDITION
+          description: >-
+            a deprotection condition (acid/base/enzyme) must be declared by the
+            record; it is not inferred from the product.
+      applicability:
+        description: >-
+          Registered provisional postprocessing family.  Kept out of the
+          executable scope so an unrecoverable postprocessing gap is reported as
+          UNRECOVERABLE_POSTPROCESSING instead of being guessed.
+        counterexamples:
+          - a free hydroxylamine (no deprotection needed; see nitrone_condensation)
+          - a deprotection whose only evidence is the final product
+      verified: false
+      verified_scope: >-
+        NOT IMPLEMENTED in Minimal V1.0.  Registered to bound the recovery search
+        space: an explicit `--rule nitrone_postprocessing_deprotection` call
+        returns UNSUPPORTED with a reason and the declared preconditions.
+      diagnostic_codes:
+        - UNRECOVERABLE_POSTPROCESSING
+        - NO_COMPATIBLE_RULE
+
+    nitrone_postprocessing_aromatization:
+      version: 0.1.0
+      family: postprocessing
+      description: >-
+        Bounded re-aromatisation / oxidation-state completion after the core
+        cycloaddition.  Registered with explicit preconditions; the Minimal
+        V1.0 executor refuses it so a final-product difference is diagnosed
+        instead of being back-assigned to the core reaction.
+      stage: postprocessing
+      reaction_type: nitrone_3_2
+      activation_mode: null
+      executor: unsupported
+      requires_roles:
+        - product
+      precursor_patterns:
+        - kind: nonaromatic_cycloadduct
+          role: product
+          smarts: "[CX4;R][CX4;R]"
+          atom_labels:
+            - C1
+            - C2
+          description: >-
+            a saturated ring bond of the cycloadduct that would need to be
+            dehydrogenated/aromatised to reach the observed product.
+      product_pattern:
+        role: product
+        smarts: "[c;R]"
+        atom_labels:
+          - Car
+        constructed_from_precursors: false
+      leaving_species: []
+      preconditions:
+        - code: OBSERVED_PRODUCT_AROMATIC
+          description: the observed final product must require aromatisation.
+        - code: OXIDANT_OR_DEHYDROGENATION_CONDITION
+          description: an oxidant/dehydrogenation condition must be declared.
+      applicability:
+        description: >-
+          Registered provisional postprocessing family; no verified instance in
+          Wave 2.  A record that needs it stays NEEDS_COMPLETION/UNSUPPORTED
+          with an explicit diagnostic.
+        counterexamples:
+          - a product already at the core-cycloaddition oxidation state
+          - an aromatisation inferred only from a mismatched final product
+      verified: false
+      verified_scope: >-
+        NOT IMPLEMENTED in Minimal V1.0; registered for explicit scope bounding.
+      diagnostic_codes:
+        - UNRECOVERABLE_POSTPROCESSING
+        - PRODUCT_MISMATCH

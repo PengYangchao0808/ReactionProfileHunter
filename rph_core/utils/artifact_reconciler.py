@@ -11,6 +11,11 @@ from typing import Any, Dict, Mapping, Optional, Sequence
 
 from rdkit import Chem
 
+# thin re-export of acp_chem_core.topology.species (single implementation since 2026-12-10)
+from acp_chem_core.topology.species import (
+    canonical_molecule_identity as _canonical_molecule_identity,
+)
+
 from rph_core.utils.atom_mapping import (
     PebResolutionError,
     load_s1_smiles_to_xyz_map,
@@ -40,13 +45,8 @@ class ArtifactAssessment:
         return self.status in {"reusable_exact", "reusable_validated", "reusable_after_migration"}
 
 
-def canonical_molecule_identity(smiles: str) -> str:
-    mol = Chem.MolFromSmiles(str(smiles))
-    if mol is None:
-        raise ValueError(f"Invalid SMILES in artifact provenance: {smiles}")
-    for atom in mol.GetAtoms():
-        atom.SetAtomMapNum(0)
-    return Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
+# thin re-export of acp_chem_core.topology.species (single implementation since 2026-12-10)
+canonical_molecule_identity = _canonical_molecule_identity
 
 
 class ArtifactReconciler:

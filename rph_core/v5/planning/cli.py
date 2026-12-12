@@ -19,6 +19,7 @@ from rph_core.v5 import contracts
 from rph_core.v5.planning import api
 from rph_core.v5.planning import recheck as recheck_module
 from rph_core.v5.planning.obligations import OBLIGATIONS_SCHEMA, job_type_counts
+from rph_core.utils.write_guard import WriteForbidden, guard_cli_writes, guard_write_path
 from rph_core.v5.planning.store import JobStore
 
 EXIT_OK = 0
@@ -437,7 +438,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
+        # Rule C-3: a live rph-serve owns its data root; this CLI only writes
+        # temporary development directories.
+        guard_cli_writes(args, tool="rph-c")
+        if bool(getattr(args, "apply", False)) and getattr(args, "run", None):
+            # ``recheck --apply`` rewrites the assets of the input run directory.
+            guard_write_path(args.run, tool="rph-c", what="--run (--apply)")
         return int(args.handler(args))
+    except WriteForbidden as exc:
+        print(f"rph-c: {exc}", file=sys.stderr)
+        return EXIT_INPUT_ERROR
     except contracts.ContractError as exc:
         print(f"rph-c: contract error: {exc}", file=sys.stderr)
         return EXIT_INPUT_ERROR

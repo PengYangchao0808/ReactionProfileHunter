@@ -1,0 +1,79 @@
+{
+  "schema_version": "2.0.0",
+  "journal": {
+    "line_sha256": [
+      "67d5f8b44bb1a9a7f618091f380098fc6e80a8ebd1e9af3998b9d998eb6d08b6",
+      "162c2f8e9404353af5b19b838d12ebbef45377b7224a8f003ccd27d378afcc7a",
+      "6ed523dcb102503cbffae8a633203b8984648ce6276866724af4189a4bdd0c4f"
+    ],
+    "body_sha256": [
+      "2f6a70cf5da28a2d6d40abb100f5dc7251ba36e92ecd9295b2531a549f762516",
+      "c2fdcfe3213198182124151c7e72d1d3e693c75c5c34eaded73fc6d8610e3db9",
+      "4d9e85921af7c66026c6b3504a48c4d9e128c9e5c404596d278ef10b6f4ebf10"
+    ],
+    "previous_sha256": [
+      null,
+      "67d5f8b44bb1a9a7f618091f380098fc6e80a8ebd1e9af3998b9d998eb6d08b6",
+      "162c2f8e9404353af5b19b838d12ebbef45377b7224a8f003ccd27d378afcc7a"
+    ],
+    "last_line_sha256": "6ed523dcb102503cbffae8a633203b8984648ce6276866724af4189a4bdd0c4f"
+  },
+  "samples": [
+    {
+      "name": "rfc8785-numbers",
+      "value": {
+        "numbers": [
+          333333333.3333333,
+          1e+30,
+          4.5,
+          0.002,
+          1e-27
+        ]
+      },
+      "canonical_text": "{\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27]}",
+      "canonical_sha256": "7c892d3452ad85ad65857a43e8dcac93b79475d2334fc3e85bac5c599142c158"
+    },
+    {
+      "name": "utf16-sorting-and-surrogate-pairs",
+      "value": {
+        "b": 1,
+        "A": 2,
+        "a": 3,
+        "😀": 4,
+        "～": 5,
+        "中": 6
+      },
+      "canonical_text": "{\"A\":2,\"a\":3,\"b\":1,\"中\":6,\"😀\":4,\"～\":5}",
+      "canonical_sha256": "c66eabf3a6cdf73ae5ff2189cd947529a7eb23aa98d0b60f6afe1161df43255b"
+    },
+    {
+      "name": "string-escaping",
+      "value": {
+        "text": "héllo 中文 😀 \"q\" \\ \u0001\u001f",
+        "control": "\b\t\n\f\r"
+      },
+      "canonical_text": "{\"control\":\"\\b\\t\\n\\f\\r\",\"text\":\"héllo 中文 😀 \\\"q\\\" \\\\ \\u0001\\u001f\"}",
+      "canonical_sha256": "326e91e4e8f876bfa02aaac070c55acf1ef0f1b61865e8011c014c9934fa6c3a"
+    },
+    {
+      "name": "nested-mixed",
+      "value": {
+        "z": [
+          null,
+          true,
+          false,
+          0,
+          0,
+          1e-7,
+          1e+21
+        ],
+        "nested": {
+          "y": [],
+          "x": {}
+        }
+      },
+      "canonical_text": "{\"nested\":{\"x\":{},\"y\":[]},\"z\":[null,true,false,0,0,1e-7,1e+21]}",
+      "canonical_sha256": "019dbdba3019019c8d1142a37ced1f71c51673c30bbd216d1a2e317c023a122e"
+    }
+  ]
+}

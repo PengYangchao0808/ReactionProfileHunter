@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:cli_envelope.v1",
+  "title": "CliEnvelope",
+  "x-schema-id": "cli_envelope.v1",
+  "x-draft": true,
+  "x-extra-fields": "allow",
+  "description": "The single JSON object a command prints on stdout with `--json`, for success and failure alike (runbook T06 section 9.2: one line on stdout, logs on stderr). DRAFT (x-draft): the first real consumer is landing concurrently; the lead reconciles field names with it before this schema is frozen. The names follow existing conventions instead of new ones: `ok` and the `error.code` / `error.message` pair are the service wire envelope (RPH/rph_service/errors.py ServiceError.to_body, rph_service/api.py _ok); `command` is the sub-command name the domain CLIs already put into their `--json` summaries (rph_core/v5/planning/cli.py); `exit_code` follows EXIT_OK=0 / EXIT_INPUT_ERROR=2 / EXIT_PARTIAL_FAILURE=3 there, extended by the ComputePort table 0..5; `request_id` is the ComputePort request identity (COMPUTE_PORT_MAPPING.md section 5). `ok: true` means the COMMAND succeeded. It never means that a computation ran, that an asset is real, or that a scientific validation passed.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "command", "ok", "exit_code", "request_id", "error", "data"],
+  "properties": {
+    "schema_version": {
+      "const": "rph.compute.envelope.v1",
+      "description": "Wire version of this envelope (RPH convention: a named version string, not a semver number). Reconciled 2026-12-10 with the first real consumer: `rph_service.compute_port.ENVELOPE_SCHEMA` emits this literal; the schema file keeps its own id `cli_envelope.v1`."
+    },
+    "command": {
+      "anyOf": [{"type": "string", "minLength": 1}, {"type": "null"}],
+      "description": "Name of the sub-command that was invoked, for example `plan`, `capabilities`, `submit`, `collect`. Null only when the command line itself could not be parsed (a usage error, exit_code 2), which is a real output category of `rph-compute --json`."
+    },
+    "ok": {
+      "type": "boolean",
+      "description": "True only when the command itself succeeded (exit_code 0)."
+    },
+    "exit_code": {
+      "enum": [0, 1, 2, 3, 4, 5],
+      "description": "0 command succeeded (says nothing about the computation); 1 program error (keep the log, stop automatic retries); 2 contract or argument error (fix the input); 3 scientific validation failed (keep the failed asset, no automatic retry); 4 transient external failure (may resume with the same request_id); 5 a retired writer was refused (governance violation)."
+    },
+    "request_id": {
+      "type": ["string", "null"],
+      "pattern": "\\S",
+      "description": "Opaque ComputePort request identity, or null when the command has none (for example a read-only `capabilities` call). At least one non-whitespace character; no structure is imposed."
+    },
+    "error": {
+      "type": ["object", "null"],
+      "additionalProperties": true,
+      "description": "Null on success. The object keeps the service error shape: `code` and `message` are ServiceError.to_body(); `retryable` and `details` are added by this envelope. Detail keys flattened next to `code` / `message` (the HTTP to_body() shape) are tolerated on read but are not produced here.",
+      "required": ["code", "message", "retryable", "details"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Stable machine code: a key of rph_service.errors.ERROR_STATUS (invalid_payload, not_found, revision_conflict, idempotency_conflict, forbidden_actor, disabled_feature, immutable_field, unauthenticated, resource_limit, cancelled, interrupted, part_digest_mismatch, digest_mismatch, invalid_transition, forbidden_writer, version_conflict, claim_held, claim_expired, claim_required, import_conflict, patch_conflict, unsupported, provider_unavailable, internal_error), an RPH-E review code passed through unchanged, or a ComputePort code."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable text; machines branch on `code`, never on this text."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "True only for exit_code 4 (transient external failure that may be resumed with the same request_id)."
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Structured, code-specific details (the `**details` of a CommandError), for example reason_code, expected, issues."
+        }
+      }
+    },
+    "data": {
+      "description": "Command-specific payload. On success it is the result of the command; on failure it may carry diagnostics (for example the counts and failures of a partial run); it is null when there is nothing to return. Its shape is defined per command, not by this schema."
+    }
+  },
+  "allOf": [
+    {
+      "x-rule-id": "ok_true_means_exit_zero_and_no_error",
+      "description": "A successful command exits 0 and carries no error object.",
+      "if": {"properties": {"ok": {"const": true}}},
+      "then": {"properties": {"exit_code": {"const": 0}, "error": {"type": "null"}}}
+    },
+    {
+      "x-rule-id": "not_ok_means_nonzero_exit_and_error",
+      "description": "A failed command exits 1..5 and carries an error object.",
+      "if": {"properties": {"ok": {"const": false}}},
+      "then": {"properties": {"exit_code": {"enum": [1, 2, 3, 4, 5]}, "error": {"type": "object"}}}
+    },
+    {
+      "x-rule-id": "exit_4_is_retryable",
+      "description": "Exit code 4 (transient external failure) is the only retryable outcome.",
+      "if": {"properties": {"exit_code": {"const": 4}}},
+      "then": {"properties": {"error": {"properties": {"retryable": {"const": true}}}}}
+    },
+    {
+      "x-rule-id": "other_exit_codes_are_not_retryable",
+      "description": "Every other exit code is not retryable (0 has no error object at all).",
+      "if": {"properties": {"exit_code": {"enum": [0, 1, 2, 3, 5]}}},
+      "then": {"properties": {"error": {"properties": {"retryable": {"const": false}}}}}
+    }
+  ]
+}

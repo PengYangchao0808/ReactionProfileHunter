@@ -7,19 +7,28 @@
 **Product-driven DFT reaction mechanism pipeline (S0-S4)**
 
 [![Version](https://img.shields.io/badge/version-4.0.1-blue.svg)](https://github.com/PengYangchao0808/ReactionProfileHunter)
-[![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Code Style](https://img.shields.io/badge/code%20style-agents%20ready-success.svg)](AGENTS.md)
 
 </div>
 
-> **Project Stats:** ~50k lines, 198 Python files | **Agent Guide:** See [AGENTS.md](AGENTS.md) for coding standards
+> **Project Stats:** about 101k lines of first-party product source in the five RPH packages (`rph_core`, `rph_e`, `rph_features`, `rph_ml`, `rph_service`; 247 Python files), measured 2026-12-10 as non-blank, non-comment lines before the Tier-0 kernels were added, plus the three Tier-0 kernels | **Agent Guide:** See [AGENTS.md](AGENTS.md) for coding standards
+
+## First screen
+
+| Question | Answer |
+|---|---|
+| **What is it?** | ReactionProfileHunter (RPH) is the product-driven DFT reaction-mechanism pipeline (frozen V4, S0-S4) and the home of the V5 backend packages: mechanism (RPH-P), planning/execution (RPH-C), feature extraction (RPH-F), labels/training (RPH-ML), RPH-E, the local RPH Service and three Tier-0 kernels; it is the only scientific backend, ACP is the frontend. |
+| **How do I install it?** | From the checkout: `pip install -e .` (core: `rph-p` + `rph-c`), `pip install -e ".[cli-f]"`, `".[cli-t]"`, `".[service]"` (adds `rph-serve` and `rph-compute`), `".[v4-legacy]"`, `".[full]"`, `".[test]"`. The three Tier-0 kernels are bundled automatically. A plain clone also works without installation once the dependencies are present (`python -m ...` and the `bin/` wrappers put the repository root on `sys.path`). |
+| **One supported command** (no QC binary, no data root, no input file) | `python -m rph_service.compute_cli --json capabilities` -- prints exactly one JSON line on stdout. Domain-CLI example (the synthetic graph ships with the repository): `bin/rph-c plan --graph tests/v5_fixtures/planning/synthetic_graph.json --level L2 --out <dir>`. |
+| **Who owns the source?** | QCcalc Team (`pyproject.toml` `[project] authors`); repository <https://github.com/PengYangchao0808/ReactionProfileHunter>. |
 
 ---
 
 ## Overview
 
-ReactionProfileHunter (RPH) is a product-driven automated DFT reaction mechanism pipeline (S0-S4) for transition state search and geometry optimization. Feature extraction and ML training are handled externally by the companion `RPH_Postprocess` package.
+ReactionProfileHunter (RPH) is a product-driven automated DFT reaction mechanism pipeline (S0-S4) for transition state search and geometry optimization. Since round 3/4 it also carries the V5-layer backend packages of this repository -- RPH-E, RPH-P, RPH-C, feature extraction (RPH-F: `rph_features/`, `rph-f`) and labels/training (RPH-ML: `rph_ml/`, `rph-t`) -- the local RPH Service and, since 2026-12-10, three Tier-0 kernels. Feature extraction and ML training are therefore first-class packages here; the V4-era external companion `RPH_Postprocess` is historical (see "Feature extraction and ML training" below).
 
 ### Core capabilities
 
@@ -36,7 +45,7 @@ ReactionProfileHunter (RPH) is a product-driven automated DFT reaction mechanism
 - Mechanistic studies of organic reactions (cycloadditions, rearrangements, substitutions)
 - Transition state prediction and validation
 - Reaction dataset building and high-throughput screening
-- Machine-learning dataset generation (feature extraction via RPH_Postprocess)
+- Machine-learning dataset generation (features via `rph-f` / `rph_features`, labels and training via `rph-t` / `rph_ml` -- all in this repository)
 
 ---
 
@@ -66,9 +75,17 @@ CSV reaction record -> S0 (mechanism) -> S1 (CENSO-LITE) -> S2 (PEB)
                                                S4 (M062X OPT + wB97M-V SP)
                                                               |
                                                               v
-                                               RPH_Postprocess (external)
-                                                 -> features, ML datasets
+                                               RPH-F / RPH-ML, in this repository (the V4-era
+                                                 external RPH_Postprocess is historical)
+                                                 -> features (`rph-f`), ML datasets (`rph-t`)
 ```
+
+Historical note: until the V4 era the step after S4 was an external companion
+package, `RPH_Postprocess` (command `rph-features extract`). Since round 3/4
+feature extraction and ML training are first-class packages of this repository
+(`rph_features/` / `bin/rph-f`, `rph_ml/` / `bin/rph-t`); the supported commands
+are the V5 ones listed under "V5 stage 1" and "Feature extraction and ML
+training" below.
 
 ### Removed V3 features
 
@@ -115,12 +132,25 @@ ReactionProfileHunter/
 │       ├── v4_checkpoint.py    # V4 manifest-based checkpoint
 │       ├── qc_jobs.py          # QC job spec mapping
 │       └── qc_models.py        # QC data models
+├── rph_e/                # RPH-E: literature graph, workspace, review, mapping (library)
+├── rph_features/         # RPH-F: intrinsic features (bin/rph-f)
+├── rph_ml/               # RPH-ML: labels, folds, training (bin/rph-t)
+├── rph_service/          # RPH Service: the only writer of research data (rph-serve, rph-compute)
+├── acp_contracts/        # Tier-0 kernel: contracts (canonicalization, crosswalk, legacy hash wrappers)
+├── acp_chem_core/        # Tier-0 kernel: units, geometry, identity, AtomUID maps, atom-map handling
+├── acp_qc_io/            # Tier-0 kernel: read-only ORCA text parsing
+├── contracts/            # Cross-language schema source of acp_contracts (JSON Schema, vectors, crosswalk)
+├── packages/             # Distribution projects of the three kernels (packages/acp-*)
 ├── bin/                  # CLI wrappers (sys.path + main())
-│   ├── rph_run           # V4 primary entry point
-│   └── rph_watch         # WSL live status viewer
+│   ├── rph-p, rph-c, rph-f, rph-t   # V5 domain CLIs (console scripts when installed)
+│   ├── rph-serve         # Local service (FastAPI/uvicorn, /api/rph/v1)
+│   ├── rph-compute       # ComputePort CLI (offline replay / dry run only)
+│   ├── rph-flow          # Checkout-only composition script (E -> P -> C -> F -> ML)
+│   ├── rph_run           # Frozen V4 entry point (reproduce past runs only)
+│   └── rph_watch         # WSL live status viewer (frozen V4)
 ├── config/               # Runtime configuration (single source of truth)
 │   └── defaults.yaml     # All config keys
-├── tests/                # pytest test suite (~82 files)
+├── tests/                # pytest test suite (flat layout; see tests/AGENTS.md)
 │   ├── conftest.py       # Adds repo root to sys.path
 │   └── fixtures/         # Static test data
 ├── scripts/              # Utility scripts & CI tools
@@ -144,7 +174,7 @@ ReactionProfileHunter/
 | Component | Requirement |
 |-----------|-------------|
 | Operating system | Linux (Ubuntu 20.04+ or CentOS 7+ recommended) |
-| Python | 3.8 or newer |
+| Python | 3.11 or newer (enforced by `pyproject.toml`) |
 | Memory | 16 GB minimum (64 GB recommended) |
 | CPU | Multi-core CPU (16+ cores recommended) |
 
@@ -164,10 +194,41 @@ V4 requires all of the following for full S0-S4 operation:
    cd ReactionProfileHunter
    ```
 
-2. Install Python dependencies (if packaging metadata is available)
+2. Install the package in editable mode (Python 3.11+). Each console script has
+   its own dependency profile, so a domain CLI can run without the Web/ML stack:
    ```bash
-   pip install -e .
+   pip install -e .                 # core: rph-p + rph-c
+   pip install -e ".[cli-f]"        # + rph-f (pandas/pyarrow tables)
+   pip install -e ".[cli-t]"        # + rph-t (pandas/pyarrow/scikit-learn/openpyxl)
+   pip install -e ".[service]"      # + rph-serve, rph-compute and every research command
+   pip install -e ".[v4-legacy]"    # dependencies of the frozen V4 entries (run bin/rph_run from the checkout; not exported)
+   pip install -e ".[full]"         # complete runtime set (pre-split install)
+   pip install -e ".[test]"         # + pytest (combine freely with other extras)
    ```
+
+   Editable mode is the supported form for pipeline execution: the V4/V5
+   pipelines resolve `config/defaults.yaml` relative to the checkout, so the
+   repository tree must stay the execution location. Installed CLIs accept
+   explicit `--config` paths. `pip install -r requirements.txt` (no packaging)
+   remains supported and keeps the `bin/` wrappers usable; it is generated from
+   the base dependencies plus the `[full]` + `[test]` profiles.
+
+   The distribution is `reaction-profile-hunter`; it provides the packages
+   `rph_core`, `rph_e`, `rph_features`, `rph_ml`, `rph_service`, the three Tier-0
+   kernels (`acp_contracts`, `acp_chem_core`, `acp_qc_io`; bundled automatically
+   from this single source), and the console scripts `rph-p`, `rph-c`, `rph-f`,
+   `rph-t`, `rph-serve` and `rph-compute` (the last two need the `[service]`
+   profile for their dependencies)
+   (`rph_benchmark/` is repository-internal and not packaged). `bin/rph-flow` is
+   a **checkout-only** orchestration script: it is not installed as a console
+   script and must be run as `python bin/rph-flow ...` from the checkout.
+
+   Rule C-3: `rph-p`, `rph-c`, `rph-f`, `rph-t` and `bin/rph-flow` refuse to
+   write into a data root owned by a live `rph-serve` (`forbidden_writer`, exit
+   code 2); temporary development directories stay writable. The check lives in
+   `rph_core/utils/write_guard.py` and has no Web-framework dependency. ComputePort
+(`rph-compute`) uses its own exit classes 0-5: there the same condition
+(`WriteForbidden`) maps to exit code **5**, not 2 (see "ComputePort" below).
 
 3. Configure QC executables
 
@@ -259,6 +320,7 @@ if result.get("success"):
 | Method | Command | Notes |
 |--------|---------|-------|
 | CLI script | `bin/rph_run --csv <file> --rx-id <id> --output <dir>` | Adds repo root to sys.path |
+| Retired | `bin/rph` (old V4 short alias) | Retired 2026-12-10: it imported the deleted `rph_core.orchestrator`; use `bin/rph_run` |
 | Python module | `python -m rph_core --csv <file> --rx-id <id> --output <dir>` | Same flags, relies on Python path |
 | Programmatic | `V4Orchestrator().run()` | Full control, returns dict |
 
@@ -302,7 +364,7 @@ Stages are idempotent. Each writes its manifest and a signature. Re-running the 
 | S1 manifest | S2 | `selected.xyz`, candidate energies |
 | S2 manifest | S3 | `peb_peak` (TS guess), `intermediate_seed`, forming_bonds (xyz indices) |
 | S3 manifest | S4 | Per-structure opt/sp/freq results, opt_xyz, status, usable_for_ml |
-| S4 manifest | RPH_Postprocess | High-precision energies, optimized geometries, frequency data |
+| S4 manifest | historical: the external `RPH_Postprocess` (V4 era) | High-precision energies, optimized geometries, frequency data. The supported in-repo feature path is the V5 one (`bin/rph-f extract` on `qc_asset.v1.json` assets, RPH-F); see "Feature extraction and ML training" below |
 
 ### Theory contract
 
@@ -393,22 +455,32 @@ Output/RXN_000001/
 │       └── sp/
 ```
 
-### Feature extraction (external)
+### Feature extraction and ML training (in this repository)
 
-Feature extraction is not part of the RPH V4 pipeline. It is handled by the companion `RPH_Postprocess` package, which consumes the S4 manifests and produces ML-ready feature datasets.
-
-Run it after RPH completes:
+Feature extraction and label/training are first-class packages of this
+repository since round 3/4: RPH-F (`rph_features/`, `bin/rph-f`) and RPH-ML
+(`rph_ml/`, `bin/rph-t`). They read the V5 exchange files
+(`reaction_graph.v1.json`, `qc_asset.v1.json`, `observations.parquet`), so they
+need no separate package and no external companion:
 
 ```bash
-rph-features extract --rph-run ./Output/RXN_000001 --output ./Output/RXN_000001/S4_Data
+bin/rph-f extract --graph <reaction_graph.v1.json> --assets <qc_asset.v1.json> --out <dir>
+bin/rph-t import-workbook --workbook <workbook.xlsx> --out <dir>
+bin/rph-t fit     --observations <observations.parquet> --features <feature-dir> --out <dir>
 ```
 
-RPH_Postprocess produces:
-- `features_raw.csv` - all extracted features
-- `features_mlr.csv` - ML-ready feature matrix
-- `feature_meta.json` - provenance and config metadata
+`rph-f extract` writes `features.v1.json`, `feature_provenance.v1.json` and the
+`species_features.parquet` / `path_features.parquet` / `pair_features.parquet`
+tables; `rph-t` writes `observations.parquet`, the fold and out-of-fold
+prediction tables, `coverage.v1.json` and `models.v1.json` (see "V5 stage 1"
+below and [`AGENTS.md`](AGENTS.md), "Final architecture").
 
-This separation keeps RPH focused on DFT computation while RPH_Postprocess handles all post-hoc analysis.
+Historical note: in the V4 era these steps were delegated to the external
+companion `RPH_Postprocess` (command
+`rph-features extract --rph-run <run> --output <dir>`, products
+`features_raw.csv` / `features_mlr.csv` / `feature_meta.json`). That companion
+is not part of this repository and is no longer the supported path; the
+commands above are.
 
 ### V5 stage 1 — nitrone [3+2] full-table mechanism and training
 
@@ -446,6 +518,96 @@ Documentation: [`docs/RPH_V5_STAGE1_DEVELOPMENT_PLAN.md`](docs/RPH_V5_STAGE1_DEV
 (plan), [`docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md`](docs/V5_STAGE1_IMPLEMENTATION_CONTRACT.md)
 (exchange formats), [`docs/V5_STAGE1_IMPLEMENTATION_REPORT.md`](docs/V5_STAGE1_IMPLEMENTATION_REPORT.md)
 (implementation status and M0 verification).
+
+### Tier-0 kernels (runbook T04)
+
+Three import packages live at the repository root next to `rph_core`, `rph_e`,
+`rph_features`, `rph_ml` and `rph_service`, so a plain checkout works without
+installation (`python -m ...` and the `bin/` wrappers see them). They hold the
+existing pure functions, moved -- no new chemistry, no re-hashing.
+
+| Kernel | What it is |
+|---|---|
+| `acp_contracts/` | Contracts: the named canonicalization `acp.canonical-json.v1+sha256`, the data-driven legacy ID/status crosswalk, generated Pydantic models, and named wrappers that reproduce the three LEGACY algorithms (JCS / V5 canonical / service sorted JSON). Existing ids and digests are never re-hashed. |
+| `acp_chem_core/` | Chemistry and geometry: units with CODATA 2018, 3D geometry with Kabsch (`allow_reflection=False` default), six-level identity where `charge=None` / `multiplicity=None` stays `None`, the reversible AtomUID <-> source position <-> XYZ map, pure atom-map handling. RDKit is imported only by `acp_chem_core.topology`. |
+| `acp_qc_io/` | Read-only ORCA text parsing: every parser returns a `ParseResult[T]` with `parse_state` (`complete` / `partial` / `failed`), `source_sha256`, diagnostics and termination evidence. A truncated or missing section never yields a fake `0.0` / `None` success; thermochemistry needs an explicit `ThermoProtocol`; the parser never issues a scientific verdict. |
+
+- **Purity.** A kernel imports no `rph_*` package and no `subprocess`, `sqlite3`,
+  `argparse` / `click`, environment, `print`, network or relative-parent paths.
+  The only kernel-to-kernel edges the layering gate allows are
+  `acp_chem_core -> acp_contracts` and `acp_qc_io -> acp_contracts` /
+  `acp_chem_core`, each declared in that kernel's own `pyproject.toml`. Domain
+  packages may import a kernel, never the reverse. Enforced by
+  `tests/test_kernel_layering.py` plus each kernel's own purity test.
+- **Where things live.** `packages/acp-contracts/`, `packages/acp-chem-core/` and
+  `packages/acp-qc-io/` are the independently buildable distribution projects
+  (`pyproject.toml` with `package-dir = {"" = "../.."}`, README, tests); the
+  cross-language schema source is `contracts/` (JSON Schema, golden vectors,
+  `crosswalk/legacy-status-crosswalk.v1.json`). The root distribution
+  (`pip install reaction-profile-hunter`) bundles the three kernels from this
+  single source. A standalone kernel **sdist is not a supported artifact yet**
+  (wheel only). Module and function names: `packages/<name>/README.md`.
+- **Tests** (each kernel's own suite; the root `tests/` suite does not collect
+  them and only keeps the layering gate):
+
+  ```bash
+  python -m pytest -q packages/acp-contracts/tests
+  python -m pytest -q packages/acp-chem-core/tests
+  python -m pytest -q packages/acp-qc-io/tests
+  ```
+
+### ComputePort (runbook T06)
+
+`rph-compute` (console script `rph_service.compute_cli:main`, checkout wrapper
+`bin/rph-compute`, also `python -m rph_service.compute_cli`) is the protocol
+front end of the RPH Service control plane: six commands `capabilities` /
+`status` / `collect` / `submit` / `resume` / `cancel`.
+
+- **Offline replay and dry run only.** `real` is refused (exit class 2); there is
+  no permit path through ComputePort and `rph-compute` never launches a compute
+  job itself.
+- **One write entry.** Every state change goes through
+  `rph_service.application.execute_command`; one static provider (`rph-c`), no
+  fallback. Idempotent on `request_id`: the same payload replays the recorded
+  outcome, a different payload with the same id is a conflict (exit class 2).
+- **Envelope.** `--json` prints exactly one JSON line on stdout with seven
+  top-level keys (`schema_version`, `command`, `ok`, `exit_code`, `error`,
+  `request_id`, `data`); logs go to stderr.
+- **The in-process CLI is a short-lived single writer.** While `rph-serve` owns
+  the data root, `submit` / `resume` / `cancel` answer exit 4 (use HTTP);
+  `status` / `collect` work read-only next to a live server.
+- **HTTP.** `POST /api/rph/v1/compute` and
+  `GET /api/rph/v1/compute/capabilities`, on the same FastAPI surface as the
+  rest of `/api/rph/v1`; the HTTP status follows the exit class (0 -> 200,
+  1 -> 500, 2 -> 400 with 401 / 403 / 404 / 409 for specific codes, 3 -> 422,
+  4 -> 503, 5 -> 410).
+
+```bash
+# no data root, no input file, no QC binary
+python -m rph_service.compute_cli --json capabilities
+
+# the other five commands address a service data root
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> \
+    submit --request-id req-1 --capability-id qc.geometry_opt@L2 --execution-mode dry_run --graph graph.json
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> status --request-id req-1
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> collect --request-id req-1
+python -m rph_service.compute_cli --json --data-root <root> --token=<token> \
+    cancel --request-id stop-1 --run-id req-1 --reason "..."
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | the command was handled -- **not** "the science passed" (the outcome is in `data`) |
+| 1 | program error (keep the logs, do not retry automatically) |
+| 2 | contract or parameter error (bad JSON, unknown command / capability, refused execution mode, request conflict) |
+| 3 | science validation failed; an automatic retry is forbidden |
+| 4 | transient external failure (data root busy, database locked): may retry with the same `request_id` |
+| 5 | retired-writer write forbidden (`WriteForbidden`). The domain CLIs `rph-p` / `rph-c` / `rph-f` / `rph-t` / `rph-flow` keep exit code 2 for the same condition. |
+
+`rph-compute` is installed with the `[service]` profile (its write commands reach
+the F/ML APIs); the `capabilities` one-liner itself runs on the base dependencies.
+Implementation record:
+[`docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md`](docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md).
 
 ---
 
@@ -727,6 +889,8 @@ bin/rph_run --csv data/trusted_reactions.csv --rx-id RXN_000001 --output ./Outpu
 | [`docs/RPH_V5_Agentic_Architecture_Spec.md`](docs/RPH_V5_Agentic_Architecture_Spec.md) | Five-module agentic architecture spec: E/P/C/F/M boundaries, six iron rules, three-level physics equation IR, Orchestrator and Blackboard |
 | [`docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md`](docs/RPH_P_V5.2_DEVELOPMENT_PLAN.md) | RPH-P V5.2 development plan: minimal reaction classification, core competition graph, effective terminal-state model, residual-driven recursion and the `rph-p/5.2` contract |
 | [`docs/RPH_C_V5.1_DEVELOPMENT_PLAN.md`](docs/RPH_C_V5.1_DEVELOPMENT_PLAN.md) | RPH-C V5.1 development plan: CREST/GFN-FF conformer search, reverse single-ended GSM path search, multi-fidelity QC with cross-level reuse, F1–F4 descriptors, benchmark gates and the P0/P1/P2 boundary |
+| [`docs/CLI_SERVICE_INDEPENDENCE_2026-12-10.md`](docs/CLI_SERVICE_INDEPENDENCE_2026-12-10.md) | CLI / Service dependency inversion, install profiles and the entry-point rulings (2026-12-10) |
+| [`docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md`](docs/ACP_V3_KERNELS_AND_COMPUTEPORT_2026-12-10.md) | Implementation record of the three Tier-0 kernels and ComputePort (2026-12-10) |
 
 ---
 

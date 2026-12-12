@@ -54,7 +54,7 @@ def _yield_counts(table: WorkbookTable) -> tuple[dict[str, int], dict[str, int],
         cell = row.cell("yield")
         raw = None if cell is None else cell.value
         number_format = None if cell is None else cell.number_format
-        label = classify_yield(raw, number_format)
+        label = classify_yield(raw, number_format, legacy_import=True)
         counts[label.value_kind] = counts.get(label.value_kind, 0) + 1
         if isinstance(raw, (int, float)) and not isinstance(raw, bool):
             numeric_rows.append(int(row.source_row))

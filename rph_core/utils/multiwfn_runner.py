@@ -23,6 +23,8 @@ from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from rph_core.utils.launch_guard import require_launch_permit
+
 logger = logging.getLogger(__name__)
 
 # Multiwfn warning codes
@@ -123,6 +125,9 @@ class MultiwfnRunner:
 
     def _get_multiwfn_version(self) -> str:
         """Get Multiwfn version string."""
+        # Post-processing launch: postprocess permits are minted by the field
+        # generators (round 3), never by the QC executor (plan §11.1).
+        require_launch_permit("utils.multiwfn_runner.MultiwfnRunner._get_multiwfn_version", "postprocess")
         try:
             result = subprocess.run(
                 [self.multiwfn_path, "-version"],
@@ -157,6 +162,9 @@ class MultiwfnRunner:
         Returns:
             Tuple of (success, output)
         """
+        # Post-processing launch: needs a postprocess permit (plan §11.1).  The
+        # guard sits before the broad ``except Exception`` below on purpose.
+        require_launch_permit("utils.multiwfn_runner.MultiwfnRunner._run_multiwfn_script", "postprocess")
         try:
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmpdir = Path(tmpdir)

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acp:contracts:states.v1",
+  "title": "ComputationEvidenceState",
+  "x-schema-id": "states.v1",
+  "x-extra-fields": "allow",
+  "description": "Orthogonal state axes. Execution state (did the execution finish?), validation state (did a scientific validation pass?) and execution mode (was the evidence produced by a real QC program, a dry run, a skeleton check, or is that unknown?) are three independent axes. No axis is ever inferred from another: `completed` does not imply `passed`, and `passed` is not reachable for evidence that is not `real`. `ReviewState` carries the two review axes (lifecycle stage and verdict) under the same rule: a verdict other than `unreviewed` exists only with complete review evidence.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["execution_state", "validation_state", "execution_mode"],
+  "properties": {
+    "execution_state": {"$ref": "#/$defs/ExecutionState"},
+    "validation_state": {"$ref": "#/$defs/ValidationState"},
+    "execution_mode": {"$ref": "#/$defs/ExecutionMode"}
+  },
+  "allOf": [
+    {
+      "x-rule-id": "non_real_evidence_is_never_validated",
+      "description": "Evidence whose execution_mode is dry_run or skeleton can never carry validation_state `passed`: a dry run or a skeleton check is never scientifically validated as real (runbook T04-A; RPH decision D-015/D-016). `synthetic` in RPH is the derived boolean `execution_mode != real` (rph_core/v5/planning/assets.py build_asset), so it is covered by the same rule. `unknown` is not forbidden here: the axes are orthogonal and a validator may record a passed validation of evidence whose production mode the record does not carry; that `passed` is then the validator's statement, never inferred from the execution.",
+      "if": {"properties": {"execution_mode": {"enum": ["dry_run", "skeleton"]}}},
+      "then": {"properties": {"validation_state": {"enum": ["not_run", "incomplete", "failed"]}}}
+    }
+  ],
+  "$defs": {
+    "ExecutionState": {
+      "title": "ExecutionState",
+      "description": "Did the execution finish? Values follow the PES2TS ExecutionRecord statuses plus `skipped` (RPH: an obligation deliberately not run) and `unknown` (the source records no execution outcome; never replaced by a default). `cancelled` means stopped before completion by something other than the computation itself (cooperative cancel, or a service restart that is never re-executed). `completed` never implies that the science is valid.",
+      "type": "string",
+      "enum": ["pending", "running", "completed", "failed", "cancelled", "skipped", "unknown"]
+    },
+    "ValidationState": {
+      "title": "ValidationState",
+      "description": "Did a scientific validation pass? The values are the PES2TS ValidationResult statuses (pes2ts_core/contracts/core.py): `not_run` no validation was performed, `incomplete` some validation evidence exists but the required set is incomplete, `passed` all required evidence is present and passes, `failed` a required check failed. Integrity alone (files present and hash-matching) is `incomplete`, never `passed`.",
+      "type": "string",
+      "enum": ["not_run", "incomplete", "passed", "failed"]
+    },
+    "ExecutionMode": {
+      "title": "ExecutionMode",
+      "description": "How the evidence was produced. `real`, `dry_run`, `skeleton` are RPH EXECUTION_MODES (rph_core/v5/contracts.py); `unknown` is the adapted value of a historical record that carries no execution mode (LEGACY_EXECUTION_MODE, decision D-016) and is never upgraded to `real`. This is the evidence axis; the mode a ComputePort request asks for is `execution_policy.execution_mode` in compute_spec.v1.",
+      "type": "string",
+      "enum": ["real", "dry_run", "skeleton", "unknown"]
+    },
+    "LifecycleStage": {
+      "title": "LifecycleStage",
+      "description": "Where the reviewed content is in its life: `draft` no human decision is bound to it, `in_review` a human decision is recorded but is not final (changes requested, needs more information), `decided` a final human decision is bound to the exact content.",
+      "type": "string",
+      "enum": ["draft", "in_review", "decided"]
+    },
+    "ReviewVerdict": {
+      "title": "ReviewVerdict",
+      "description": "The review verdict bound to one content version: `unreviewed` (no complete reviewer + time + content hash + event evidence), `flagged` (non-final human decision), `verified`, `rejected`. Legacy status names from other systems (LitScout ACCEPTED, ChemEx V1 human_confirmed, Studio accepted, ChemEx V2 verified) are not interchangeable with these by name; they map only through the evidence-based crosswalk.",
+      "type": "string",
+      "enum": ["unreviewed", "flagged", "verified", "rejected"]
+    },
+    "ReviewEvidence": {
+      "title": "ReviewEvidence",
+      "description": "The four pieces of evidence a human review verdict is bound to. A slot is null when the source does not carry it; evidence is complete only when all four are present and well-formed.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["reviewer", "reviewed_at", "content_sha256", "event_id"],
+      "properties": {
+        "reviewer": {"type": ["string", "null"], "minLength": 1, "description": "Identity of the human who signed the content (never an agent)."},
+        "reviewed_at": {"type": ["string", "null"], "format": "date-time", "description": "ISO-8601 time stamp of the decision."},
+        "content_sha256": {"type": ["string", "null"], "pattern": "^(?:sha256:)?[0-9a-f]{64}$", "description": "SHA-256 of the exact content version that was decided."},
+        "event_id": {"type": ["string", "null"], "minLength": 1, "description": "Identity of the append-only review event that recorded the decision."}
+      }
+    },
+    "ReviewState": {
+      "title": "ReviewState",
+      "description": "The two review axes plus the evidence they are bound to. Only four (lifecycle_stage, review_verdict) pairs are legal: draft/unreviewed, in_review/flagged, decided/verified, decided/rejected; every verdict other than `unreviewed` needs complete evidence.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["lifecycle_stage", "review_verdict", "evidence"],
+      "properties": {
+        "lifecycle_stage": {"$ref": "#/$defs/LifecycleStage"},
+        "review_verdict": {"$ref": "#/$defs/ReviewVerdict"},
+        "evidence": {"$ref": "#/$defs/ReviewEvidence"}
+      },
+      "allOf": [
+        {"x-rule-id": "unreviewed_is_draft", "if": {"properties": {"review_verdict": {"const": "unreviewed"}}}, "then": {"properties": {"lifecycle_stage": {"const": "draft"}}}},
+        {"x-rule-id": "draft_is_unreviewed", "if": {"properties": {"lifecycle_stage": {"const": "draft"}}}, "then": {"properties": {"review_verdict": {"const": "unreviewed"}}}},
+        {"x-rule-id": "flagged_is_in_review", "if": {"properties": {"review_verdict": {"const": "flagged"}}}, "then": {"properties": {"lifecycle_stage": {"const": "in_review"}}}},
+        {"x-rule-id": "in_review_is_flagged", "if": {"properties": {"lifecycle_stage": {"const": "in_review"}}}, "then": {"properties": {"review_verdict": {"const": "flagged"}}}},
+        {"x-rule-id": "decided_is_verified_or_rejected", "if": {"properties": {"lifecycle_stage": {"const": "decided"}}}, "then": {"properties": {"review_verdict": {"enum": ["verified", "rejected"]}}}},
+        {
+          "x-rule-id": "verified_needs_complete_evidence",
+          "if": {"properties": {"review_verdict": {"const": "verified"}}},
+          "then": {"properties": {"evidence": {"required": ["reviewer", "reviewed_at", "content_sha256", "event_id"], "properties": {"reviewer": {"type": "string"}, "reviewed_at": {"type": "string"}, "content_sha256": {"type": "string"}, "event_id": {"type": "string"}}}}}
+        },
+        {
+          "x-rule-id": "rejected_needs_complete_evidence",
+          "if": {"properties": {"review_verdict": {"const": "rejected"}}},
+          "then": {"properties": {"evidence": {"required": ["reviewer", "reviewed_at", "content_sha256", "event_id"], "properties": {"reviewer": {"type": "string"}, "reviewed_at": {"type": "string"}, "content_sha256": {"type": "string"}, "event_id": {"type": "string"}}}}}
+        },
+        {
+          "x-rule-id": "flagged_needs_complete_evidence",
+          "if": {"properties": {"review_verdict": {"const": "flagged"}}},
+          "then": {"properties": {"evidence": {"required": ["reviewer", "reviewed_at", "content_sha256", "event_id"], "properties": {"reviewer": {"type": "string"}, "reviewed_at": {"type": "string"}, "content_sha256": {"type": "string"}, "event_id": {"type": "string"}}}}}
+        }
+      ]
+    }
+  }
+}

@@ -18,7 +18,7 @@ exactly the same observations.
 from __future__ import annotations
 
 import logging
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -254,6 +254,9 @@ def _fit_degenerate(
     condition_features: Any,
     aliases: Mapping[str, Any] | None,
     min_trainable: int,
+    training_mode: str = "exploratory",
+    admitted_observations: set[str] | None = None,
+    n_admitted_excluded: int = 0,
 ) -> dict[str, Any]:
     """Build matrices/OOF for a ledger below the 3-row baseline minimum.
 
@@ -293,9 +296,15 @@ def _fit_degenerate(
         families=families,
         condition_features=condition_features,
         aliases=aliases,
+        admitted_observations=admitted_observations,
     )
     ids = trainable["observation_id"].astype(str).tolist()
     intrinsic = matrices.intrinsic.reindex(ids).fillna(np.nan)
+    intrinsic_available = matrices.n_intrinsic_columns_with_values > 0
+    if not intrinsic_available:
+        # Rule A5/A6: an all-NaN intrinsic matrix carries no real values;
+        # fitting it would fabricate B2/B3 predictions from imputed constants.
+        intrinsic = intrinsic.iloc[:, 0:0]
     condition = matrices.condition.reindex(ids).fillna(np.nan)
     y = trainable["value"].to_numpy(dtype=float)
     groups = trainable["group_id"].astype(str).tolist()
@@ -373,17 +382,17 @@ def _fit_degenerate(
         )
     if fold_note is not None:
         note_list.append(fold_note)
-    if not matrices.has_intrinsic:
+    if not intrinsic_available:
         note_list.append("intrinsic features unavailable: B2/B3 not estimated")
     intrinsic_status = {
-        "status": "available" if matrices.has_intrinsic else "unavailable",
+        "status": "available" if intrinsic_available else "unavailable",
         "n_columns": int(fit_result["n_intrinsic_columns"]),
         "reason": None
-        if matrices.has_intrinsic
+        if intrinsic_available
         else matrices.missing_reasons.get("intrinsic_features", {}).get(
             "reason", "intrinsic features unavailable"
         ),
-        "note": "B2/B3 require intrinsic features; B0/B1 remain available",
+        "note": "B2/B3 require intrinsic features with at least one usable value; B0/B1 remain available",
     }
     oof_rows_by_model = {
         str(model): int((oof_yield["model_id"].astype(str) == str(model)).sum()) for model in models
@@ -418,6 +427,12 @@ def _fit_degenerate(
         "status": "degenerate",
         "degenerate_reason": degenerate_reason,
         "target": target,
+        "training_mode": training_mode,
+        "admission": {
+            "training_mode": training_mode,
+            "n_admitted": int(len(trainable)) + int(n_admitted_excluded),
+            "n_admission_excluded": int(n_admitted_excluded),
+        },
         "models_requested": [str(model) for model in models],
         "n_observations": int(len(frame)),
         "n_trainable": n_trainable,
@@ -432,7 +447,7 @@ def _fit_degenerate(
         "labels": label_summary(frame),
         "feature_report": {
             "tables_found": matrices.tables_found,
-            "intrinsic_features_available": matrices.has_intrinsic,
+            "intrinsic_features_available": intrinsic_available,
             "intrinsic_status": intrinsic_status,
             "intrinsic_columns": list(matrices.intrinsic.columns),
             "condition_columns": list(matrices.condition.columns),
@@ -477,6 +492,8 @@ def fit_core(
     condition_features: Any = None,
     aliases: Mapping[str, Any] | None = None,
     min_trainable: int = 3,
+    training_mode: str = "exploratory",
+    admitted_observations: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Fit the fold-aware baselines and return OOF/metrics without writing files.
 
@@ -484,20 +501,71 @@ def fit_core(
     the number of available real rows does **not** fabricate metrics: the fit is
     reported as ``degenerate``, with ``NaN`` predictions for folds that had no
     training data (see :func:`_fit_degenerate`).
+
+    Rule A6: in ``training_mode="real"`` only the ``admitted_observations`` may
+    be trained on (the mask is the label mask AND the admission mask).  When no
+    trainable row was admitted the fit is ``not_estimable`` -- never fabricated.
+    ``exploratory`` keeps the historical behaviour but is recorded as such.
     """
 
     frame = load_observations(observations)
     mask = _trainable_mask(frame, target=target)
-    trainable = frame.loc[mask].reset_index(drop=True)
+    trainable_all = frame.loc[mask].reset_index(drop=True)
+    n_trainable_before_admission = int(len(trainable_all))
+    admitted_set: set[str] | None = None
+    n_admitted_excluded = 0
+    if training_mode == "real":
+        if admitted_observations is None:
+            raise ContractError(
+                "training_mode='real' requires an admission report (rule A6); "
+                "build one with rph_ml.admission.build_admission_report"
+            )
+        admitted_set = {str(item) for item in admitted_observations}
+        trainable = trainable_all[
+            trainable_all["observation_id"].astype(str).isin(admitted_set)
+        ].reset_index(drop=True)
+        n_admitted_excluded = n_trainable_before_admission - int(len(trainable))
+    elif training_mode == "exploratory":
+        trainable = trainable_all
+    else:
+        raise ContractError(
+            f"training_mode must be 'real' or 'exploratory', got {training_mode!r}"
+        )
     n_trainable = int(len(trainable))
     min_trainable = int(min_trainable)
     if min_trainable < 1:
         raise ContractError(f"min_trainable must be >= 1, got {min_trainable!r}")
+    if training_mode == "real" and n_trainable == 0:
+        return {
+            "status": "not_estimable",
+            "reason": (
+                "no trainable observation was admitted for real training "
+                "(rule A6: labels need verified evidence and intrinsic features need "
+                "real, integrity-verified assets)"
+            ),
+            "target": target,
+            "training_mode": training_mode,
+            "admission": {
+                "training_mode": training_mode,
+                "n_admitted": 0,
+                "n_admission_excluded": n_admitted_excluded,
+            },
+            "n_observations": int(len(frame)),
+            "n_trainable": 0,
+            "n_trainable_before_admission": n_trainable_before_admission,
+            "min_trainable": min_trainable,
+        }
     if n_trainable < min_trainable:
         return {
             "status": "not_estimable",
             "reason": f"only {n_trainable} trainable point observations; at least {min_trainable} are required",
             "target": target,
+            "training_mode": training_mode,
+            "admission": {
+                "training_mode": training_mode,
+                "n_admitted": n_trainable,
+                "n_admission_excluded": n_admitted_excluded,
+            },
             "n_observations": int(len(frame)),
             "n_trainable": n_trainable,
             "min_trainable": min_trainable,
@@ -517,6 +585,9 @@ def fit_core(
             condition_features=condition_features,
             aliases=aliases,
             min_trainable=min_trainable,
+            training_mode=training_mode,
+            admitted_observations=admitted_set,
+            n_admitted_excluded=n_admitted_excluded,
         )
 
     provided_folds = load_folds(folds)
@@ -532,9 +603,15 @@ def fit_core(
         families=families,
         condition_features=condition_features,
         aliases=aliases,
+        admitted_observations=admitted_observations,
     )
     ids = trainable["observation_id"].astype(str).tolist()
     intrinsic = matrices.intrinsic.reindex(ids).fillna(np.nan)
+    intrinsic_available = matrices.n_intrinsic_columns_with_values > 0
+    if not intrinsic_available:
+        # Rule A5/A6: an all-NaN intrinsic matrix carries no real values;
+        # fitting it would fabricate B2/B3 predictions from imputed constants.
+        intrinsic = intrinsic.iloc[:, 0:0]
     condition = matrices.condition.reindex(ids).fillna(np.nan)
     y = trainable["value"].to_numpy(dtype=float)
     groups = trainable["group_id"].astype(str).tolist()
@@ -583,19 +660,19 @@ def fit_core(
 
     family_columns = {family: columns for family, columns in matrices.family_columns.items() if columns}
     note_list = list(fit_result["notes"])
-    if not matrices.has_intrinsic:
+    if not intrinsic_available:
         note_list.append("intrinsic features unavailable: B2/B3 not estimated")
     if not matrices.has_condition:
         note_list.append("condition features unavailable: B1 not informative")
     intrinsic_status = {
-        "status": "available" if matrices.has_intrinsic else "unavailable",
+        "status": "available" if intrinsic_available else "unavailable",
         "n_columns": int(fit_result["n_intrinsic_columns"]),
         "reason": None
-        if matrices.has_intrinsic
+        if intrinsic_available
         else matrices.missing_reasons.get("intrinsic_features", {}).get(
             "reason", "intrinsic features unavailable"
         ),
-        "note": "B2/B3 require intrinsic features; B0/B1 remain available",
+        "note": "B2/B3 require intrinsic features with at least one usable value; B0/B1 remain available",
     }
     oof_rows_by_model = {
         str(model): int((oof_yield["model_id"].astype(str) == str(model)).sum()) for model in models
@@ -631,6 +708,13 @@ def fit_core(
     result: dict[str, Any] = {
         "status": status,
         "target": target,
+        "training_mode": training_mode,
+        "admission": {
+            "training_mode": training_mode,
+            "n_admitted": int(n_trainable),
+            "n_admission_excluded": int(n_admitted_excluded),
+            "n_trainable_before_admission": int(n_trainable_before_admission),
+        },
         "models_requested": [str(model) for model in models],
         "n_observations": int(len(frame)),
         "n_trainable": n_trainable,
@@ -644,7 +728,7 @@ def fit_core(
         "labels": label_summary(frame),
         "feature_report": {
             "tables_found": matrices.tables_found,
-            "intrinsic_features_available": matrices.has_intrinsic,
+            "intrinsic_features_available": intrinsic_available,
             "intrinsic_status": intrinsic_status,
             "intrinsic_columns": list(matrices.intrinsic.columns),
             "condition_columns": list(matrices.condition.columns),

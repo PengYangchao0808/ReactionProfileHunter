@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from rph_core.utils.constants import HARTREE_TO_KCAL
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.utils.path_compat import is_toxic_path
 from rph_core.utils.thermo.schema import ThermoRecord
 from rph_core.utils.thermo.options import ShermoOptions
@@ -175,6 +176,8 @@ def run_shermo_record(
     env["Shermopath"] = str(shermo_bin.parent)
 
     def _run_shermo_subprocess(*, cwd: Optional[str] = None):
+        # Post-processing launch: needs a postprocess permit (plan §11.1).
+        require_launch_permit("utils.thermo.shermo.run_shermo_record", "postprocess")
         return subprocess.run(
             args,
             input=_SHERMO_AUTO_CONTINUE_INPUT,

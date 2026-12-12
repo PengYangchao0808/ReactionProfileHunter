@@ -15,6 +15,10 @@ import numpy as np
 
 from rph_core.utils.geometry_tools import GeometryUtils
 
+# thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+from acp_chem_core.geometry import bond_graph as _bond_graph
+from acp_chem_core.geometry import connected_components as _connected_components
+
 logger = logging.getLogger(__name__)
 
 
@@ -48,29 +52,8 @@ def build_bond_graph(
     Raises:
         ValueError: If unknown element encountered
     """
-    n_atoms = len(coords)
-    graph = {i: [] for i in range(n_atoms)}
-
-    for i in range(n_atoms):
-        for j in range(i + 1, n_atoms):
-            d_ij = GeometryUtils.calculate_distance(coords, i, j)
-
-            if d_ij < min_dist:
-                continue
-
-            r_i = COVALENT_RADII.get(symbols[i])
-            r_j = COVALENT_RADII.get(symbols[j])
-
-            if r_i is None or r_j is None:
-                raise ValueError(f"Unknown element radius: {symbols[i]}, {symbols[j]}")
-
-            threshold = scale * (r_i + r_j)
-
-            if d_ij <= threshold:
-                graph[i].append(j)
-                graph[j].append(i)
-
-    return graph
+    # thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+    return _bond_graph(coords, symbols, scale=scale, min_dist=min_dist)
 
 
 def get_connected_components(graph: Dict[int, List[int]]) -> List[List[int]]:
@@ -83,27 +66,8 @@ def get_connected_components(graph: Dict[int, List[int]]) -> List[List[int]]:
     Returns:
         List of components, each is a list of atom indices
     """
-    visited = set()
-    components = []
-
-    for atom in graph:
-        if atom not in visited:
-            component = []
-            queue = [atom]
-            visited.add(atom)
-
-            while queue:
-                node = queue.pop(0)
-                component.append(node)
-
-                for neighbor in graph[node]:
-                    if neighbor not in visited:
-                        visited.add(neighbor)
-                        queue.append(neighbor)
-
-            components.append(component)
-
-    return components
+    # thin re-export of acp_chem_core.geometry (single implementation since 2026-12-10)
+    return _connected_components(graph)
 
 
 def find_shortest_path(

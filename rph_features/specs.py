@@ -25,12 +25,20 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from rph_core.v5 import contracts
 
+from rph_features import registry as _registry_module
+
 #: Semantic version of the extracted feature semantics.  Bump the minor version
 #: when a feature definition (not merely a threshold) changes.
-FEATURE_VERSION = "f1.2.0"
+#:
+#: ``f1.3.0`` (round 3, D-026): the three published long tables gain the
+#: ``execution_mode`` and ``derivation`` traceability columns, every feature row
+#: records which execution mode it came from (design section 8.4) and the
+#: extraction gate reads only real assets (rule A5).  The catalogue itself is
+#: unchanged, so this is a minor bump.
+FEATURE_VERSION = "f1.3.0"
 
 #: Version of the specification bundle returned by :func:`default_feature_specs`.
-SPEC_VERSION = "specs.f1.2.0"
+SPEC_VERSION = "specs.f1.3.0"
 
 #: Schema identifier written to ``features.v1.json`` (frozen by the contract).
 SCHEMA_VERSION = contracts.SCHEMA_FEATURES_INDEX
@@ -73,7 +81,7 @@ MISSING_REASONS: Mapping[str, str] = {
     "missing_energy": "the asset carries no finite electronic energy",
     "no_conformer_asset": "no conformer-search asset is registered for the species",
     "conformer_ensemble_unreadable": (
-        "a declared or conventional conformer ensemble exists but cannot be read"
+        "a declared conformer ensemble exists but cannot be read"
     ),
     "zero_valid_conformers": "conformer assets exist but none is usable (status/energy)",
     "zero_hits": "valid conformers exist but none satisfies the geometry rule",
@@ -107,84 +115,74 @@ MISSING_REASONS: Mapping[str, str] = {
     "no_competition_path": "no competing pathway is declared for this main pathway",
     "missing_barrier": "a pathway barrier is unavailable for the comparison",
     "missing_reaction_energy": "a pathway reaction energy is unavailable",
+    # --- round 3 (rule A5/A8, design sections 8.4/8.5, decisions D-015/22/23) --
+    "not_converged": (
+        "the source asset's engine reported a non-converged optimisation; its "
+        "energy/geometry may not back a feature (rule A5, negative case A-1)"
+    ),
+    "execution_mode_not_real": (
+        "the source asset was not produced by a real QC run (dry_run/skeleton); "
+        "it may never back a feature admitted as real data (rule A5, D-015)"
+    ),
+    "legacy_unverified": (
+        "the source asset predates the real-asset contract (execution_mode "
+        "unknown / engine version never observed); readable but not real training data (A8)"
+    ),
+    "integrity_failed": (
+        "the source asset failed the rule-A7 integrity re-check (missing file, "
+        "hash mismatch) or carries no integrity evidence (rule A5)"
+    ),
+    "engine_reported_missing": (
+        "the source asset does not record the engine's completion flags "
+        "(engine_reported); a feature may not be admitted without them (rule A5)"
+    ),
+    "energy_kind_mismatch": (
+        "the energies do not share one energy.kind (electronic_energy etc.); "
+        "different energy kinds may not be subtracted (rule A-4)"
+    ),
+    "energy_reference_undeclared": (
+        "the energies do not declare a non-empty common energy reference; "
+        "an undefined reference may not be subtracted (rule A-4)"
+    ),
+    "standard_state_undeclared": (
+        "mono- and bimolecular barriers were compared without a declared "
+        "standard-state convention (rule A-5, decision D-022)"
+    ),
+    "stoichiometry_undeclared": (
+        "the elementary step does not declare stoichiometry, so Delta E = sum "
+        "nu_i E_i cannot be computed (decision D-023)"
+    ),
+    "derivation_forbidden": (
+        "an explain-derived feature row may not enter predict training (rule B5)"
+    ),
+    "ensemble_scope_mismatch": (
+        "a conformer/ensemble energy was used where a single-molecule electronic "
+        "energy is required (or vice versa); rule A-6"
+    ),
     "not_computed": "internal: feature was not computed",
     "not_finite": "internal: computed value was not finite",
 }
 
 # ---------------------------------------------------------------------------
-# Feature catalogue
+# Feature catalogue (declared in :mod:`rph_features.registry`, re-exported here)
 # ---------------------------------------------------------------------------
 
-_ENERGY_HARTREE = contracts.UNITS["energy_hartree"]
-_ENERGY_KCAL = contracts.UNITS["relative_energy_kcal"]
-_BARRIER_KCAL = contracts.UNITS["barrier_kcal"]
-_DISTANCE = contracts.UNITS["distance_angstrom"]
-_ANGLE = contracts.UNITS["angle_degree"]
-_CHARGE = contracts.UNITS["charge_elementary"]
-_BOND_ORDER = contracts.UNITS["bond_order"]
-_DIMENSIONLESS = contracts.UNITS["ratio_dimensionless"]
+#: Frozen feature catalogue of ``species_features.parquet``, keyed by table.
+#: The catalogue is declared in :mod:`rph_features.registry` (design section
+#: 8.1); these aliases keep the historical import surface and the exact legacy
+#: ``tuple[dict]`` shape consumed by the extractor and downstream tests.
+_SPECIES_DEFS = _registry_module.DEFAULT_REGISTRY.defs("species")
+_PATH_DEFS = _registry_module.DEFAULT_REGISTRY.defs("path")
+_PAIR_DEFS = _registry_module.DEFAULT_REGISTRY.defs("pair")
 
-
-def _feature(family: str, feature_id: str, unit: str, description: str) -> dict[str, str]:
-    return {
-        "family": family,
-        "feature_id": feature_id,
-        "unit": unit,
-        "description": description,
-    }
-
-
-#: ``species_features.parquet`` -- one row per (species, feature).
-SPECIES_FEATURE_DEFS: tuple[dict[str, str], ...] = (
-    _feature("F1", "F1.homo_hartree", _ENERGY_HARTREE, "HOMO orbital energy, fixed method/spin channel"),
-    _feature("F1", "F1.lumo_hartree", _ENERGY_HARTREE, "LUMO orbital energy, fixed method/spin channel"),
-    _feature("F1", "F1.homo_lumo_gap_hartree", _ENERGY_HARTREE, "LUMO - HOMO gap in hartree"),
-    _feature("F1", "F1.center_charge_e", _CHARGE, "sum of atomic charges on the declared reaction-center atoms"),
-    _feature("F1", "F1.center_bond_order", _BOND_ORDER, "mean bond order of the declared reaction-center bonds"),
-    _feature("F2", "F2.n_valid_conformers", _DIMENSIONLESS, "conformer assets with status=done and a finite energy"),
-    _feature("F2", "F2.n_geometry_valid_conformers", _DIMENSIONLESS, "conformers with usable reaction-center geometry"),
-    _feature("F2", "F2.n_hit_conformers", _DIMENSIONLESS, "conformers satisfying the versioned geometry rule"),
-    _feature("F2", "F2.hit_ratio", _DIMENSIONLESS, "n_hit / n_geometry_valid (0.0 when valid but no hit)"),
-    _feature("F2", "F2.relative_energy_span_kcal", _ENERGY_KCAL, "E_max - E_min over valid conformers"),
-    _feature("F2", "F2.relative_energy_mean_kcal", _ENERGY_KCAL, "mean(E_i - E_min) over valid conformers"),
-    _feature(
-        "F2",
-        "F2.preorganization_energy_kcal",
-        _ENERGY_KCAL,
-        "lowest hit conformer relative to the lowest conformer (missing on zero hits)",
-    ),
-    _feature("F2", "F2.center_distance_min_angstrom", _DISTANCE, "minimum reaction-center distance over valid conformers"),
-    _feature("F2", "F2.center_distance_mean_angstrom", _DISTANCE, "mean reaction-center distance over valid conformers"),
-    _feature("F2", "F2.center_angle_mean_degree", _ANGLE, "mean reaction-center angle over conformers that define one"),
+SPECIES_FEATURE_DEFS: tuple[dict[str, str], ...] = tuple(
+    definition.as_dict() for definition in _SPECIES_DEFS
 )
-
-#: ``path_features.parquet`` -- one row per (pathway step, feature).
-PATH_FEATURE_DEFS: tuple[dict[str, str], ...] = (
-    _feature("F3", "F3.delta_e_barrier_kcal", _BARRIER_KCAL, "E_TS - sum(E_reactants), same reference"),
-    _feature("F3", "F3.reaction_energy_kcal", _BARRIER_KCAL, "sum(E_products) - sum(E_reactants), same reference"),
-    _feature("F3", "F3.ts_forming_distance_1_angstrom", _DISTANCE, "first forming-bond distance in the TS geometry"),
-    _feature("F3", "F3.ts_forming_distance_2_angstrom", _DISTANCE, "second forming-bond distance in the TS geometry"),
-    _feature("F3", "F3.ts_asynchronicity_angstrom", _DISTANCE, "|d1 - d2| of the two forming bonds"),
-    _feature("F3", "F3.ts_n_imaginary_frequencies", _DIMENSIONLESS, "number of imaginary frequencies in the TS frequency job"),
-    _feature("F3", "F3.ts_mode_valid", _DIMENSIONLESS, "1.0 when the imaginary mode is the target mode"),
-    _feature("F3", "F3.irc_endpoint_ok", _DIMENSIONLESS, "1.0 when the IRC endpoints validate the TS"),
-    _feature("F3", "F3.pathway_step_index", _DIMENSIONLESS, "0-based ordering of the step inside the pathway"),
+PATH_FEATURE_DEFS: tuple[dict[str, str], ...] = tuple(
+    definition.as_dict() for definition in _PATH_DEFS
 )
-
-#: ``pair_features.parquet`` -- one row per (pathway pair, feature).
-PAIR_FEATURE_DEFS: tuple[dict[str, str], ...] = (
-    _feature(
-        "F4",
-        "F4.delta_delta_e_barrier_kcal",
-        _BARRIER_KCAL,
-        "barrier(A) - barrier(B) with fixed A/B order and common reference",
-    ),
-    _feature(
-        "F4",
-        "F4.delta_delta_reaction_energy_kcal",
-        _BARRIER_KCAL,
-        "reaction_energy(A) - reaction_energy(B) with fixed A/B order",
-    ),
+PAIR_FEATURE_DEFS: tuple[dict[str, str], ...] = tuple(
+    definition.as_dict() for definition in _PAIR_DEFS
 )
 
 FEATURE_DEFS: Mapping[str, tuple[dict[str, str], ...]] = {
@@ -192,6 +190,12 @@ FEATURE_DEFS: Mapping[str, tuple[dict[str, str], ...]] = {
     "path": PATH_FEATURE_DEFS,
     "pair": PAIR_FEATURE_DEFS,
 }
+
+
+def feature_registry() -> _registry_module.FeatureRegistry:
+    """Return the frozen declarative registry (a copy callers may extend)."""
+
+    return _registry_module.default_registry()
 
 
 def feature_defs(table: str) -> tuple[dict[str, str], ...]:
@@ -344,7 +348,15 @@ def job_priority(job_type: Any) -> int:
 
 @dataclass(frozen=True)
 class FeatureValue:
-    """One computed feature, either an ``ok`` numeric value or a reason."""
+    """One computed feature, either an ``ok`` numeric value or a reason.
+
+    ``execution_mode`` / ``derivation`` are the round-3 traceability fields
+    (design section 8.4 / decision D-026): every row records which execution
+    mode(s) backed the value (``real``/``dry_run``/``mixed``/``unknown``) and
+    whether the value belongs to a predict or an explain derivation.  The
+    default ``unknown`` is the safe value for a value that does not cite real
+    assets; ML admission refuses it for real training (A8).
+    """
 
     value: float | None = None
     reason: str | None = None
@@ -352,6 +364,8 @@ class FeatureValue:
     level: str = DEFAULT_LEVEL
     method: str | None = None
     charge_model: str | None = None
+    execution_mode: str = "unknown"
+    derivation: str | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
 
     @property
@@ -367,18 +381,38 @@ class FeatureValue:
         method: Any = None,
         source_asset_ids: Iterable[Any] = (),
         charge_model: Any = None,
+        execution_mode: Any = "unknown",
+        derivation: Any = None,
         **extra: Any,
     ) -> "FeatureValue":
         """Build a successful value; non-finite input degrades to ``missing``."""
 
         if value is None:
-            return cls.missing("not_computed", level=level, source_asset_ids=source_asset_ids)
+            return cls.missing(
+                "not_computed",
+                level=level,
+                source_asset_ids=source_asset_ids,
+                execution_mode=execution_mode,
+                derivation=derivation,
+            )
         try:
             numeric = float(value)
         except (TypeError, ValueError):
-            return cls.missing("not_computed", level=level, source_asset_ids=source_asset_ids)
+            return cls.missing(
+                "not_computed",
+                level=level,
+                source_asset_ids=source_asset_ids,
+                execution_mode=execution_mode,
+                derivation=derivation,
+            )
         if not math.isfinite(numeric):
-            return cls.missing("not_finite", level=level, source_asset_ids=source_asset_ids)
+            return cls.missing(
+                "not_finite",
+                level=level,
+                source_asset_ids=source_asset_ids,
+                execution_mode=execution_mode,
+                derivation=derivation,
+            )
         return cls(
             value=numeric,
             reason=None,
@@ -386,6 +420,8 @@ class FeatureValue:
             level=str(level or DEFAULT_LEVEL),
             method=None if method in (None, "") else str(method),
             charge_model=None if charge_model in (None, "") else str(charge_model),
+            execution_mode=_clean_execution_mode(execution_mode),
+            derivation=_clean_derivation(derivation),
             extra=dict(extra),
         )
 
@@ -397,6 +433,8 @@ class FeatureValue:
         level: Any = DEFAULT_LEVEL,
         method: Any = None,
         source_asset_ids: Iterable[Any] = (),
+        execution_mode: Any = "unknown",
+        derivation: Any = None,
         **extra: Any,
     ) -> "FeatureValue":
         """Build a missing value carrying a machine-readable reason code."""
@@ -412,8 +450,22 @@ class FeatureValue:
             source_asset_ids=_clean_asset_ids(source_asset_ids),
             level=str(level or DEFAULT_LEVEL),
             method=None if method in (None, "") else str(method),
+            execution_mode=_clean_execution_mode(execution_mode),
+            derivation=_clean_derivation(derivation),
             extra=dict(extra),
         )
+
+
+def _clean_execution_mode(value: Any) -> str:
+    text = str(value or "").strip()
+    if text in ("real", "dry_run", "skeleton", "mixed"):
+        return text
+    return "unknown"
+
+
+def _clean_derivation(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text if text in ("predict", "explain") else None
 
 
 def _clean_asset_ids(values: Iterable[Any]) -> tuple[str, ...]:
@@ -438,6 +490,14 @@ def validate_feature(value: FeatureValue, expected_unit: str) -> None:
             raise contracts.ContractError("missing feature must carry a reason")
     if not expected_unit:
         raise contracts.ContractError("feature definition is missing its unit")
+    if str(value.execution_mode) not in ("real", "dry_run", "skeleton", "mixed", "unknown"):
+        raise contracts.ContractError(
+            f"feature declares unknown execution_mode {value.execution_mode!r}"
+        )
+    if value.derivation not in (None, "predict", "explain"):
+        raise contracts.ContractError(
+            f"feature declares unknown derivation {value.derivation!r}"
+        )
 
 
 __all__ = [
@@ -457,6 +517,7 @@ __all__ = [
     "default_feature_specs",
     "feature_defs",
     "feature_index",
+    "feature_registry",
     "feature_version_of",
     "job_priority",
     "level_priority",

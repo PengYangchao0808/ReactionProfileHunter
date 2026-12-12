@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# FROZEN (R2-2, plan 14.6): legacy V4 batch entry point.
+# Kept only to reproduce past runs and must not be extended.  It cannot obtain
+# an RPH launch permit (permits travel in contextvars, never in the
+# environment), so every QC launch behind `bin/rph_run` now fails with
+# LaunchForbidden.  New compute runs through V5 / RPH-C (`bin/rph-c`).
+# ---------------------------------------------------------------------------
 # Serial S3 batch with fail-fast for the GFN2-xTB/ALPB benchmark set.
 #
 # Requirements (enforced by config/defaults.yaml):

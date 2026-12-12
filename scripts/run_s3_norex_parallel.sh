@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# FROZEN (R2-2, plan 14.6): legacy V4 batch entry point.
+# Kept only to reproduce past runs and must not be extended.  It cannot obtain
+# an RPH launch permit (permits travel in contextvars, never in the
+# environment), so every QC launch behind `bin/rph_run` now fails with
+# LaunchForbidden.  New compute runs through V5 / RPH-C (`bin/rph-c`).
+# ---------------------------------------------------------------------------
 # S3 primary-only batch (rescue disabled) for S2-seed robustness testing.
 #
 # Runs rx_id 2..20 (rx_id=1 already complete 7/7) through S3 with the rescue

@@ -291,7 +291,7 @@ def test_failed_search_marks_dependent_single_point_waiting(
         def write_geometry_index(self):
             return None
 
-        def execute(self, obligation):
+        def execute(self, obligation, *, run_id=None, attempt=1):
             job_type = str(obligation.get("job_type"))
             if job_type == "conformer_generate":
                 raw = self.run_dir / "work" / "fake_raw.xyz"
@@ -364,7 +364,14 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
         def write_geometry_index(self):
             return None
 
-        def execute(self, obligation):
+        def preview_input_geometry(self, obligation):
+            # The runner recomputes the rule-A3 fingerprint from this path
+            # before dispatch; a fake without it would make every generation
+            # asset non-reusable.
+            path = self.run_dir / "work" / "embedded_input.xyz"
+            return path if path.is_file() else None
+
+        def execute(self, obligation, *, run_id=None, attempt=1):
             if obligation.get("job_type") != "conformer_generate":
                 raise AssertionError("only generation jobs may run in this setup")
             directory = self.run_dir / "work" / "jobs" / str(obligation["obligation_id"])
@@ -385,12 +392,25 @@ def test_missing_upstream_file_marks_cpu_and_sp_waiting_without_mutating_asset(
                 ),
                 encoding="utf-8",
             )
+            # A real generation attempt records its declared input deck
+            # (rule A2/D-017); a fake that omits it would be stored as an
+            # integrity failure and could never satisfy a dependency.
+            deck = directory / "input_deck.json"
+            deck.write_text("{}", encoding="utf-8")
+            embedded = self.run_dir / "work" / "embedded_input.xyz"
+            embedded.parent.mkdir(parents=True, exist_ok=True)
+            embedded.write_text("1\nembedded\nH 0.0 0.0 0.0\n", encoding="utf-8")
             outcome = JobOutcome(
                 status="done",
                 job_type="conformer_generate",
                 level="L4",
                 obligation_id=str(obligation["obligation_id"]),
+                input_geometry=embedded,
                 result_geometry=raw,
+                input_deck=deck,
+                job_directory=directory,
+                terminated_normally=True,
+                engine_status="complete",
             )
             outcome.extra_files["generation_manifest.json"] = manifest
             return outcome

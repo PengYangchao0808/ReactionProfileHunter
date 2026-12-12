@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from rph_core.utils.constants import HARTREE_TO_KCAL
+from rph_core.v5 import contracts
 from rph_features import conformal, specs
 from rph_features.api import extract_features
 from rph_features.cli import main as cli_main
@@ -137,7 +138,13 @@ def _asset(
     evidence: dict | None = None,
     conformer_id: str | None = None,
     obligation_id: str | None = None,
+    execution_mode: str = "real",
 ) -> dict:
+    """One rule-A2-shaped real asset (round 3: F only reads real assets)."""
+
+    ensemble_scope = (
+        "conformer_ensemble" if job_type == "conformer_search" else "single_conformer"
+    )
     return {
         "asset_id": asset_id,
         "job_key": "jobkey-" + asset_id,
@@ -156,21 +163,36 @@ def _asset(
         "status": status,
         "geometry_sha256": "",
         "engine": "crest" if job_type == "conformer_search" else "orca",
-        "engine_version": "6.1.1",
+        "execution_mode": execution_mode,
+        "observed_engine_version": "6.1.1",
+        "synthetic": execution_mode != "real",
+        "input_digest": "sha256:" + contracts.sha256_text(f"input:{asset_id}"),
+        "output_digest": "sha256:" + contracts.sha256_text(f"output:{asset_id}"),
+        "input_fingerprint": "sha256:" + contracts.sha256_text(f"fingerprint:{asset_id}"),
+        "geometry_ref": contracts.sha256_text(f"geometry:{asset_id}"),
+        "atom_order_ref": "sha256:" + contracts.sha256_text(f"atom-order:{asset_id}"),
+        "electronic_state": {"charge": 0, "multiplicity": 1},
+        "engine_reported": {
+            "terminated_normally": True,
+            "optimization_converged": True,
+            "n_imaginary": 0,
+        },
+        "integrity": {"status": "verified", "errors": []},
         "units": {"energy": "hartree", "distance": "angstrom"},
         "files": [],
-        "energy": (
-            None
-            if hartree is None
-            else {
-                "method": method,
-                "basis": None,
-                "hartree": hartree,
-                "reference": "gas",
-            }
-        ),
+        "energy": {
+            "value": hartree,
+            "unit": "hartree",
+            "kind": "electronic_energy",
+            "model_profile_ref": profile_id,
+            "reference": "gas",
+            "ensemble_scope": ensemble_scope,
+            "method": method,
+            "basis": None,
+            "hartree": hartree,
+        },
         "evidence": dict(evidence or {}),
-        "synthetic": False,
+        "error": None,
     }
 
 
@@ -441,17 +463,19 @@ def _merged_cli_workspace(tmp_path: Path) -> dict:
         level="L4",
         profile_id=L4_PROFILE,
         run_id=L4_RUN,
+        hartree=-50.0,
         method="GFN2-xTB",
         conformer_id="conf_0001",
         obligation_id="ob_conv_test",
         evidence={"natoms": 4},
     )
-    # Conventional CREST layout, in the L4 run dir (the second --assets file).
-    job_dir = l4_dir / "work" / "jobs" / "ob_conv_test"
+    # Declared conformer ensemble (rule A5 / J-1): the CREST files are
+    # first-class artifacts of the asset, never inferred from a job directory.
+    ensemble_dir = l4_dir / "ens"
     # Reactant-space forming pairs are (0,2) and (1,3); both frames keep them
     # at 2.0 / 2.2 A so center_distance_min must be 2.0 A.
     _write_xyz_frames(
-        job_dir / "crest_conformers.xyz",
+        ensemble_dir / "reactant.xyz",
         [
             (
                 _atoms(
@@ -473,7 +497,26 @@ def _merged_cli_workspace(tmp_path: Path) -> dict:
             ),
         ],
     )
-    (job_dir / "crest.energies").write_text("1 0.000\n2 0.314\n", encoding="utf-8")
+    (ensemble_dir / "reactant.energies").write_text("1 0.000\n2 0.314\n", encoding="utf-8")
+    l4_asset["files"] = [
+        {"kind": "conformer_xyz", "path": "ens/reactant.xyz", "role": "ensemble"},
+        {
+            "kind": "conformer_energies",
+            "path": "ens/reactant.energies",
+            "role": "ensemble_energies",
+        },
+    ]
+    for entry in l4_asset["files"]:
+        resolved = l4_dir / entry["path"]
+        data = resolved.read_bytes()
+        entry.update(
+            {
+                "artifact_ref": f"qc_l4_reactant_conformers:{entry['path']}",
+                "sha256": contracts.sha256_bytes(data),
+                "size_bytes": len(data),
+                "mime_type": contracts.mime_type_for(entry["path"]),
+            }
+        )
 
     l2_payload = _payload(L2_PROFILE, L2_RUN, [l2_asset], "L2")
     l4_payload = _payload(L4_PROFILE, L4_RUN, [l4_asset], "L4")
@@ -492,7 +535,7 @@ def _merged_cli_workspace(tmp_path: Path) -> dict:
     }
 
 
-def test_cli_repeatable_assets_finds_conventional_ensemble(
+def test_cli_repeatable_assets_finds_declared_ensemble(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     workspace = _merged_cli_workspace(tmp_path)
@@ -524,9 +567,11 @@ def test_cli_repeatable_assets_finds_conventional_ensemble(
     source = index["provenance"]["f2_conformer_ensembles"]["sp_reactant"][
         "ensemble_sources"
     ][0]
-    assert source["origin"] == "conventional"
-    assert source["geometry_file"] == "work/jobs/ob_conv_test/crest_conformers.xyz"
-    assert source["energy_file"] == "work/jobs/ob_conv_test/crest.energies"
+    # Rule A5 / J-1: the ensemble is read from the asset's declared files[],
+    # never from a conventional work/jobs layout.
+    assert source["origin"] == "declared_files"
+    assert source["geometry_file"] == "ens/reactant.xyz"
+    assert source["energy_file"] == "ens/reactant.energies"
     assert source["energy_method"] == "GFN2-xTB"
 
     bundle = {
@@ -675,7 +720,11 @@ def test_unreadable_declared_ensemble_reports_its_own_reason(tmp_path: Path) -> 
         _reason(bundle, "F2.hit_ratio", "sp_reactant")
         == "conformer_ensemble_unreadable"
     )
-    assert _ok(bundle, "F2.n_valid_conformers", "sp_reactant") == 0
+    # Rule A5: the declared-but-unreadable ensemble is not silently turned into
+    # a "zero conformers" value.
+    assert _reason(bundle, "F2.n_valid_conformers", "sp_reactant") == (
+        "conformer_ensemble_unreadable"
+    )
 
 
 def test_energy_file_crosscheck_flags_an_unsorted_first_frame(tmp_path: Path) -> None:

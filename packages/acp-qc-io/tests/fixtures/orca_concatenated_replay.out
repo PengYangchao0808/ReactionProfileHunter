@@ -1,0 +1,42 @@
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+
+                        Program Version 6.1.0  
+
+SCF CONVERGED AFTER   7 CYCLES
+
+--------------------------
+FINAL SINGLE POINT ENERGY     -101.12
+--------------------------
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.000000    0.000000    0.117300
+  H      0.000000    0.757200   -0.469200
+  H      0.000000   -0.757200   -0.469200
+
+****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 4 seconds 500 msec.
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+
+                        Program Version 6.1.0  
+
+SCF CONVERGED AFTER   7 CYCLES
+
+--------------------------
+FINAL SINGLE POINT ENERGY     -103.35
+--------------------------
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.020000    0.000000    0.117300
+  H      0.020000    0.757200   -0.469200
+  H      0.020000   -0.757200   -0.469200
+
+****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 3 seconds 200 msec.

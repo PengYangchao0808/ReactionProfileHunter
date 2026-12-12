@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from rph_core.utils.launch_guard import require_launch_permit
 from rph_core.v5 import contracts
 
 logger = logging.getLogger(__name__)
@@ -463,6 +464,8 @@ def generate_raw_ensemble(
                     reused=True,
                 )
 
+    # No external program may start without a qc launch permit (plan §11.1).
+    require_launch_permit("utils.avgflow_interface.generate_raw_ensemble", "qc")
     launcher = Path(__file__).resolve().parents[2] / "scripts" / "v5" / "avgflow_generate.py"
     if not launcher.is_file():
         raise AvgFlowError(EXIT_CHECKPOINT, "launcher_missing", str(launcher))

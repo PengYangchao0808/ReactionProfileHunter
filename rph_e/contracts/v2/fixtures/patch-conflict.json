@@ -1,0 +1,1359 @@
+{
+  "project_id": "proj_public_demo",
+  "paper_id": "p05",
+  "schema_version": "2.0.0",
+  "patch_id": "patch_p05_conflict_0001",
+  "publication_id": "pub_p05_0001",
+  "paper_snapshot_sha256": "99a0d086f86ce1ab2d1fe014ebdab8932a6597a7d8d14cf65ba5b1071e6482a9",
+  "exported_at": "2026-12-01T00:00:00Z",
+  "events": [
+    {
+      "project_id": "proj_public_demo",
+      "paper_id": "p05",
+      "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+      "event_id": "evt_p05_0101",
+      "client_op_id": "op_p05_0101",
+      "actor": {
+        "actor_id": "actor_human_01",
+        "display_name": "Reviewer One"
+      },
+      "created_at": "2026-12-01T00:00:00Z",
+      "base_version": 1,
+      "next_version": 2,
+      "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2",
+      "operation": {
+        "kind": "verify",
+        "checks": {
+          "structures": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "conditions": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "outcomes": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "provenance": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          }
+        }
+      },
+      "before": {
+        "project_id": "proj_public_demo",
+        "paper_id": "p05",
+        "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+        "schema_version": "2.0.0",
+        "version": 1,
+        "entry_label": "10",
+        "scheme_label": null,
+        "template_ref": null,
+        "legacy": {
+          "paper_id": "p05",
+          "run_id": "B02-p05-r1",
+          "experiment_id": "exp_10",
+          "package_revision": 1,
+          "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2"
+        },
+        "description": {
+          "state": "reported",
+          "value": "Source Sheet1 row 13 verbatim in gold-seed.json; evidence ev_row13 anchors that row.",
+          "evidence_ids": [
+            "ev_row13"
+          ],
+          "origin": "experiment"
+        },
+        "reactants": [
+          {
+            "participant_id": "pt_substrate",
+            "role": "substrate",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "reagents": [],
+        "products": [
+          {
+            "participant_id": "pt_product",
+            "role": "product",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "conditions": {
+          "temperature": {
+            "state": "reported",
+            "value": {
+              "raw": "145",
+              "operator": "=",
+              "value": 145,
+              "range": null,
+              "unit": "°C"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "time": {
+            "state": "reported",
+            "value": {
+              "raw": "10 h",
+              "operator": "=",
+              "value": 10,
+              "range": null,
+              "unit": "h"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "concentration": {
+            "state": "reported",
+            "value": {
+              "raw": "0.0025M",
+              "operator": "=",
+              "value": 0.0025,
+              "range": null,
+              "unit": "mol/L"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "atmosphere": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "scale": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "solvents": {
+            "state": "reported",
+            "value": [
+              {
+                "name": "1,2-Dichlorobenzene",
+                "ratio": null,
+                "volume": null
+              }
+            ],
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "catalysts": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "additives": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "other": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          }
+        },
+        "outcomes": [
+          {
+            "outcome_id": "out_10",
+            "product_id": "pt_product",
+            "role": "desired",
+            "yield": {
+              "state": "reported",
+              "value": {
+                "measure": {
+                  "raw": "n.r.",
+                  "operator": "not_reported",
+                  "value": null,
+                  "range": null,
+                  "unit": null
+                },
+                "basis": "not_reported",
+                "scope": "not_reported"
+              },
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            },
+            "selectivity": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "evidence_id": "ev_row13",
+            "source_id": "src_workbook",
+            "anchor": {
+              "kind": "seed_row",
+              "sheet": "Sheet1",
+              "row": 13,
+              "cell": "B13"
+            },
+            "quote": "A13=\"[doi withheld]\" | B13=10 | C13=\"C=C[C@@]1(C(C[C@@H]2C3)=O)[C@@]2(CCC[N+]([O-])=C)C4(OCCO4)CC3C1\" | D13=\"[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O\" | E13=145 | F13=\"1,2-Dichlorobenzene\" | G13=\"0.0025M\" | I13=\"10 h\" | J13=\"n.r.\"",
+            "entry_label": "10"
+          }
+        ],
+        "source_crops": [],
+        "auto_flags": [
+          {
+            "flag_id": "flag_seed_row_anchor",
+            "code": "SEED_ROW_ANCHOR",
+            "severity": "warning",
+            "message": "Evidence is a seed-row anchor (Sheet1 row 13..18) into the source workbook, not a page-level quote: no PDF/SI exists for p05 locally. Provenance evidence only.",
+            "field_path": "evidence",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_missing_yield_basis",
+            "code": "MISSING_YIELD_BASIS",
+            "severity": "warning",
+            "message": "The workbook 产率 column states neither an isolated/NMR/crude/LC-MS basis nor a step scope; basis and scope stay not_reported instead of being guessed.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_roles_unassigned",
+            "code": "CATALYST_ADDITIVE_ROLE_UNASSIGNED",
+            "severity": "info",
+            "message": "conditions.equivalents keeps species/amount exactly as written in the 试剂/当量 column; catalyst vs additive vs base roles are not assigned.",
+            "field_path": "conditions.equivalents",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_template_not_migrated",
+            "code": "TEMPLATE_NOT_MIGRATED",
+            "severity": "info",
+            "message": "V1 template tpl_nitrone_3plus2 carries only a label, revision and notes, with no reaction molblock. p05.paper.json therefore keeps templates: [] and this reaction keeps template_ref: null instead of inventing a structure.",
+            "field_path": "template_ref",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_outcome_not_reported",
+            "code": "OUTCOME_NOT_REPORTED",
+            "severity": "warning",
+            "message": "Entry 10 records 'n.r.' in 产率. The verbatim raw text and operator are preserved; no yield value is invented and n.r. is never turned into 0.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          }
+        ],
+        "checks": {
+          "structures": {
+            "result": "unchecked",
+            "evidence_ids": [],
+            "reason": null
+          },
+          "conditions": {
+            "result": "unchecked",
+            "evidence_ids": [],
+            "reason": null
+          },
+          "outcomes": {
+            "result": "not_reported",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "source cell records 'n.r.'; absence is verified, no value invented"
+          },
+          "provenance": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "seed-row anchor and package sha256 match the archived V1 baseline"
+          }
+        },
+        "status": "pending",
+        "last_decision": null,
+        "updated_at": "2026-11-30T00:00:00Z"
+      },
+      "after": {
+        "project_id": "proj_public_demo",
+        "paper_id": "p05",
+        "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+        "schema_version": "2.0.0",
+        "version": 2,
+        "entry_label": "10",
+        "scheme_label": null,
+        "template_ref": null,
+        "legacy": {
+          "paper_id": "p05",
+          "run_id": "B02-p05-r1",
+          "experiment_id": "exp_10",
+          "package_revision": 1,
+          "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2"
+        },
+        "description": {
+          "state": "reported",
+          "value": "Source Sheet1 row 13 verbatim in gold-seed.json; evidence ev_row13 anchors that row.",
+          "evidence_ids": [
+            "ev_row13"
+          ],
+          "origin": "experiment"
+        },
+        "reactants": [
+          {
+            "participant_id": "pt_substrate",
+            "role": "substrate",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "reagents": [],
+        "products": [
+          {
+            "participant_id": "pt_product",
+            "role": "product",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "conditions": {
+          "temperature": {
+            "state": "reported",
+            "value": {
+              "raw": "145",
+              "operator": "=",
+              "value": 145,
+              "range": null,
+              "unit": "°C"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "time": {
+            "state": "reported",
+            "value": {
+              "raw": "10 h",
+              "operator": "=",
+              "value": 10,
+              "range": null,
+              "unit": "h"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "concentration": {
+            "state": "reported",
+            "value": {
+              "raw": "0.0025M",
+              "operator": "=",
+              "value": 0.0025,
+              "range": null,
+              "unit": "mol/L"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "atmosphere": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "scale": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "solvents": {
+            "state": "reported",
+            "value": [
+              {
+                "name": "1,2-Dichlorobenzene",
+                "ratio": null,
+                "volume": null
+              }
+            ],
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "catalysts": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "additives": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "other": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          }
+        },
+        "outcomes": [
+          {
+            "outcome_id": "out_10",
+            "product_id": "pt_product",
+            "role": "desired",
+            "yield": {
+              "state": "reported",
+              "value": {
+                "measure": {
+                  "raw": "n.r.",
+                  "operator": "not_reported",
+                  "value": null,
+                  "range": null,
+                  "unit": null
+                },
+                "basis": "not_reported",
+                "scope": "not_reported"
+              },
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            },
+            "selectivity": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "evidence_id": "ev_row13",
+            "source_id": "src_workbook",
+            "anchor": {
+              "kind": "seed_row",
+              "sheet": "Sheet1",
+              "row": 13,
+              "cell": "B13"
+            },
+            "quote": "A13=\"[doi withheld]\" | B13=10 | C13=\"C=C[C@@]1(C(C[C@@H]2C3)=O)[C@@]2(CCC[N+]([O-])=C)C4(OCCO4)CC3C1\" | D13=\"[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O\" | E13=145 | F13=\"1,2-Dichlorobenzene\" | G13=\"0.0025M\" | I13=\"10 h\" | J13=\"n.r.\"",
+            "entry_label": "10"
+          }
+        ],
+        "source_crops": [],
+        "auto_flags": [
+          {
+            "flag_id": "flag_seed_row_anchor",
+            "code": "SEED_ROW_ANCHOR",
+            "severity": "warning",
+            "message": "Evidence is a seed-row anchor (Sheet1 row 13..18) into the source workbook, not a page-level quote: no PDF/SI exists for p05 locally. Provenance evidence only.",
+            "field_path": "evidence",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_missing_yield_basis",
+            "code": "MISSING_YIELD_BASIS",
+            "severity": "warning",
+            "message": "The workbook 产率 column states neither an isolated/NMR/crude/LC-MS basis nor a step scope; basis and scope stay not_reported instead of being guessed.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_roles_unassigned",
+            "code": "CATALYST_ADDITIVE_ROLE_UNASSIGNED",
+            "severity": "info",
+            "message": "conditions.equivalents keeps species/amount exactly as written in the 试剂/当量 column; catalyst vs additive vs base roles are not assigned.",
+            "field_path": "conditions.equivalents",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_template_not_migrated",
+            "code": "TEMPLATE_NOT_MIGRATED",
+            "severity": "info",
+            "message": "V1 template tpl_nitrone_3plus2 carries only a label, revision and notes, with no reaction molblock. p05.paper.json therefore keeps templates: [] and this reaction keeps template_ref: null instead of inventing a structure.",
+            "field_path": "template_ref",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_outcome_not_reported",
+            "code": "OUTCOME_NOT_REPORTED",
+            "severity": "warning",
+            "message": "Entry 10 records 'n.r.' in 产率. The verbatim raw text and operator are preserved; no yield value is invented and n.r. is never turned into 0.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          }
+        ],
+        "checks": {
+          "structures": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "conditions": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "outcomes": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "provenance": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          }
+        },
+        "status": "verified",
+        "last_decision": {
+          "event_id": "evt_p05_0101",
+          "actor_id": "actor_human_01",
+          "at": "2026-12-01T00:00:00Z",
+          "tag": "other",
+          "note": "verified against seed row 13"
+        },
+        "updated_at": "2026-12-01T00:00:00Z"
+      },
+      "template_added": null
+    },
+    {
+      "project_id": "proj_public_demo",
+      "paper_id": "p05",
+      "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+      "event_id": "evt_p05_0102",
+      "client_op_id": "op_p05_0102",
+      "actor": {
+        "actor_id": "actor_human_02",
+        "display_name": "Reviewer Two"
+      },
+      "created_at": "2026-12-01T00:00:00Z",
+      "base_version": 3,
+      "next_version": 4,
+      "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2",
+      "operation": {
+        "kind": "flag",
+        "tag": "outcome",
+        "note": "yield basis is not stated by the source"
+      },
+      "before": {
+        "project_id": "proj_public_demo",
+        "paper_id": "p05",
+        "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+        "schema_version": "2.0.0",
+        "version": 3,
+        "entry_label": "10",
+        "scheme_label": null,
+        "template_ref": null,
+        "legacy": {
+          "paper_id": "p05",
+          "run_id": "B02-p05-r1",
+          "experiment_id": "exp_10",
+          "package_revision": 1,
+          "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2"
+        },
+        "description": {
+          "state": "reported",
+          "value": "Source Sheet1 row 13 verbatim in gold-seed.json; evidence ev_row13 anchors that row.",
+          "evidence_ids": [
+            "ev_row13"
+          ],
+          "origin": "experiment"
+        },
+        "reactants": [
+          {
+            "participant_id": "pt_substrate",
+            "role": "substrate",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "reagents": [],
+        "products": [
+          {
+            "participant_id": "pt_product",
+            "role": "product",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "conditions": {
+          "temperature": {
+            "state": "reported",
+            "value": {
+              "raw": "145",
+              "operator": "=",
+              "value": 145,
+              "range": null,
+              "unit": "°C"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "time": {
+            "state": "reported",
+            "value": {
+              "raw": "10 h",
+              "operator": "=",
+              "value": 10,
+              "range": null,
+              "unit": "h"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "concentration": {
+            "state": "reported",
+            "value": {
+              "raw": "0.0025M",
+              "operator": "=",
+              "value": 0.0025,
+              "range": null,
+              "unit": "mol/L"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "atmosphere": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "scale": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "solvents": {
+            "state": "reported",
+            "value": [
+              {
+                "name": "1,2-Dichlorobenzene",
+                "ratio": null,
+                "volume": null
+              }
+            ],
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "catalysts": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "additives": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "other": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          }
+        },
+        "outcomes": [
+          {
+            "outcome_id": "out_10",
+            "product_id": "pt_product",
+            "role": "desired",
+            "yield": {
+              "state": "reported",
+              "value": {
+                "measure": {
+                  "raw": "n.r.",
+                  "operator": "not_reported",
+                  "value": null,
+                  "range": null,
+                  "unit": null
+                },
+                "basis": "not_reported",
+                "scope": "not_reported"
+              },
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            },
+            "selectivity": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "evidence_id": "ev_row13",
+            "source_id": "src_workbook",
+            "anchor": {
+              "kind": "seed_row",
+              "sheet": "Sheet1",
+              "row": 13,
+              "cell": "B13"
+            },
+            "quote": "A13=\"[doi withheld]\" | B13=10 | C13=\"C=C[C@@]1(C(C[C@@H]2C3)=O)[C@@]2(CCC[N+]([O-])=C)C4(OCCO4)CC3C1\" | D13=\"[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O\" | E13=145 | F13=\"1,2-Dichlorobenzene\" | G13=\"0.0025M\" | I13=\"10 h\" | J13=\"n.r.\"",
+            "entry_label": "10"
+          }
+        ],
+        "source_crops": [],
+        "auto_flags": [
+          {
+            "flag_id": "flag_seed_row_anchor",
+            "code": "SEED_ROW_ANCHOR",
+            "severity": "warning",
+            "message": "Evidence is a seed-row anchor (Sheet1 row 13..18) into the source workbook, not a page-level quote: no PDF/SI exists for p05 locally. Provenance evidence only.",
+            "field_path": "evidence",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_missing_yield_basis",
+            "code": "MISSING_YIELD_BASIS",
+            "severity": "warning",
+            "message": "The workbook 产率 column states neither an isolated/NMR/crude/LC-MS basis nor a step scope; basis and scope stay not_reported instead of being guessed.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_roles_unassigned",
+            "code": "CATALYST_ADDITIVE_ROLE_UNASSIGNED",
+            "severity": "info",
+            "message": "conditions.equivalents keeps species/amount exactly as written in the 试剂/当量 column; catalyst vs additive vs base roles are not assigned.",
+            "field_path": "conditions.equivalents",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_template_not_migrated",
+            "code": "TEMPLATE_NOT_MIGRATED",
+            "severity": "info",
+            "message": "V1 template tpl_nitrone_3plus2 carries only a label, revision and notes, with no reaction molblock. p05.paper.json therefore keeps templates: [] and this reaction keeps template_ref: null instead of inventing a structure.",
+            "field_path": "template_ref",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_outcome_not_reported",
+            "code": "OUTCOME_NOT_REPORTED",
+            "severity": "warning",
+            "message": "Entry 10 records 'n.r.' in 产率. The verbatim raw text and operator are preserved; no yield value is invented and n.r. is never turned into 0.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          }
+        ],
+        "checks": {
+          "structures": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "conditions": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "outcomes": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "provenance": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          }
+        },
+        "status": "verified",
+        "last_decision": {
+          "event_id": "evt_p05_0101",
+          "actor_id": "actor_human_01",
+          "at": "2026-12-01T00:00:00Z",
+          "tag": "other",
+          "note": "verified against seed row 13"
+        },
+        "updated_at": "2026-12-01T00:00:00Z"
+      },
+      "after": {
+        "project_id": "proj_public_demo",
+        "paper_id": "p05",
+        "reaction_id": "rx.proj_public_demo.p05.B02%2Dp05%2Dr1.exp_10",
+        "schema_version": "2.0.0",
+        "version": 4,
+        "entry_label": "10",
+        "scheme_label": null,
+        "template_ref": null,
+        "legacy": {
+          "paper_id": "p05",
+          "run_id": "B02-p05-r1",
+          "experiment_id": "exp_10",
+          "package_revision": 1,
+          "baseline_sha256": "310f4436fffa82326b603a479dfbb4306d65657fe3ebfbd95ade6f4fbbe8d3e2"
+        },
+        "description": {
+          "state": "reported",
+          "value": "Source Sheet1 row 13 verbatim in gold-seed.json; evidence ev_row13 anchors that row.",
+          "evidence_ids": [
+            "ev_row13"
+          ],
+          "origin": "experiment"
+        },
+        "reactants": [
+          {
+            "participant_id": "pt_substrate",
+            "role": "substrate",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "reagents": [],
+        "products": [
+          {
+            "participant_id": "pt_product",
+            "role": "product",
+            "label": null,
+            "structure": {
+              "state": "unresolved",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "unknown"
+            },
+            "equivalents": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "conditions": {
+          "temperature": {
+            "state": "reported",
+            "value": {
+              "raw": "145",
+              "operator": "=",
+              "value": 145,
+              "range": null,
+              "unit": "°C"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "time": {
+            "state": "reported",
+            "value": {
+              "raw": "10 h",
+              "operator": "=",
+              "value": 10,
+              "range": null,
+              "unit": "h"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "concentration": {
+            "state": "reported",
+            "value": {
+              "raw": "0.0025M",
+              "operator": "=",
+              "value": 0.0025,
+              "range": null,
+              "unit": "mol/L"
+            },
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "atmosphere": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "scale": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "solvents": {
+            "state": "reported",
+            "value": [
+              {
+                "name": "1,2-Dichlorobenzene",
+                "ratio": null,
+                "volume": null
+              }
+            ],
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "equivalents": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "catalysts": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "additives": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          },
+          "other": {
+            "state": "not_reported",
+            "value": null,
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "origin": "experiment"
+          }
+        },
+        "outcomes": [
+          {
+            "outcome_id": "out_10",
+            "product_id": "pt_product",
+            "role": "desired",
+            "yield": {
+              "state": "reported",
+              "value": {
+                "measure": {
+                  "raw": "n.r.",
+                  "operator": "not_reported",
+                  "value": null,
+                  "range": null,
+                  "unit": null
+                },
+                "basis": "not_reported",
+                "scope": "not_reported"
+              },
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            },
+            "selectivity": {
+              "state": "not_reported",
+              "value": null,
+              "evidence_ids": [
+                "ev_row13"
+              ],
+              "origin": "experiment"
+            }
+          }
+        ],
+        "evidence": [
+          {
+            "evidence_id": "ev_row13",
+            "source_id": "src_workbook",
+            "anchor": {
+              "kind": "seed_row",
+              "sheet": "Sheet1",
+              "row": 13,
+              "cell": "B13"
+            },
+            "quote": "A13=\"[doi withheld]\" | B13=10 | C13=\"C=C[C@@]1(C(C[C@@H]2C3)=O)[C@@]2(CCC[N+]([O-])=C)C4(OCCO4)CC3C1\" | D13=\"[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O\" | E13=145 | F13=\"1,2-Dichlorobenzene\" | G13=\"0.0025M\" | I13=\"10 h\" | J13=\"n.r.\"",
+            "entry_label": "10"
+          }
+        ],
+        "source_crops": [],
+        "auto_flags": [
+          {
+            "flag_id": "flag_seed_row_anchor",
+            "code": "SEED_ROW_ANCHOR",
+            "severity": "warning",
+            "message": "Evidence is a seed-row anchor (Sheet1 row 13..18) into the source workbook, not a page-level quote: no PDF/SI exists for p05 locally. Provenance evidence only.",
+            "field_path": "evidence",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_missing_yield_basis",
+            "code": "MISSING_YIELD_BASIS",
+            "severity": "warning",
+            "message": "The workbook 产率 column states neither an isolated/NMR/crude/LC-MS basis nor a step scope; basis and scope stay not_reported instead of being guessed.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_roles_unassigned",
+            "code": "CATALYST_ADDITIVE_ROLE_UNASSIGNED",
+            "severity": "info",
+            "message": "conditions.equivalents keeps species/amount exactly as written in the 试剂/当量 column; catalyst vs additive vs base roles are not assigned.",
+            "field_path": "conditions.equivalents",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_template_not_migrated",
+            "code": "TEMPLATE_NOT_MIGRATED",
+            "severity": "info",
+            "message": "V1 template tpl_nitrone_3plus2 carries only a label, revision and notes, with no reaction molblock. p05.paper.json therefore keeps templates: [] and this reaction keeps template_ref: null instead of inventing a structure.",
+            "field_path": "template_ref",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          },
+          {
+            "flag_id": "flag_outcome_not_reported",
+            "code": "OUTCOME_NOT_REPORTED",
+            "severity": "warning",
+            "message": "Entry 10 records 'n.r.' in 产率. The verbatim raw text and operator are preserved; no yield value is invented and n.r. is never turned into 0.",
+            "field_path": "outcomes[0].yield",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "rule_version": "p05-migration/1.0.0"
+          }
+        ],
+        "checks": {
+          "structures": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "conditions": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "outcomes": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          },
+          "provenance": {
+            "result": "matched",
+            "evidence_ids": [
+              "ev_row13"
+            ],
+            "reason": "verified from the seed row by the reviewer"
+          }
+        },
+        "status": "flagged",
+        "last_decision": {
+          "event_id": "evt_p05_0102",
+          "actor_id": "actor_human_01",
+          "at": "2026-12-01T00:00:00Z",
+          "tag": "outcome",
+          "note": "yield basis is not stated by the source"
+        },
+        "updated_at": "2026-12-01T00:00:00Z"
+      },
+      "template_added": null
+    }
+  ]
+}

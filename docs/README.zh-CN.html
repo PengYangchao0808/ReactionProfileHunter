@@ -326,7 +326,7 @@ if result.success:
     print(f&quot;通过 RPH_Postprocess 执行特征提取&quot;)
 else:
     print(f&quot;❌ 失败：{result.error_message}&quot;)</code></pre>
-<h4 id="入口方式汇总">入口方式汇总</h4>
+<h4 id="入口方式汇总">入口方式汇总</h4><!-- 本页是 README.md 的生成快照（2026-11-30）。下方"入口方式汇总"表于 2026-12-10 手工修订（bin/rph 已退役；流水线仅接受数据集输入），页面其余部分仍是未更新的快照内容；以 README.md 为准。 -->
 <table>
 <thead><tr>
 <th>方式</th>
@@ -335,17 +335,17 @@ else:
 </tr></thead><tbody>
 <tr>
 <td>CLI 脚本</td>
-<td><code>bin/rph_run --smiles &quot;...&quot;</code></td>
+<td><code>bin/rph_run --csv &lt;file&gt; --rx-id &lt;id&gt; --output &lt;dir&gt;</code></td>
 <td>自动将仓库根目录加入 <code>sys.path</code></td>
 </tr>
 <tr>
-<td>短别名</td>
-<td><code>bin/rph --smiles &quot;...&quot;</code></td>
-<td>与 <code>rph_run</code> 功能相同</td>
+<td>已退役</td>
+<td><code>bin/rph</code>（原 V4 短别名）</td>
+<td>2026-12-10 退役：原实现 import 已删除的 <code>rph_core.orchestrator</code>；请使用 <code>bin/rph_run</code></td>
 </tr>
 <tr>
 <td>Python 模块</td>
-<td><code>python -m rph_core --smiles &quot;...&quot;</code></td>
+<td><code>python -m rph_core --csv &lt;file&gt; --rx-id &lt;id&gt; --output &lt;dir&gt;</code></td>
 <td>相同参数，依赖 Python 路径</td>
 </tr>
 <tr>

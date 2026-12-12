@@ -1,0 +1,74 @@
+schema_version: rph_p_rule.v1
+rule_id: nitrone_3_2_direct
+version: 1.0.0
+kind: core
+family: nitrone_3_2
+description: >-
+  Direct concerted 1,3-dipolar cycloaddition of a nitrone (R1R2C=N+(O-)R3) with
+  an alkene (intermolecular and intramolecular), giving the isoxazolidine.
+content:
+  reaction_type: nitrone_3_2
+  executor: concerted_cycloaddition
+  molecularity: [1, 2]
+  active_species:
+    role: active_species
+    smarts: "[O-][N+]=C"
+    atom_labels: [O, N, Calpha]
+  dipolarophile:
+    role: dipolarophile
+    smarts: "C=C"
+    atom_labels: [W, X]
+  site:
+    site_id: "nitrone_C=N+-O-"
+    description: >-
+      Nitrone 1,3-dipole: the O- and the Calpha of the C=N+ bond become the two
+      new sigma bonds to the alkene; the nitrone N-O bond is retained and the
+      formal N+/O- charges are quenched by the cycloaddition.
+  bond_formation:
+    - {between: [active_species:O, dipolarophile:W], order: 1.0}
+    - {between: [active_species:Calpha, dipolarophile:X], order: 1.0}
+  bond_order_changes:
+    - {between: [active_species:N, active_species:Calpha], order: 1.0}
+    - {between: [dipolarophile:W, dipolarophile:X], order: 1.0}
+  charge_changes:
+    - {atom: active_species:N, to: 0}
+    - {atom: active_species:O, to: 0}
+  stereo:
+    modes: [re, si]
+    product_stereo: unspecified
+  regio:
+    enumerate_orientations: true
+    allowed_orientations: []
+  applicability:
+    description: >-
+      VERIFIED (first batch). Scope: both molecularities of the direct concerted
+      [3+2] of a nitrone [O-][N+]=C (N-substituted, C-substituted or cyclic
+      nitrones) with an alkene C=C, forming the 5-membered isoxazolidine; the
+      former C=N+ and C=C bonds become single and the nitrone N-O bond is
+      retained. Verified independently (RDKit re-construction outside the
+      executor) on (a) the synthetic Wave-0 fixture C-phenyl-N-methylnitrone
+      plus ethene, product CN1OCCC1c1ccccc1, with two stereo paths re/si and two
+      forming sigma bonds, and (b) 11 of the 19 distinct real substrate-product
+      pairs of the local [3+2] workbook (9 intramolecular and 2 intermolecular
+      cases across 9 DOI sources): the rule-generated connectivity equals the
+      recorded product connectivity in every case, with both regio-orientations
+      enumerated and only the observed orientation returned by EXPLAIN. The
+      remaining 8 workbook pairs are NOT covered by this direct rule: 5 require
+      nitrone generation or activation from a non-nitrone precursor (O-silyl
+      oxime, hydroxylamine condensation, nitro reduction, aniline oxidation) and
+      are the job of a precursor-activation transform; 3 have an under-specified
+      or mis-recorded substrate/reacting alkene (two are recorded as an amine
+      N-oxide whose stoichiometry is inconsistent with the product, one has no
+      reconstructable alkene) and are held for review. Product
+      stereochemistry is deliberately unspecified: both faces are enumerated as
+      separate paths (re/si) and the relative/absolute configuration is set by
+      the downstream TS search. Alkyne dipolarophiles are outside this rule.
+    counterexamples:
+      - "Imines such as N-benzylideneaniline (C=N without the N+-O- unit) are not nitrones and must not match the active-species SMARTS."
+      - "Oximes, O-silyl oximes and O-alkyl oximes (C=N-O) are nitrone precursors, not nitrones; the direct rule must not be applied without a nitrone-forming transform."
+      - "Amine N-oxides (R3N+-O-) and nitro groups (-NO2) do not contain the C=N+ dipole and are not nitrones."
+      - "Isoxazolidines and other cycloadducts (no remaining C=N+) are products, not dipolar substrates."
+      - "An isolated alkene, or an alkene without any 1,3-dipole partner, cannot undergo this cycloaddition."
+      - "Alkynes (C#C) are outside the verified dipolarophile scope; this rule only registers C=C."
+      - "Other 1,3-dipoles - nitrile oxides, azomethine imines, carbonyl ylides, azomethine ylides - belong to other families, not nitrone_3_2."
+      - "Intramolecular tethers that would force an impossible fused ring (sterically inaccessible ring sizes, or a tether that does not connect the nitrone to the alkene) are outside the verified scope."

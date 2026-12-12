@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -23,6 +24,7 @@ import pytest
 from rph_core.utils import qc_jobs
 from rph_core.utils.config_loader import load_config
 from rph_core.utils.gsm_interface import run_reverse_se_gsm
+from rph_core.utils.launch_guard import mint_qc_permit
 from rph_core.utils.qc_models import GsmSearchSpec, QCJobResult
 from rph_core.v5 import contracts
 from rph_core.v5.mechanism import api as papi
@@ -30,6 +32,25 @@ from rph_core.v5.planning import api as capi
 from rph_core.v5.planning import executor as executor_module
 
 FIXTURES = Path(__file__).resolve().parent / "v5_fixtures" / "m0"
+
+#: Launch site of the pyGSM subprocess boundary exercised directly here; the
+#: real executor mints the same ``qc`` permit while it dispatches path_scan.
+_GSM_PROCESS_SITE = "utils.gsm_interface._run_process"
+
+
+@contextmanager
+def _gsm_permit():
+    """Scoped qc permit for a direct pyGSM launch (D-5)."""
+
+    with mint_qc_permit(
+        site=_GSM_PROCESS_SITE,
+        run_id="run-test",
+        obligation_id="ob-test",
+        job_key="job-test",
+        attempt=1,
+        execution_mode="real",
+    ):
+        yield
 
 
 def _graph() -> dict[str, Any]:
@@ -66,7 +87,15 @@ def _legacy_config() -> dict[str, Any]:
 
 
 def _obligation(obligations: Sequence[dict[str, Any]], job_type: str) -> dict[str, Any]:
-    return next(item for item in obligations if item["job_type"] == job_type)
+    obligation = dict(next(item for item in obligations if item["job_type"] == job_type))
+    # Rule A4 (branch): a real dispatch refuses an unresolved electronic state.
+    # The planner leaves both fields ``None`` when the graph does not pin them,
+    # so state the closed-shell ground state explicitly here.
+    if obligation.get("charge") is None:
+        obligation["charge"] = 0
+    if obligation.get("multiplicity") is None:
+        obligation["multiplicity"] = 1
+    return obligation
 
 
 # ---------------------------------------------------------------------------
@@ -353,14 +382,15 @@ def _run_stub(
         threads=1,
         max_gradient_calls=100,
     )
-    return run_reverse_se_gsm(
-        product_xyz=product,
-        driving_coordinates=driving,
-        expected_symbols=list(expected_symbols),
-        directory=gsm_dir,
-        spec=spec,
-        config={},
-    )
+    with _gsm_permit():
+        return run_reverse_se_gsm(
+            product_xyz=product,
+            driving_coordinates=driving,
+            expected_symbols=list(expected_symbols),
+            directory=gsm_dir,
+            spec=spec,
+            config={},
+        )
 
 
 def test_gsm_interface_returns_a_candidate_ts_and_path(tmp_path: Path) -> None:

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chemex.local/schemas/v2/api.session.schema.json",
+  "title": "ChemEx v2 Session",
+  "description": "GET /api/v2/session: acting identity, mode and capability flags.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actor",
+    "mode",
+    "capabilities"
+  ],
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "mode": {
+      "enum": [
+        "local",
+        "cloud"
+      ]
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_write",
+        "review",
+        "native_clipboard",
+        "ocsr",
+        "export_patch",
+        "publish"
+      ],
+      "properties": {
+        "workspace_write": {
+          "type": "boolean"
+        },
+        "review": {
+          "type": "boolean"
+        },
+        "native_clipboard": {
+          "type": "boolean"
+        },
+        "ocsr": {
+          "type": "boolean"
+        },
+        "export_patch": {
+          "type": "boolean"
+        },
+        "publish": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actor_id",
+        "display_name"
+      ],
+      "properties": {
+        "actor_id": {
+          "$ref": "#/$defs/id"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f/\\\\]+$",
+      "not": {
+        "pattern": "^\\s|\\s$"
+      }
+    }
+  }
+}

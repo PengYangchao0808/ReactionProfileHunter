@@ -1,0 +1,545 @@
+{
+  "schemaVersion": "0.1.0",
+  "paperId": "p05",
+  "runId": "B02-p05-r1",
+  "revision": 1,
+  "meta": {
+    "sourceFiles": [
+      {
+        "path": "data/[3+2]dataset-20261130.xlsx",
+        "kind": "table",
+        "sha256": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+      }
+    ],
+    "notes": "Public six-entry demo subset of a larger curated corpus. The full corpus stays local and is intentionally not published; source PDFs/SI are not attached, so evidence anchors are seed-row (workbook sheet/row) anchors, never page-level quotes."
+  },
+  "templates": [
+    {
+      "templateId": "tpl_nitrone_3plus2",
+      "label": "Nitrone [3+2] cycloaddition - shared scaffold (p05 condition screen)",
+      "revision": 1,
+      "notes": "Shared scaffold across entries 10-23; per-entry substrate/product SMILES are in gold-seed.json."
+    }
+  ],
+  "experiments": [
+    {
+      "experimentId": "exp_10",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "10",
+      "section": "source workbook Sheet1 row 13",
+      "conditions": {
+        "temperature": {
+          "raw": "145",
+          "value": 145,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "10 h",
+          "value": 10.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.0025M",
+          "value": 0.0025,
+          "operator": "=",
+          "unit": "mol/L"
+        }
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row13"
+      ],
+      "flags": [
+        "flag_yield_nr"
+      ],
+      "revision": 1,
+      "notes": "Source Sheet1 row 13 verbatim in gold-seed.json; evidence ev_row13 anchors that row."
+    },
+    {
+      "experimentId": "exp_11",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "11",
+      "section": "source workbook Sheet1 row 14",
+      "conditions": {
+        "temperature": {
+          "raw": "150",
+          "value": 150,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "10 h",
+          "value": 10.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.0025M",
+          "value": 0.0025,
+          "operator": "=",
+          "unit": "mol/L"
+        }
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row14"
+      ],
+      "flags": [],
+      "revision": 1,
+      "notes": "Source Sheet1 row 14 verbatim in gold-seed.json; evidence ev_row14 anchors that row."
+    },
+    {
+      "experimentId": "exp_12",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "12",
+      "section": "source workbook Sheet1 row 15",
+      "conditions": {
+        "temperature": {
+          "raw": "150",
+          "value": 150,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "10 h",
+          "value": 10.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.01M",
+          "value": 0.01,
+          "operator": "=",
+          "unit": "mol/L"
+        }
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row15"
+      ],
+      "flags": [],
+      "revision": 1,
+      "notes": "Source Sheet1 row 15 verbatim in gold-seed.json; evidence ev_row15 anchors that row."
+    },
+    {
+      "experimentId": "exp_13",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "13",
+      "section": "source workbook Sheet1 row 16",
+      "conditions": {
+        "temperature": {
+          "raw": "160",
+          "value": 160,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "8 h",
+          "value": 8.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.0025M",
+          "value": 0.0025,
+          "operator": "=",
+          "unit": "mol/L"
+        }
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row16"
+      ],
+      "flags": [],
+      "revision": 1,
+      "notes": "Source Sheet1 row 16 verbatim in gold-seed.json; evidence ev_row16 anchors that row."
+    },
+    {
+      "experimentId": "exp_14",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "14",
+      "section": "source workbook Sheet1 row 17",
+      "conditions": {
+        "temperature": {
+          "raw": "150",
+          "value": 150,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "10 h",
+          "value": 10.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.0025M",
+          "value": 0.0025,
+          "operator": "=",
+          "unit": "mol/L"
+        },
+        "other": {
+          "reagentsRaw": "4 Å molecular sieves"
+        }
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row17"
+      ],
+      "flags": [
+        "flag_reagents_unparsed"
+      ],
+      "revision": 1,
+      "notes": "Source Sheet1 row 17 verbatim in gold-seed.json; evidence ev_row17 anchors that row."
+    },
+    {
+      "experimentId": "exp_15",
+      "paperId": "p05",
+      "templateRef": "tpl_nitrone_3plus2",
+      "entryLabel": "15",
+      "section": "source workbook Sheet1 row 18",
+      "conditions": {
+        "temperature": {
+          "raw": "150",
+          "value": 150,
+          "operator": "=",
+          "unit": "°C"
+        },
+        "time": {
+          "raw": "10 h",
+          "value": 10.0,
+          "operator": "=",
+          "unit": "h"
+        },
+        "solvent": [
+          {
+            "name": "1,2-Dichlorobenzene"
+          }
+        ],
+        "concentration": {
+          "raw": "0.0025M",
+          "value": 0.0025,
+          "operator": "=",
+          "unit": "mol/L"
+        },
+        "equivalents": [
+          {
+            "species": "MgSO4",
+            "amount": {
+              "raw": "MgSO4 2.0 eq.",
+              "value": 2.0,
+              "operator": "=",
+              "unit": "equiv"
+            }
+          }
+        ]
+      },
+      "status": "imported",
+      "evidenceRefs": [
+        "ev_row18"
+      ],
+      "flags": [],
+      "revision": 1,
+      "notes": "Source Sheet1 row 18 verbatim in gold-seed.json; evidence ev_row18 anchors that row."
+    }
+  ],
+  "outcomes": [
+    {
+      "outcomeId": "out_10",
+      "experimentId": "exp_10",
+      "role": "desired",
+      "yield": {
+        "raw": "n.r.",
+        "measure": {
+          "raw": "n.r.",
+          "operator": "not_reported"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row13"
+      ]
+    },
+    {
+      "outcomeId": "out_11",
+      "experimentId": "exp_11",
+      "role": "desired",
+      "yield": {
+        "raw": "35%",
+        "measure": {
+          "raw": "35%",
+          "value": 35,
+          "operator": "=",
+          "unit": "%"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row14"
+      ]
+    },
+    {
+      "outcomeId": "out_12",
+      "experimentId": "exp_12",
+      "role": "desired",
+      "yield": {
+        "raw": "29%",
+        "measure": {
+          "raw": "29%",
+          "value": 29,
+          "operator": "=",
+          "unit": "%"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row15"
+      ]
+    },
+    {
+      "outcomeId": "out_13",
+      "experimentId": "exp_13",
+      "role": "desired",
+      "yield": {
+        "raw": "32%",
+        "measure": {
+          "raw": "32%",
+          "value": 32,
+          "operator": "=",
+          "unit": "%"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row16"
+      ]
+    },
+    {
+      "outcomeId": "out_14",
+      "experimentId": "exp_14",
+      "role": "desired",
+      "yield": {
+        "raw": "34%",
+        "measure": {
+          "raw": "34%",
+          "value": 34,
+          "operator": "=",
+          "unit": "%"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row17"
+      ]
+    },
+    {
+      "outcomeId": "out_15",
+      "experimentId": "exp_15",
+      "role": "desired",
+      "yield": {
+        "raw": "35%",
+        "measure": {
+          "raw": "35%",
+          "value": 35,
+          "operator": "=",
+          "unit": "%"
+        },
+        "basis": "not_reported",
+        "scope": "not_reported"
+      },
+      "status": "machine",
+      "evidenceRefs": [
+        "ev_row18"
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "evidenceId": "ev_row13",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 13,
+        "entry": "10"
+      },
+      "text": "A13=\"[doi withheld]\" | B13=10 | C13=\"C=C[C@@]1(C(C[C@@H]2C3)=O)[C@@]2(CCC[N+]([O-])=C)C4(OCCO4)CC3C1\" | D13=\"[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O\" | E13=145 | F13=\"1,2-Dichlorobenzene\" | G13=\"0.0025M\" | I13=\"10 h\" | J13=\"n.r.\"",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    },
+    {
+      "evidenceId": "ev_row14",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 14,
+        "entry": "11"
+      },
+      "text": "B14=11 | E14=150 | F14=\"1,2-Dichlorobenzene\" | G14=\"0.0025M\" | I14=\"10 h\" | J14=0.35",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    },
+    {
+      "evidenceId": "ev_row15",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 15,
+        "entry": "12"
+      },
+      "text": "B15=12 | E15=150 | F15=\"1,2-Dichlorobenzene\" | G15=\"0.01M\" | I15=\"10 h\" | J15=0.29",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    },
+    {
+      "evidenceId": "ev_row16",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 16,
+        "entry": "13"
+      },
+      "text": "B16=13 | E16=160 | F16=\"1,2-Dichlorobenzene\" | G16=\"0.0025M\" | I16=\"8 h\" | J16=0.32",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    },
+    {
+      "evidenceId": "ev_row17",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 17,
+        "entry": "14"
+      },
+      "text": "B17=14 | E17=150 | F17=\"1,2-Dichlorobenzene\" | G17=\"0.0025M\" | H17=\"4 Å molecular sieves\" | I17=\"10 h\" | J17=0.34",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    },
+    {
+      "evidenceId": "ev_row18",
+      "kind": "table",
+      "anchor": {
+        "sourcePath": "data/[3+2]dataset-20261130.xlsx",
+        "sheet": "Sheet1",
+        "row": 18,
+        "entry": "15"
+      },
+      "text": "B18=15 | E18=150 | F18=\"1,2-Dichlorobenzene\" | G18=\"0.0025M\" | H18=\"MgSO4 2.0 eq.\" | I18=\"10 h\" | J18=0.35",
+      "checksum": "ec6ae00a06e534e6a366d5da15e30ed0b06a20c62dede381bd9a6b47e3b40eaf"
+    }
+  ],
+  "flags": [
+    {
+      "flagId": "flag_seed_row_anchor",
+      "code": "SEED_ROW_ANCHOR",
+      "severity": "warning",
+      "message": "All 14 evidence entries are seed-row anchors (sourcePath + sheet + row + entry) into the user's XLSX, not page-level evidence. They are provenance evidence only: no PDF/SI exists locally, so no page or quote can be cited. Replace with page anchors after the paper PDF is attached.",
+      "target": {
+        "kind": "package"
+      }
+    },
+    {
+      "flagId": "flag_missing_evidence_page",
+      "code": "MISSING_EVIDENCE",
+      "severity": "warning",
+      "message": "Fields the source row genuinely does not record: page-level anchor/quote (no PDF), dr (the dr column is filled only for entries 25-28, not 10-23), yield basis (isolated/NMR is not stated), and the SI. These are recorded as absent/not_reported, never guessed.",
+      "target": {
+        "kind": "package"
+      }
+    },
+    {
+      "flagId": "flag_missing_yield_basis",
+      "code": "MISSING_YIELD_BASIS",
+      "severity": "warning",
+      "message": "The 产率 column does not state an isolated/NMR/crude/LC-MS basis; outcome.yield.basis is not_reported for every outcome, and scope is not_reported (no step-count text for these entries)."
+    },
+    {
+      "flagId": "flag_yield_nr",
+      "code": "OUTCOME_NOT_REPORTED",
+      "severity": "warning",
+      "message": "Entry 10 records 'n.r.' in 产率: no yield value is invented.",
+      "target": {
+        "kind": "outcome",
+        "id": "out_10"
+      }
+    },
+    {
+      "flagId": "flag_microwave",
+      "code": "CONDITION_HEATING_MODE",
+      "severity": "info",
+      "message": "Entries 20-23 record '150 (microwave)': parsed as 150 °C plus conditions.other.heatingMode='microwave'. Entries 10-19 record no heating mode."
+    },
+    {
+      "flagId": "flag_reagents_unparsed",
+      "code": "REAGENTS_UNPARSED",
+      "severity": "warning",
+      "message": "Entries 14 ('4 Å molecular sieves') and 19/23 ('BHT/DIPEA 2.0 eq.') do not fit an unambiguous per-species equivalent pattern, so equivalents is omitted and the cell is kept verbatim in conditions.other.reagentsRaw. No amount or role is guessed."
+    },
+    {
+      "flagId": "flag_roles_unassigned",
+      "code": "CATALYST_ADDITIVE_ROLE_UNASSIGNED",
+      "severity": "info",
+      "message": "conditions.equivalents lists species/amount exactly as written; catalyst vs additive vs base roles are NOT assigned because the column is labelled '试剂/当量'."
+    }
+  ],
+  "provenance": {
+    "modelId": "human-seed-import",
+    "skillVersion": "0.1.0",
+    "toolVersions": [],
+    "generatedToolRefs": [],
+    "createdAt": "2026-11-30T00:00:00Z"
+  },
+  "coverage": [
+    {
+      "sourceId": "src_workbook",
+      "kind": "table",
+      "pages": {
+        "from": 1,
+        "to": 1
+      },
+      "status": "partial",
+      "note": "6 of 14 curated entries are published in this demo subset"
+    }
+  ]
+}

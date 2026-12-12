@@ -25,16 +25,66 @@ def _symbols(molecule: Chem.Mol) -> tuple[str, ...]:
     return tuple(atom.GetSymbol() for atom in molecule.GetAtoms())
 
 
-def _distinct_conformers(smiles: str, seeds=(7, 8, 9, 10)) -> tuple[tuple[str, ...], list[np.ndarray]]:
-    molecule = Chem.AddHs(Chem.MolFromSmiles(smiles))
-    symbols = _symbols(molecule)
-    coords: list[np.ndarray] = []
-    for seed in seeds:
-        trial = Chem.Mol(molecule)
-        if AllChem.EmbedMolecule(trial, randomSeed=int(seed), useRandomCoords=True) != 0:
-            raise AssertionError(f"RDKit failed to embed {smiles}")
-        coords.append(trial.GetConformer().GetPositions().copy())
-    return symbols, coords
+# ---------------------------------------------------------------------------
+# Deterministic keep/drop fixtures
+# ---------------------------------------------------------------------------
+# The selection tests need geometries that are *known* to sit in different
+# basins, so the frames are built from internal coordinates instead of
+# ``AllChem.EmbedMolecule``.  Embedding output is an RDKit-release detail, not a
+# property of the code under test: seeds 7-10 of a five-heavy-atom chain landed
+# in 3 basins on RDKit 2026.03 and in 2 on 2026.09, which failed CI without any
+# change here.  Eight heavy atoms (n-octane) leave room for three shapes that
+# stay > 0.89 A apart under a 0.5 A threshold on both releases.
+
+_MAPPED_SMILES = "CCCCCCCC"
+_SYMBOLS = ("C",) * len(_MAPPED_SMILES)
+_BOND_LENGTH_ANGSTROM = 1.54
+_BOND_ANGLE_DEG = 109.5
+
+
+def _rotate_fragment(
+    coords: np.ndarray,
+    anchor_a: int,
+    anchor_b: int,
+    first_atom: int,
+    angle_deg: float,
+) -> None:
+    """Rotate atoms from ``first_atom`` on around the ``anchor_a``-``anchor_b`` bond."""
+
+    axis = coords[anchor_b] - coords[anchor_a]
+    axis = axis / np.linalg.norm(axis)
+    relative = coords[first_atom:] - coords[anchor_a]
+    cos_a = np.cos(np.deg2rad(angle_deg))
+    sin_a = np.sin(np.deg2rad(angle_deg))
+    coords[first_atom:] = (
+        coords[anchor_a]
+        + relative * cos_a
+        + np.cross(axis, relative) * sin_a
+        + np.outer(relative @ axis, axis) * (1.0 - cos_a)
+    )
+
+
+def _chain_frame(torsions: tuple[tuple[int, float], ...] = ()) -> np.ndarray:
+    """Planar all-anti octane, then the requested ``(bond, degrees)`` turns."""
+
+    half_angle = np.deg2rad((180.0 - _BOND_ANGLE_DEG) / 2.0)
+    step_x = _BOND_LENGTH_ANGSTROM * np.cos(half_angle)
+    step_y = _BOND_LENGTH_ANGSTROM * np.sin(half_angle)
+    coords = np.zeros((len(_SYMBOLS), 3), dtype=float)
+    for index in range(1, len(_SYMBOLS)):
+        coords[index] = (
+            coords[index - 1][0] + step_x,
+            coords[index - 1][1] + (step_y if index % 2 else -step_y),
+            0.0,
+        )
+    for bond, angle in torsions:
+        _rotate_fragment(coords, bond, bond + 1, bond + 2, angle)
+    return coords
+
+
+_ANTI = _chain_frame()
+_TWISTED = _chain_frame(((3, 120.0),))
+_FOLDED = _chain_frame(((1, 180.0), (4, 120.0)))
 
 
 def test_xyz_roundtrip_preserves_comment_energy_and_frames(tmp_path: Path) -> None:
@@ -60,24 +110,32 @@ def test_relative_energies_are_kcal_from_minimum() -> None:
     assert values[2] == pytest.approx(0.01 * ensemble.HARTREE_TO_KCAL)
 
 
+def test_fixtures_are_distinct_basins() -> None:
+    """Guard the premise the selection tests build on."""
+
+    matcher = ensemble.SymmetryAwareRmsd(_MAPPED_SMILES, threshold_angstrom=0.5)
+    for frame in (_ANTI, _TWISTED, _FOLDED):
+        assert matcher.match(frame) is None
+    assert matcher.n_basins == 3
+
+
 def test_dedup_is_energetically_greedy_and_counts_members() -> None:
-    symbols, frames = _distinct_conformers("CCOCC", seeds=(7, 8, 9))
-    repeated = frames[0] + 1.0e-4
+    repeated = _ANTI + 1.0e-4
     conformers = [
-        OptimizedConformer("conf_0000", symbols, frames[0], -100.000),
-        OptimizedConformer("conf_0001", symbols, repeated, -99.999),
-        OptimizedConformer("conf_0002", symbols, frames[1], -99.998),
+        OptimizedConformer("conf_0000", _SYMBOLS, _ANTI, -100.000),
+        OptimizedConformer("conf_0001", _SYMBOLS, repeated, -99.999),
+        OptimizedConformer("conf_0002", _SYMBOLS, _TWISTED, -99.998),
     ]
     selection = ensemble.select_candidates(
         conformers,
-        mapped_smiles="CCOCC",
+        mapped_smiles=_MAPPED_SMILES,
         energy_window_kcal=6.0,
         rmsd_threshold_angstrom=0.5,
         max_retained=1000,
         min_retained=1,
     )
-    # Seed 8 is a distinct heavy-atom basin for CCOCC (> 0.5 A); the repeated
-    # frame 0 joins the lowest-energy basin.
+    # _TWISTED is a distinct heavy-atom basin (> 0.5 A away); the repeated
+    # _ANTI frame joins the lowest-energy basin.
     assert selection.n_unique_basins == 2
     assert selection.n_retained == 2
     assert selection.ok
@@ -105,24 +163,26 @@ def test_symmetry_aware_rmsd_merges_rotated_benzene() -> None:
 
 
 def test_energy_window_and_cap_are_applied_after_dedup() -> None:
-    symbols, frames = _distinct_conformers("CCOCC", seeds=(7, 8, 9, 10))
     # 0.001 hartree is 0.63 kcal: basin representatives sit at 0, 0.13 and
     # 0.63 kcal, so a 0.5 kcal window drops the third.
-    energies_hartree = [-100.0, -99.9998, -99.999, -99.998]
+    energies_hartree = [-100.0, -99.9998, -99.999]
     conformers = [
         OptimizedConformer(
-            f"conf_{index:04d}", symbols, frames[index], energy
+            f"conf_{index:04d}", _SYMBOLS, frame, energy
         )
-        for index, energy in enumerate(energies_hartree)
+        for index, (frame, energy) in enumerate(
+            zip((_ANTI, _TWISTED, _FOLDED), energies_hartree)
+        )
     ]
     selection = ensemble.select_candidates(
         conformers,
-        mapped_smiles="CCOCC",
+        mapped_smiles=_MAPPED_SMILES,
         energy_window_kcal=0.5,
         rmsd_threshold_angstrom=0.5,
         max_retained=10,
         min_retained=1,
     )
+    assert selection.n_unique_basins == 3
     assert selection.n_retained == 2
     assert selection.truncated
     assert all(value <= 0.5 for value in selection.relative_energies_kcal)
@@ -204,7 +264,7 @@ def test_capped_basin_can_still_absorb_later_duplicate_members() -> None:
     discovery.
     """
 
-    symbols, frames = _distinct_conformers("CCOCC", seeds=(7, 8))
+    symbols, frames = _SYMBOLS, [_ANTI, _TWISTED]
     conformers = [
         OptimizedConformer("conf_0000", symbols, frames[0], -100.0),
         OptimizedConformer("conf_0001", symbols, frames[1], -99.999),
@@ -213,7 +273,7 @@ def test_capped_basin_can_still_absorb_later_duplicate_members() -> None:
     ]
     selection = ensemble.select_candidates(
         conformers,
-        mapped_smiles="CCOCC",
+        mapped_smiles=_MAPPED_SMILES,
         energy_window_kcal=6.0,
         rmsd_threshold_angstrom=0.5,
         max_retained=1,

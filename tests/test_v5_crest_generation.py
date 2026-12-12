@@ -8,6 +8,7 @@ jobs use.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,26 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from rph_core.utils import qc_jobs, qc_interface
+from rph_core.utils.launch_guard import mint_qc_permit
 from rph_core.v5.planning.conformer import crest_generate, refine
+
+#: Launch site of the CREST full-ensemble entry point exercised directly here.
+_CREST_ENSEMBLE_SITE = "utils.qc_interface.CRESTInterface.run_conformer_ensemble"
+
+
+@contextmanager
+def _crest_ensemble_permit():
+    """Scoped qc permit for a direct launch (the executor mints the same one)."""
+
+    with mint_qc_permit(
+        site=_CREST_ENSEMBLE_SITE,
+        run_id="run-test",
+        obligation_id="ob-test",
+        job_key="job-test",
+        attempt=1,
+        execution_mode="real",
+    ):
+        yield
 
 
 TARGET = "[CH3:1][C@H:2]([OH:3])[C@@H:4]([F:5])[CH3:6]"
@@ -75,9 +95,10 @@ def test_crest_interface_gff_runs_the_full_ensemble(
     )
     input_xyz = tmp_path / "input.xyz"
     input_xyz.write_text("1\ninput\nH 0.0 0.0 0.0\n", encoding="utf-8")
-    result = interface.run_conformer_ensemble(
-        input_xyz, tmp_path / "crest", method="gfnff", energy_window_kcal=10
-    )
+    with _crest_ensemble_permit():
+        result = interface.run_conformer_ensemble(
+            input_xyz, tmp_path / "crest", method="gfnff", energy_window_kcal=10
+        )
 
     assert calls and calls[0][2] == "-gff"
     assert "-T" in calls[0] and "10" in calls[0]
@@ -109,9 +130,10 @@ def test_crest_interface_passes_charge_and_uhf(
     )
     input_xyz = tmp_path / "input.xyz"
     input_xyz.write_text("1\ninput\nH 0.0 0.0 0.0\n", encoding="utf-8")
-    interface.run_conformer_ensemble(
-        input_xyz, tmp_path / "run", method="gfnff", charge=-1, spin=2
-    )
+    with _crest_ensemble_permit():
+        interface.run_conformer_ensemble(
+            input_xyz, tmp_path / "run", method="gfnff", charge=-1, spin=2
+        )
     command = calls[0]
     assert command[command.index("--chrg") + 1] == "-1"
     assert command[command.index("--uhf") + 1] == "1"
@@ -136,7 +158,8 @@ def test_crest_interface_timeout_keeps_partial_diagnostics(
     interface.crest_timeout_seconds = 1
     input_xyz = tmp_path / "input.xyz"
     input_xyz.write_text("1\ninput\nH 0.0 0.0 0.0\n", encoding="utf-8")
-    result = interface.run_conformer_ensemble(input_xyz, tmp_path / "run")
+    with _crest_ensemble_permit():
+        result = interface.run_conformer_ensemble(input_xyz, tmp_path / "run")
     assert result["timed_out"] is True
     assert result["complete"] is False
     assert "partial stdout" in Path(result["crest_out"]).read_text(encoding="utf-8")
@@ -147,8 +170,11 @@ def test_crest_interface_rejects_unknown_method(tmp_path: Path) -> None:
     interface = qc_interface.CRESTInterface(
         nproc=1, config={"executables": {"crest": {"path": "/usr/bin/false"}}}
     )
-    with pytest.raises(ValueError, match="unsupported CREST conformer method"):
-        interface.run_conformer_ensemble(tmp_path / "in.xyz", tmp_path / "out", method="xtb")
+    with _crest_ensemble_permit():
+        with pytest.raises(ValueError, match="unsupported CREST conformer method"):
+            interface.run_conformer_ensemble(
+                tmp_path / "in.xyz", tmp_path / "out", method="xtb"
+            )
 
 
 # ---------------------------------------------------------------------------

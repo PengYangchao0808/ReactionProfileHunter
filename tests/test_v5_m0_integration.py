@@ -221,15 +221,46 @@ def test_c_dry_run_assets_are_contract_valid_and_idempotent(pipeline) -> None:
 
 
 def test_f_features_are_contract_valid_and_link_assets(pipeline) -> None:
+    from rph_features import schema
+
     bundle = pipeline["bundle"]
     assets = pipeline["assets"]
     graph = pipeline["graph"]
     assert bundle["schema_version"] == c.SCHEMA_FEATURES_INDEX
+    assert bundle["feature_version"] == "f1.3.0"
     assert bundle["qc_calls"] == 0
     tables = bundle["tables"]
-    c.validate_column_contract(list(tables["species"].columns), c.SPECIES_FEATURE_COLUMNS, label="species")
-    c.validate_column_contract(list(tables["path"].columns), c.PATH_FEATURE_COLUMNS, label="path")
-    c.validate_column_contract(list(tables["pair"].columns), c.PAIR_FEATURE_COLUMNS, label="pair")
+    # Round 3 contract columns: the frozen columns plus the two traceability
+    # columns (decision D-026).
+    for table in ("species", "path", "pair"):
+        assert list(tables[table].columns) == list(schema.feature_columns(table))
+
+    # D-027 / rule A5: the M0 chain is a *dry-run*; its features must never be
+    # presented as usable values.  Every data feature is missing with the
+    # execution-mode gate reason, and the bundle records the dry-run provenance.
+    assert bundle["execution_modes"]["dry_run"] > 0
+    assert bundle["execution_modes"]["real"] == 0
+    assert bundle["execution_modes"]["overall"] == "dry_run"
+    assert bundle["features_execution_mode"] == "dry_run"
+    assert bundle["synthetic_assets"] == bundle["execution_modes"]["dry_run"]
+    for frame in tables.values():
+        assert set(frame["execution_mode"]) <= {"dry_run", "unknown"}
+        assert (frame["execution_mode"] == "dry_run").any()
+        # The only allowed non-missing row is the pure graph index.
+        ok_rows = frame[frame["status"] == "ok"]
+        assert set(ok_rows["feature_id"]) <= {"F3.pathway_step_index"}
+    assert set(tables["path"]["reason"].dropna()) <= {
+        "execution_mode_not_real",
+        "legacy_unverified",
+        "asset_not_usable",
+        "integrity_failed",
+        "engine_reported_missing",
+        "not_converged",
+        "missing_ts_asset",
+    }
+    provenance = bundle["feature_provenance"]
+    assert provenance["schema_version"] == "feature_provenance.v1"
+    assert provenance["execution_modes"]["overall"] == "dry_run"
 
     asset_ids = {asset["asset_id"] for asset in assets["assets"]}
     species_ids = {species["species_id"] for species in graph["species"]}
@@ -246,15 +277,21 @@ def test_f_features_are_contract_valid_and_link_assets(pipeline) -> None:
             for asset_id in value or []:
                 assert asset_id in asset_ids
 
-    barriers = tables["path"].query("feature_id == 'F3.delta_e_barrier_kcal'")
-    assert not barriers.empty
-    assert (barriers["status"] == "ok").any(), "dry-run assets did not yield any usable barrier"
-    assert barriers["unit"].eq("kcal/mol").all()
-    reaction_energies = barriers["value"].astype(float)
-    assert reaction_energies.abs().max() < 500.0, "synthetic energies are not on a physical scale"
+    # The dry-run TS frequency evidence carries exactly one imaginary mode, but
+    # F must not turn it into a usable F3 feature.
+    for feature_id in (
+        "F3.delta_e_barrier_kcal",
+        "F3.reaction_energy_kcal",
+        "F3.ts_n_imaginary_frequencies",
+        "F3.ts_mode_valid",
+    ):
+        rows = tables["path"].query("feature_id == @feature_id")
+        assert not rows.empty
+        assert (rows["status"] == "missing").all()
 
     pairs = tables["pair"].query("feature_id == 'F4.delta_delta_e_barrier_kcal'")
-    assert (pairs["status"] == "ok").any(), "competitive pair was not recognised"
+    assert not pairs.empty
+    assert (pairs["status"] == "missing").all()
 
 
 def test_t_observations_labels_and_folds(pipeline) -> None:
@@ -276,10 +313,17 @@ def test_t_observations_labels_and_folds(pipeline) -> None:
     if folds.empty:
         folds = fit["folds"]
     assert fit["n_trainable"] == 3
-    for model_id, rows in fit["oof_rows_by_model"].items():
-        if model_id.startswith("SEL_"):
-            continue
-        assert rows == fit["n_trainable"], f"{model_id} OOF rows mismatch"
+    # D-027 / rule A5-A6: the dry-run feature bundle carries no real values, so
+    # B2/B3 cannot be estimated; only the label/condition baselines produce OOF.
+    assert set(fit["oof_rows_by_model"]) >= {"B0", "B1"}
+    assert fit["oof_rows_by_model"]["B0"] == 3
+    assert fit["oof_rows_by_model"]["B1"] == 3
+    assert fit["oof_rows_by_model"].get("B2", 0) == 0
+    assert fit["oof_rows_by_model"].get("B3", 0) == 0
+    assert fit["training_mode"] == "exploratory"
+    assert fit["admission"]["summary"]["n_admitted"] == 0
+    assert "label_unreviewed" in fit["admission"]["summary"]["by_reason"]
+    assert fit["admission"]["execution_modes"]["dry_run"] > 0
 
     # Grouped folds: an observation must not appear in more than one test fold.
     fold_frame = fit["folds"]
@@ -291,13 +335,39 @@ def test_t_observations_labels_and_folds(pipeline) -> None:
 def test_t_metrics_and_cross_module_ids(pipeline) -> None:
     fit = pipeline["fit"]
     metrics = fit["metrics"]["models"]
-    for model_id in ("B0", "B1", "B2", "B3"):
+    # Only the label/condition baselines can be estimated from dry-run features.
+    for model_id in ("B0", "B1"):
         assert model_id in metrics
         assert metrics[model_id]["n"] == fit["n_trainable"]
         assert metrics[model_id]["mae_pp"] >= 0.0
-    assert fit["feature_report"]["intrinsic_features_available"] is True
+    assert "B2" not in metrics and "B3" not in metrics
+    assert fit["feature_report"]["intrinsic_features_available"] is False
+    assert (
+        fit["feature_report"]["intrinsic_status"]["status"] == "unavailable"
+    )
     assert pipeline["coverage"]["schema_version"] == c.SCHEMA_COVERAGE
     assert pipeline["coverage"]["source_coverage"]["total_source_rows"] == 5
+
+
+def test_t_real_training_mode_refuses_dry_run_data(pipeline, tmp_path) -> None:
+    """D-027 / rule A6: a real-mode fit must refuse the dry-run M0 chain."""
+
+    fit = fit_models(
+        pipeline["observations"],
+        pipeline["bundle"],
+        tmp_path / "real_fit",
+        training_mode="real",
+    )
+    assert fit["status"] == "not_estimable"
+    assert fit["training_mode"] == "real"
+    assert fit["admission"]["summary"]["n_admitted"] == 0
+    assert fit["admission"]["real_training_eligible"] is False
+    assert "no trainable observation was admitted" in str(fit["reason"])
+    admission_path = fit["artifacts"]["admission_report"]
+    payload = json.loads(Path(admission_path).read_text(encoding="utf-8"))
+    assert payload["schema_version"] == "admission_report.v1"
+    assert payload["training_mode"] == "real"
+    assert all(decision["decision"] == "rejected" for decision in payload["decisions"])
 
 
 def test_m0_schema_versions_are_consistent(pipeline) -> None:
