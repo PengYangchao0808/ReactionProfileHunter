@@ -22,7 +22,11 @@ What is wired in this first version
   existing run directory) or ``dry_run`` (RPH-C's deterministic dry run).  Both
   run on RPH-C's dry-run executor: no QC process, no launch permit, no
   ``rph-c`` subprocess.  ``real`` is listed in the registry but refused: this
-  version has no permit path for it.
+  version has no permit path for it.  A capability names one job type at one
+  level; the submitted batch is the *dependency closure* of those jobs (the
+  planner's topological order), because the RPH-C runner dispatches a job only
+  when its seeds are done in the run directory or present in the same batch.
+  ``payload.obligations`` is a caller's literal list and is never expanded.
 
 What is NOT wired
 -----------------
@@ -1958,6 +1962,50 @@ def _load_graph(runtime: "ServiceRuntime", payload: Mapping[str, Any], run_dir: 
     )
 
 
+def _dependency_closure(
+    selected: Sequence[Mapping[str, Any]],
+    planned: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return *selected* plus its transitive upstream obligations (rule A3).
+
+    A capability names one job type at one level, but that job is only
+    dispatchable when its upstream obligations are either already done in the
+    run directory or present in the same submitted batch (the runner's
+    dependency gate).  Submitting the bare job type made ``qc.ts_opt@L2`` and
+    ``qc.irc@L2`` succeed with zero dispatched obligations -- a silent no-op.
+    Pulling the closed upstream set into one deterministic batch (the planner's
+    topological order is preserved) makes such a capability a real request;
+    an explicit ``payload.obligations`` list is a caller's literal instruction
+    and is never expanded.
+    """
+
+    by_id = {
+        str(item.get("obligation_id")): item
+        for item in planned
+        if isinstance(item, Mapping) and item.get("obligation_id")
+    }
+    keep = {
+        str(item.get("obligation_id"))
+        for item in selected
+        if isinstance(item, Mapping) and item.get("obligation_id")
+    }
+    stack = list(keep)
+    while stack:
+        current = by_id.get(stack.pop())
+        if current is None:
+            continue
+        for dependency in current.get("depends_on") or []:
+            dependency_id = str(dependency)
+            if dependency_id in by_id and dependency_id not in keep:
+                keep.add(dependency_id)
+                stack.append(dependency_id)
+    return [
+        dict(item)
+        for item in planned
+        if isinstance(item, Mapping) and str(item.get("obligation_id")) in keep
+    ]
+
+
 def _explicit_obligations(value: Any, capability: Capability) -> list[dict[str, Any]]:
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
         raise _invalid("payload.obligations must be a list of obligation objects when provided")
@@ -2122,13 +2170,16 @@ def _submit(runtime: "ServiceRuntime", request: _Request, actor: Actor, *, resum
                 provider=provider.provider_id,
                 capability_id=capability_id,
             ) from error
-        obligations = [
+        selected = [
             dict(item)
             for item in planned
             if isinstance(item, Mapping)
             and str(item.get("job_type")) == capability.job_type
             and (job_spec is None or str(item.get("job_spec")) == job_spec)
         ]
+        # A capability is a job type, not a whole plan: include the upstream
+        # closure so the runner's dependency gate can actually dispatch it.
+        obligations = _dependency_closure(selected, planned)
         if not obligations:
             raise _invalid(
                 "the capability plans no obligations for this graph (nothing would be computed)",

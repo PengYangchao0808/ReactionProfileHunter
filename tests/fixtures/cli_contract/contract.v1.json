@@ -1,56 +1,61 @@
 {
  "schema": "rph.cli_contract.v1",
- "frozen_on": "2026-12-10",
+ "frozen_on": "2026-12-12",
  "purpose": "Frozen old CLI contract of ReactionProfileHunter: arguments, exit codes, stdout/stderr shape and failure paths of every ruled entry, including forbidden_writer exit 2. Each expectation was produced by running the frozen preimage tree and the live tree and asserting the two records are equal.",
  "repo": {
-  "head": "0689c7ca858481d96133ca8ff60326c7680d222b",
-  "branch": "rph-p/minimal-v1",
-  "working_tree": "uncommitted WIP on top of HEAD; every file in cli_files was byte-identical to the preimage"
+  "head": "79986e2b3664dffae1f172b395060aa128d6fd45",
+  "branch": "main",
+  "working_tree": "re-frozen on a clean checkout of the merge commit"
  },
  "preimage": {
-  "git_head": "0689c7ca858481d96133ca8ff60326c7680d222b",
+  "git_head": "79986e2b3664dffae1f172b395060aa128d6fd45",
   "manifest": "SHA256SUMS.txt",
-  "manifest_sha256": "9475d26e95c9da07faaeca9cec2391344bd48fc61d89983aadffb7b8e14b0354",
-  "manifest_entries": 557
+  "manifest_sha256": "ec699337780bc9cd4ea4e7b9f989ed0bb3092f2a7c856b1e1ee6cab6a4b1feae",
+  "manifest_entries": 14
  },
  "cli_files": {
-  "bin/AGENTS.md": "c49d30d36162f57004fcf7277f80902f357b8e56c5b4472dfa66a84f68c9d802",
+  "bin/AGENTS.md": "ff8ad9ea547857ddaa10b8a7daa20605420ddd04a1be38fd867dfcf623401a4b",
   "bin/rph-c": "ae96584fef72f6801fb01b873557f5fe82007cb364d84d4aeeeaf7d3d3e74361",
   "bin/rph-f": "d10cd7e8618e03a5186fdaafbea00c128477e21f104e4a1b2fded3438639d709",
-  "bin/rph-flow": "16c0caf705b364916b9df67d3310c9554c05508e75dc787e9697901707248fcf",
+  "bin/rph-flow": "fbec30827ee30bbf3245637394a6e5f44b5953b935103fee956bf2411a5bac9c",
   "bin/rph-p": "83254d1b5e0ccb92630e4ef6547475ee711f3d4cd3a41c230d0cbc37359cde05",
   "bin/rph-serve": "fd304a98e042f2895cec9fdbcf5b1cadb12db741d263556d8f68d03ffde069a6",
   "bin/rph-t": "0b1e8116af5eb7d9037dbd1a414ff17dce488b0e9ba2f475196393b096673f9b",
-  "bin/rph_run": "b9364d41131005db676239f42ded36688397df8da086720d036aa172aa45a2b5",
-  "bin/rph_watch": "4493aed4b236095da1ceccc857c9e653b15af999ef671d465c6d957460e51d30",
-  "rph_core/v5/mechanism/cli.py": "5a0530141ecdb0392670232430648477adc35e51b157a09abc7cf62cbb02ff9e",
-  "rph_core/v5/planning/cli.py": "671523725fa741841ab57e2f862184ac3443d2834e85a8a1e80c680c57bb87e0",
-  "rph_features/cli.py": "7b68b0bb7471c894d819fdb2c2672d5e6720232a10657df33844fb408fbf4554",
-  "rph_ml/cli.py": "40bb8f38cf90fee23b295f35c7a04fa7d78d421d34b0853aadaae710ec9b8775",
+  "bin/rph_run": "80f94142dcc32a84045790b5b91c36a1da5eba6d61bce53ac29fc095b9b14031",
+  "bin/rph_watch": "e6362a9ece73bdf9c072e47bd171a829eeb18968355525d178d0477de619cdd1",
+  "rph_core/v5/mechanism/cli.py": "45a94b1abc2e50caa232b557e8cae51f21b18401d6ad45e2443ead616816731c",
+  "rph_core/v5/planning/cli.py": "3b385cd7cb3e7d86c1930820ceb9ddfed720f7afa7b39d7ccf9a7fde178ff55c",
+  "rph_features/cli.py": "c73d24d393e2f9a34de61e1cff5d67c22a2fb6b7248f8a7e289a3429d4535db5",
+  "rph_ml/cli.py": "b6bc992b0d4818ad2938efa0c251e4a0ccfbb27caaff30bcf89ad45d06b1c8ef",
   "rph_service/cli.py": "5fc58119fe544c987e79577d94f0f2817f2ea20bf7a9cd5b8bbc543d11080893"
  },
  "cli_files_identical_to_preimage": true,
  "frozen_with": {
-  "python": "3.12.7",
-  "platform": "Windows-11-10.0.26200-SP0",
+  "python": "3.11.13",
+  "platform": "Linux-5.14.0-687.65.1.el9_8.x86_64-x86_64-with-glibc2.34",
   "dependencies": {
-   "numpy": "2.5.5",
+   "numpy": "2.4.6",
    "rdkit": "2026.9.3",
-   "pandas": "3.1.1",
+   "pandas": "3.1.2",
    "pyarrow": "26.0.1",
    "scikit-learn": "1.9.1",
    "openpyxl": "3.1.5",
-   "fastapi": "0.165.2",
+   "fastapi": "0.168.0",
    "pydantic": "2.14.4",
    "rich": "15.0.0"
   }
  },
  "wrapper_sys_path": "verified for all 8 entries in both trees: sys.path[0] is the tree holding bin/<entry> and every rph_* module resolves below it (full evidence: _scratch/refactor_20261210b/cli-closure/freeze/origins.json)",
  "inputs": {
-  "record": "903b859448cfc73b0f2b203ee266fb43cf22e8054b21ca8ec4b454ec90669069",
+  "array": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+  "assets": "83d7ffdd17f1d1f5b334591b7c138fdc5991419b92e7af7df071a90bef4d9e5d",
+  "bad_graph": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+  "defaults": "07f916bf0f112ce6661a6f5694e9fc12626806398fc6b6b4df92006dee71f266",
   "graph": "8e317d5fe4fd40b30b5e0de991e6cec6a575f79db5bc3a9b3422497299f6f0a8",
-  "defaults": "bd112cb3772ed4d2bf3d0e01e077a22e73da49de2d791fbc6dbfedf5c09f1dc3",
-  "workbook": "ced8ace9e41036ca226d9260c11d91633ba10ad4af1ec3466bfc81c7e6b0ade0"
+  "malformed": "40ed6768cce7f5b171a6a09fd203b67935dc5a3922588df6a488c0f1d464dbf3",
+  "not_workbook": "97136ed33d5038e0eca78d775e2eff0594d11f4279fd87db186c845f5194c489",
+  "record": "27d9cc2a189f8553075875c8f4049263a026fac7b4613cab61430f44e1605b1e",
+  "workbook": "e7f3bb86421ef1fe0807d0bb0abe07d6993bfa67de3320eca6421a1755449cc7"
  },
  "encoding": {
   "case": "one JSON object per line: id (<entry>/<kind>), args (argv without the program name), applies (checkout = bin/ script, wheel = installed console script), exit, stdout, stderr, creates",
@@ -68,7 +73,7 @@
   "run_id": "a per-process run id (v5-<UTC stamp>-<random hex>) -> <RUN_ID> in every stream, like a PID; created paths never contain it"
  },
  "ab": {
-  "cases": 102,
+  "cases": 105,
   "equal": true,
   "differing": [],
   "determinism_repeat_equal": true,
@@ -76,13 +81,18 @@
   "absolute_path_leaks": {},
   "timeouts": [],
   "preimage_unchanged": true,
-  "preimage_manifest_entries_verified": 557,
+  "preimage_manifest_entries_verified": 14,
   "copied_inputs_identical_in_both_trees": {
-   "record": true,
+   "array": true,
+   "assets": true,
+   "bad_graph": true,
+   "defaults": true,
    "graph": true,
-   "defaults": true
-  },
-  "default_config_equals_explicit_config": true
+   "malformed": true,
+   "not_workbook": true,
+   "record": true,
+   "workbook": true
+  }
  },
  "excluded": [],
  "deliberate_changes": [
@@ -205,6 +215,34 @@
     "encoding": "requires documented (sample chaining)"
    },
    "reason": "review-cli finding 3 (Wave 1 Stage 1 / R-3) and finding 2 (R-2): the stderr noise filter is anchored to the two dependency formats (RDKit '[HH:MM:SS] ...' lines, warnings module 'file.py:LINE: ...Warning: ...' lines) so a CLI-owned line such as 'rph-c: Warning: ...' is never dropped, and the stream kind follows the noise-filtered text; a run-id redaction rule and the `requires` chaining were added. No existing expectation changed: 104 of 104 frozen cases replayed identically with the modified engine; the ab/preimage block keeps recording the original 102-case freeze"
+  },
+  {
+   "date": "2026-12-12",
+   "kind": "case",
+   "case_ids": [
+    "rph-c/noargs",
+    "rph-c/help",
+    "rph-c/help-plan",
+    "rph-c/help-run",
+    "rph-c/help-resume",
+    "rph-c/plan-sample",
+    "rph-c/plan-sample-default-config",
+    "rph-c/run-dry-run-sample",
+    "rph-c/missing-arg",
+    "rph-c/unknown-subcommand",
+    "rph-c/invalid-choice",
+    "rph-flow/dry-run-sample"
+   ],
+   "old": {
+    "frozen_on": "2026-12-10",
+    "repo_head": "0689c7ca858481d96133ca8ff60326c7680d222b",
+    "note": "previous 2026-12-10/11 golden records"
+   },
+   "new": {
+    "note": "re-frozen on the merge(v5) integration commit",
+    "cases": 105
+   },
+   "reason": "merge(v5): the branch's RPH-Preparation/Service architecture was integrated under main's V5.1 compute chain.  rph-c gained the V5.1 flags and the cleanup subcommand, its L2/L3 plan follows the V5.1 default edge job (path_scan at L3), and the dry-run run now dispatches the two-job L4 / V5.1 obligation set.  The diff of this file is the review record; the freeze was re-run, not hand-edited."
   }
  ],
  "cases": [
@@ -225,18 +263,18 @@
   {"id":"rph-p/missing-file","args":["inspect","{STAGE}/does-not-exist.json","--mode","predict","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"f29eb79fcaf8fd20f0127237ebb43b7e285d9f1d555a0b12947a5ef9e4d6c3e6","tokens":["contract_error"],"head":"rph-p inspect: contract error: contract file not found: {STAGE}/does-not"},"creates":[]},
   {"id":"rph-p/malformed-input","args":["inspect","{STAGE}/malformed.json","--mode","predict","--out","{RUN}/out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"5d00edaac9eb37c1ec727d1243cd901b889c79e0a91dbc86d917aca7a920854b","tokens":["contract_error"],"head":"rph-p inspect: contract error: invalid JSON in {STAGE}/malformed.json: E"},"creates":[]},
   {"id":"rph-p/forbidden-writer","args":["inspect","{STAGE}/record_direct_predict.json","--mode","predict","--out","{LOCKED}/runs/rph-p-out","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"2df80fe0d0f4b20123ec891f396a7d288bbca44099133709be749fbc33464955","tokens":["forbidden_writer"],"head":"rph-p: forbidden_writer: rph-p must not write {LOCKED}/runs/rph-p-out wh"},"creates":[]},
-  {"id":"rph-c/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"f8064d06cade9bc4964c621abed689c1f0d4bb987d8ac61cd89b8bca671414cd","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... rph-c: error: the follow"},"creates":[]},
-  {"id":"rph-c/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"1a151c2cfbcadef9e94b4502f54a0fce95a2f8d36b93d50ce86f454cec5b394f","tokens":["usage"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... ReactionProfileHunter V5"},"stderr":"-","creates":[]},
-  {"id":"rph-c/help-plan","args":["plan","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f040522a5dfcc8ae83187434014f660c0dc90d0adc24a3467e0c5106a0840050","tokens":["usage"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"stderr":"-","creates":[]},
-  {"id":"rph-c/help-run","args":["run","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"e142f0dd1aeb5cffe045cf8b74c9e19e5041c1769cf76a3c50216d09e1823ff4","tokens":["usage"],"head":"usage: rph-c run [-h] --graph GRAPH --obligations OBLIGATIONS --out OUT "},"stderr":"-","creates":[]},
-  {"id":"rph-c/help-resume","args":["resume","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"efdb1f33dc7828bd48716c64a0c0ddd3e81e7970f6c3e85da2e087669d39c6eb","tokens":["usage"],"head":"usage: rph-c resume [-h] --graph GRAPH --obligations OBLIGATIONS --out O"},"stderr":"-","creates":[]},
+  {"id":"rph-c/noargs","args":[],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"1f45c392dddd433f174d56b4eb04cfaf4c962ef0858c25f449a9d9138cd2434d","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck,cleanup} ... rph-c: error: th"},"creates":[]},
+  {"id":"rph-c/help","args":["--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"d437c3e7f1b19b03920b7aa3b1810d20dbc8f02fc825405d1b5d86678c3f7c77","tokens":["usage"],"head":"usage: rph-c [-h] {plan,run,resume,recheck,cleanup} ... ReactionProfileH"},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-plan","args":["plan","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"6f8739a6715efe9bb1c0db533fbeb46f86935af8ecc185c49696a73f80a54eb9","tokens":["usage"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-run","args":["run","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"f3349fbf6a512ba56c7b86eedb3452c780a506556877631980899ffa4dd8c6ab","tokens":["usage"],"head":"usage: rph-c run [-h] --graph GRAPH --obligations OBLIGATIONS --out OUT "},"stderr":"-","creates":[]},
+  {"id":"rph-c/help-resume","args":["resume","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"208d58097a46805736766b857bbaf02fa08e8e9348dc6e95d6034bee8eca9093","tokens":["usage"],"head":"usage: rph-c resume [-h] --graph GRAPH --obligations OBLIGATIONS --out O"},"stderr":"-","creates":[]},
   {"id":"rph-c/help-recheck","args":["recheck","--help"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"3d2d6fab6f73a8abe13f0a7f7cef9ff2eef9c8036eae3bfd5920b01d3646e8fb","tokens":["usage"],"head":"usage: rph-c recheck [-h] --run RUN [--obligation OBLIGATION] [--apply |"},"stderr":"-","creates":[]},
-  {"id":"rph-c/plan-sample","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
-  {"id":"rph-c/plan-sample-default-config","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--json"],"applies":["checkout"],"note":"checkout-only: without --config the checkout's config/defaults.yaml is resolved relative to the source tree, which an installed CLI cannot see","exit":0,"stdout":{"sha256":"cbb8345ec90248c71c63896f47363b021fabd203d9c269465674843420c55109","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
-  {"id":"rph-c/run-dry-run-sample","args":["run","--graph","{STAGE}/synthetic_graph.json","--obligations","{RUN}/plan/obligations.json","--out","{RUN}/run","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"requires":"rph-c/plan-sample","note":"dry-run executor (the default); --real is never passed; the per-process run_id is redacted by the engine before the stdout digest is taken","exit":0,"stdout":{"sha256":"f81fbae2a77f27997177ed1ba79ce8e65548d9bc7663f77ba2173fcab3ff0849","kind":"json","head":"{ \"asset_file\": \"{RUN}/run/qc_asset.v1.json\", \"command\": \"run\", \"counts\""},"stderr":"-","creates":["{RUN}/run/assets/qc_023d4cb09d59/refinement_manifest.v1.json","{RUN}/run/assets/qc_0546bb9c1e3e/refinement_manifest.v1.json","{RUN}/run/assets/qc_3dffd0aebc8e/refinement_manifest.v1.json","{RUN}/run/assets/qc_418475fc9c7d/refinement_manifest.v1.json","{RUN}/run/assets/qc_56a71f61c215/refinement_manifest.v1.json","{RUN}/run/assets/qc_6b09e170e0c6/refinement_manifest.v1.json","{RUN}/run/assets/qc_6b21f5c469c2/refinement_manifest.v1.json","{RUN}/run/assets/qc_84ad2c81de92/refinement_manifest.v1.json","{RUN}/run/assets/qc_86de8dbae676/refinement_manifest.v1.json","{RUN}/run/assets/qc_8943b0af2bd8/refinement_manifest.v1.json","{RUN}/run/assets/qc_9fd6762fb870/refinement_manifest.v1.json","{RUN}/run/assets/qc_baf373f92053/refinement_manifest.v1.json","{RUN}/run/assets/qc_c1305d63169d/refinement_manifest.v1.json","{RUN}/run/assets/qc_c4e06c6f1330/refinement_manifest.v1.json","{RUN}/run/assets/qc_c55d7a38c3c8/refinement_manifest.v1.json","{RUN}/run/assets/qc_e2f973480a3e/refinement_manifest.v1.json","{RUN}/run/assets/qc_e9a91d3031ad/refinement_manifest.v1.json","{RUN}/run/assets/qc_f7051407eaeb/refinement_manifest.v1.json","{RUN}/run/job_state.sqlite","{RUN}/run/qc_asset.v1.json","{RUN}/run/run_manifest.v1.json"]},
-  {"id":"rph-c/missing-arg","args":["plan","--graph","{STAGE}/synthetic_graph.json","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"eb96f0bd2ff25362da993c0f3cb982ad4cd9ffc411bbaa28ba3b16d1701af224","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
-  {"id":"rph-c/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"66d966e8f4c86617ef0fce99cfa4f15f39fb5761ecdb4602c91861fa38d2d2ff","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck} ... rph-c: error: argument c"},"creates":[]},
-  {"id":"rph-c/invalid-choice","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L9","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"d45667f5d1569d7a9eeea03fbae1ccbfb56182ec993cc0d8f7f1001c4d39b806","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
+  {"id":"rph-c/plan-sample","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":0,"stdout":{"sha256":"ea425e124f532b541c0605ac40ea28522ead491a15bc987e2e1cfde311a9d0e7","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
+  {"id":"rph-c/plan-sample-default-config","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L2","--out","{RUN}/plan","--json"],"applies":["checkout"],"note":"checkout-only: without --config the checkout's config/defaults.yaml is resolved relative to the source tree, which an installed CLI cannot see","exit":0,"stdout":{"sha256":"ea425e124f532b541c0605ac40ea28522ead491a15bc987e2e1cfde311a9d0e7","kind":"json","head":"{ \"command\": \"plan\", \"graph_id\": \"rg_v5_planning_fixture\", \"job_type_cou"},"stderr":"-","creates":["{RUN}/plan/obligations.json"]},
+  {"id":"rph-c/run-dry-run-sample","args":["run","--graph","{STAGE}/synthetic_graph.json","--obligations","{RUN}/plan/obligations.json","--out","{RUN}/run","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"requires":"rph-c/plan-sample","note":"dry-run executor (the default); --real is never passed; the per-process run_id is redacted by the engine before the stdout digest is taken","exit":0,"stdout":{"sha256":"905ba72ac3a376ab49156bbafb4a6b1c7bd6738c8f0d3ee24292ba83cbcbf57a","kind":"json","head":"{ \"asset_file\": \"{RUN}/run/qc_asset.v1.json\", \"command\": \"run\", \"counts\""},"stderr":"-","creates":["{RUN}/run/assets/qc_040c717b9674/refinement_manifest.v1.json","{RUN}/run/assets/qc_06ddddf058e5/refinement_manifest.v1.json","{RUN}/run/assets/qc_0bfe451d806c/refinement_manifest.v1.json","{RUN}/run/assets/qc_0cb0c3e97d0d/refinement_manifest.v1.json","{RUN}/run/assets/qc_0d8f7af751ae/refinement_manifest.v1.json","{RUN}/run/assets/qc_15e048b8f9f4/refinement_manifest.v1.json","{RUN}/run/assets/qc_1f479c2393a3/refinement_manifest.v1.json","{RUN}/run/assets/qc_3a15ce6d79de/refinement_manifest.v1.json","{RUN}/run/assets/qc_62e6b70e2839/refinement_manifest.v1.json","{RUN}/run/assets/qc_71a7cc12bc5a/refinement_manifest.v1.json","{RUN}/run/assets/qc_7b4746f879fc/refinement_manifest.v1.json","{RUN}/run/assets/qc_8cf432424cf7/refinement_manifest.v1.json","{RUN}/run/assets/qc_971adc9c8cf1/refinement_manifest.v1.json","{RUN}/run/assets/qc_9c6804d0fb02/refinement_manifest.v1.json","{RUN}/run/assets/qc_9ffc600a2f61/refinement_manifest.v1.json","{RUN}/run/assets/qc_c8e73e27fd07/refinement_manifest.v1.json","{RUN}/run/assets/qc_d130211ace01/refinement_manifest.v1.json","{RUN}/run/assets/qc_ec9ca5225a23/refinement_manifest.v1.json","{RUN}/run/job_state.sqlite","{RUN}/run/qc_asset.v1.json","{RUN}/run/run_manifest.v1.json"]},
+  {"id":"rph-c/missing-arg","args":["plan","--graph","{STAGE}/synthetic_graph.json","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"b5f26ef1d66907c78f31516945554fcb635f41d09bb626d308ec527cc84e3c7c","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
+  {"id":"rph-c/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"5f2f964a82321311a4bc6f3f9a13fec34523e0a07a3af7b2f931b3d77fb2937b","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c [-h] {plan,run,resume,recheck,cleanup} ... rph-c: error: ar"},"creates":[]},
+  {"id":"rph-c/invalid-choice","args":["plan","--graph","{STAGE}/synthetic_graph.json","--level","L9","--out","{RUN}/plan"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"5b89988cbdadc54cc4c5e6e83f70f4e13b67cbc2ee9287d60acb6f53b451a127","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-c plan [-h] --graph GRAPH --level {L4,L3,L2,L1} --out OUT [--"},"creates":[]},
   {"id":"rph-c/missing-file","args":["plan","--graph","{STAGE}/does-not-exist.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"27f7056f01e544e3a27cfe29b7e0f166428b1895c4afb080aad0c204c158bc83","tokens":["contract_error"],"head":"rph-c: contract error: contract file not found: {STAGE}/does-not-exist.j"},"creates":[]},
   {"id":"rph-c/malformed-input","args":["plan","--graph","{STAGE}/bad_graph.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"923ce4eacf1bb9ea7d5e2554312dca4f3da14f4af57ff6acc15096b398310747","tokens":["contract_error"],"head":"rph-c: contract error: reaction graph has schema_version=None, expected "},"creates":[]},
   {"id":"rph-c/malformed-json","args":["plan","--graph","{STAGE}/malformed.json","--level","L2","--out","{RUN}/plan","--config","{STAGE}/defaults.yaml","--json"],"applies":["checkout","wheel"],"exit":2,"stdout":"-","stderr":{"sha256":"bc794b5b7d1f4f99bea2e9bc7c79341343d2a29c13e76c7b3419f98a367ba7f0","tokens":["contract_error"],"head":"rph-c: contract error: invalid JSON in {STAGE}/malformed.json: Expecting"},"creates":[]},
@@ -292,7 +330,7 @@
   {"id":"rph-flow/help-dry-run","args":["dry-run","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"e6a8f1af70120d5e4c64f105e467aa244f904fbf1767f90929b3ea58dd836304","tokens":["usage"],"head":"usage: rph-flow dry-run [-h] [--out OUT] [--force] [--level LEVEL] [--re"},"stderr":"-","creates":[]},
   {"id":"rph-flow/help-real-check","args":["real-check","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"6e63bf55d89b6168809a9b3f9792da101c6764515e5c86d22dc6c7befa5c4afb","tokens":["usage"],"head":"usage: rph-flow real-check [-h] [--out OUT] [--force] [--level LEVEL] [-"},"stderr":"-","creates":[]},
   {"id":"rph-flow/help-verify","args":["verify","--help"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"5d40f50a5f7d4964911f4c014499186a67d5d95dae362370151d19aec731f9a9","tokens":["usage"],"head":"usage: rph-flow verify [-h] --run RUN [--out OUT] [--force] options: -h,"},"stderr":"-","creates":[]},
-  {"id":"rph-flow/dry-run-sample","args":["dry-run","--out","{RUN}/flow"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"7d4667bf008c155aae2c7dedbdf9426f645755aa748c803c4cadeabffd18e4e3","kind":"json","head":"{ \"artifacts\": [ \"e/literature_graph.v1.json\", \"e/observation_evidence.v"},"stderr":{"sha256":"dba6f7d256d3ade35849d60b393823b9fa9d7e7c7b1c420a1860d2f63cd7df5c","head":"rph-flow: dry-run artifacts -> {RUN}/flow"},"creates":["{RUN}/flow/c/assets/qc_185867578022/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_43fd199b9016/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_48a92a6a49cf/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_69cdd33b04d9/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_b78a4c61f528/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_c78df2e8ce18/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_cf58718be3e6/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_d0a4f4ca3c2c/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_ea7bd82dbebc/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_eb1e2bdf4b4a/refinement_manifest.v1.json","{RUN}/flow/c/job_state.sqlite","{RUN}/flow/c/qc_asset.v1.json","{RUN}/flow/c/run_manifest.v1.json","{RUN}/flow/e/e2p_record_batch.v1.json","{RUN}/flow/e/literature_graph.v1.json","{RUN}/flow/e/observation_evidence.v1.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/paper.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/reactions.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/review_log.jsonl","{RUN}/flow/f/feature_provenance.v1.json","{RUN}/flow/f/features.v1.json","{RUN}/flow/f/pair_features.parquet","{RUN}/flow/f/path_features.parquet","{RUN}/flow/f/species_features.parquet","{RUN}/flow/ml/admission_report.v1.json","{RUN}/flow/p/reaction_graph.v1.json","{RUN}/flow/p/tools/completed_graph.json","{RUN}/flow/p/tools/core_graph.json","{RUN}/flow/p/tools/dissipation.json","{RUN}/flow/p/tools/inspection.json","{RUN}/flow/p/tools/projection_receipt.v1.json","{RUN}/flow/p/tools/reaction_graph.json","{RUN}/flow/p/tools/species_candidates.json","{RUN}/flow/p/tools/unresolved.jsonl","{RUN}/flow/p/tools/validation.json","{RUN}/flow/rph_flow_summary.v1.json"]},
+  {"id":"rph-flow/dry-run-sample","args":["dry-run","--out","{RUN}/flow"],"applies":["checkout"],"exit":0,"stdout":{"sha256":"d42cc4f58143a4664644bb8992c03570d603a8b10ed96764dec8799f59606d62","kind":"json","head":"{ \"artifacts\": [ \"e/literature_graph.v1.json\", \"e/observation_evidence.v"},"stderr":{"sha256":"dba6f7d256d3ade35849d60b393823b9fa9d7e7c7b1c420a1860d2f63cd7df5c","head":"rph-flow: dry-run artifacts -> {RUN}/flow"},"creates":["{RUN}/flow/c/assets/qc_22ade7ef321c/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_5e41873117ff/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_5f96ef5b98b7/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_66fb70ef978b/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_8c66bb343e49/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_a9bb436ac9e6/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_bdc1c2a01a19/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_c653bc57b121/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_ca7910d30fe9/refinement_manifest.v1.json","{RUN}/flow/c/assets/qc_f3f3cad5c5ea/refinement_manifest.v1.json","{RUN}/flow/c/job_state.sqlite","{RUN}/flow/c/qc_asset.v1.json","{RUN}/flow/c/run_manifest.v1.json","{RUN}/flow/e/e2p_record_batch.v1.json","{RUN}/flow/e/literature_graph.v1.json","{RUN}/flow/e/observation_evidence.v1.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/paper.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/reactions.json","{RUN}/flow/e/workspace/projects/proj_public_demo/papers/p05/review_log.jsonl","{RUN}/flow/f/feature_provenance.v1.json","{RUN}/flow/f/features.v1.json","{RUN}/flow/f/pair_features.parquet","{RUN}/flow/f/path_features.parquet","{RUN}/flow/f/species_features.parquet","{RUN}/flow/ml/admission_report.v1.json","{RUN}/flow/p/reaction_graph.v1.json","{RUN}/flow/p/tools/completed_graph.json","{RUN}/flow/p/tools/core_graph.json","{RUN}/flow/p/tools/dissipation.json","{RUN}/flow/p/tools/inspection.json","{RUN}/flow/p/tools/projection_receipt.v1.json","{RUN}/flow/p/tools/reaction_graph.json","{RUN}/flow/p/tools/species_candidates.json","{RUN}/flow/p/tools/unresolved.jsonl","{RUN}/flow/p/tools/validation.json","{RUN}/flow/rph_flow_summary.v1.json"]},
   {"id":"rph-flow/missing-arg","args":["verify"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"44b3d80cf7cb1c35734accb866491d9d2c6ea2d3dd47bb42153d12584e418898","tokens":["usage","argparse_required","cli_error"],"head":"usage: rph-flow verify [-h] --run RUN [--out OUT] [--force] rph-flow ver"},"creates":[]},
   {"id":"rph-flow/unknown-subcommand","args":["no-such-subcommand"],"applies":["checkout"],"exit":2,"stdout":"-","stderr":{"sha256":"24acec52d18bf4b054da925936c8b2e02b566ce2a488457ad70dd13de8e51552","tokens":["usage","argparse_invalid_choice","cli_error"],"head":"usage: rph-flow [-h] {dry-run,real-check,verify} ... rph-flow: error: ar"},"creates":[]},
   {"id":"rph-flow/missing-file","args":["dry-run","--out","{RUN}/flow","--record","{STAGE}/does-not-exist.json"],"applies":["checkout"],"exit":2,"stdout":{"sha256":"acc7377bcdb40259772d73f87d3db3c44afc865042a743a7361e02965f8020fb","kind":"json","tokens":["json_code_field","ok_false"],"head":"{ \"command\": \"dry-run\", \"error\": { \"code\": \"missing_record\", \"message\": "},"stderr":"-","creates":[]},

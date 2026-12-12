@@ -448,6 +448,99 @@ def test_submit_dry_run_goes_through_execute_command(runtime: ServiceRuntime, mo
     assert len(attempts_of(run_dir)) == CAP_OBLIGATIONS
 
 
+def test_dependent_capability_submits_its_seed_closure(runtime: ServiceRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
+    """(b) A capability whose seed lives in another job type must dispatch.
+
+    ``qc.ts_opt@L2`` names the TS jobs, but every L2 ``ts_opt`` depends on its
+    own scan/member jobs.  The runner's dependency gate resolves a seed only
+    from a done asset or from the same batch, so the submit carries the upstream
+    closure of the selected job type -- in planner order -- instead of the bare
+    job type (which used to complete with zero dispatched jobs).
+    """
+
+    seen: list[CommandRequest] = []
+    real = compute_port.execute_command
+
+    def spy(command, **kwargs):  # noqa: ANN001
+        seen.append(command)
+        return real(command, **kwargs)
+
+    monkeypatch.setattr(compute_port, "execute_command", spy)
+    envelope = call(
+        runtime,
+        "submit",
+        {"capability_id": "qc.ts_opt@L2", "execution_mode": "dry_run", "graph": _graph()},
+        request_id="req-closure",
+        wait_seconds=120,
+    )
+    data = ok(envelope)
+    obligations = seen[0].payload["obligations"]
+    types = {item["job_type"] for item in obligations}
+    selected = [item for item in obligations if item["job_type"] == "ts_opt"]
+    assert selected, "the named capability's own jobs stay in the batch"
+    assert types - {"ts_opt"}, "the seed closure is part of the batch"
+    # Planner (topological) order is preserved, so every dependency precedes its
+    # dependent in the batch.
+    position = {item["obligation_id"]: index for index, item in enumerate(obligations)}
+    for index, item in enumerate(obligations):
+        for dependency in item.get("depends_on") or []:
+            if dependency in position:
+                assert position[dependency] < index, item["obligation_id"]
+
+    assert data["state"] == "complete"
+    assert data["counts"]["done"] == len(obligations) > len(selected)
+    run_dir = run_dir_of(runtime, envelope)
+    assets = load_assets(run_dir)["assets"]
+    ts_assets = [asset for asset in assets if asset["job_type"] == "ts_opt"]
+    assert ts_assets and all(asset["status"] == "done" for asset in ts_assets)
+    seed_assets = [asset for asset in assets if asset["job_type"] in (types - {"ts_opt"})]
+    assert seed_assets and all(asset["status"] == "done" for asset in seed_assets)
+
+
+def test_explicit_obligations_are_never_expanded(runtime: ServiceRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A caller-supplied obligation list is a literal instruction (no closure).
+
+    ``payload.obligations`` is the escape hatch for a caller that already knows
+    its batch; silently adding seeds would change the request identity and run
+    jobs the caller did not name.  The cost is visible: a bare TS list waits on
+    its missing seeds instead of pretending to compute.
+    """
+
+    from rph_core.v5.planning import api as planning_api
+    from rph_core.v5.planning.profiles import load_profile
+
+    planned = [
+        item
+        for item in planning_api.plan_jobs(_graph(), load_profile("L2"))
+        if item["job_type"] == "ts_opt"
+    ]
+    assert planned
+    seen: list[CommandRequest] = []
+    real = compute_port.execute_command
+
+    def spy(command, **kwargs):  # noqa: ANN001
+        seen.append(command)
+        return real(command, **kwargs)
+
+    monkeypatch.setattr(compute_port, "execute_command", spy)
+    envelope = call(
+        runtime,
+        "submit",
+        {
+            "capability_id": "qc.ts_opt@L2",
+            "execution_mode": "dry_run",
+            "graph": _graph(),
+            "obligations": planned,
+        },
+        request_id="req-literal",
+        wait_seconds=120,
+    )
+    ok(envelope)
+    obligations = seen[0].payload["obligations"]
+    assert [item["obligation_id"] for item in obligations] == [item["obligation_id"] for item in planned]
+    assert {item["job_type"] for item in obligations} == {"ts_opt"}
+
+
 def test_same_request_same_payload_replays_without_reexecuting(runtime: ServiceRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
     import rph_core.v5.planning.api as planning_api
 
