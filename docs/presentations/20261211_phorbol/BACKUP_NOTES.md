@@ -5,7 +5,7 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
 
 ## What is here
 
-- 78 files copied byte-exact from
+- 79 files copied byte-exact from
   `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
   (`.gitattributes` forces `* -text`, so hashes survive a round trip).
 - `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
@@ -42,6 +42,10 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
   `index2.pdf` re-exported, `manifest.sha256` refreshed, `slide10_render_1920x1080.png` added,
   `_p10_rebuild.py` added (record only). The pre-P10 deck is also archived on the workstation at
   `90_archive/20261213_p10_before/index2.html`.
+- 2026-12-13 seventh push (whole-deck consistency pass): P7 module 01 header now carries the code
+  `RPH-E`; speaker notes of P7 / P11 / P13 synced with the rebuilt pages; the 5 bare LFs introduced
+  with the P13 subgrid CSS block normalised back to CRLF; `index2.pdf` re-exported,
+  `manifest.sha256` refreshed, `slide07` render updated, `_consistency_fix_20261213.py` added.
 
 ## Deliberately not uploaded (repository is public)
 
