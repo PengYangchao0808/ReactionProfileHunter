@@ -1,0 +1,456 @@
+{
+ "_meta": {
+  "generated": "2026-12-13",
+  "purpose": "P07 innovation figures (real data only)"
+ },
+ "E": {
+  "record_id": "real_nitrone_001",
+  "doi": "10.1039/b800840j",
+  "source_rows": [
+   "workbook-row-001"
+  ],
+  "classification": "direct_intramolecular;",
+  "conditions": {
+   "temperature_c": 75.0,
+   "solvent": "toluene",
+   "concentration": "0.1M",
+   "reagent": "Triethylamine 1.1 eq.",
+   "time": "o.n."
+  },
+  "substrate_smiles": "COc1ccc(COCC/C=C\\CCCC2=[N+]([O-])[C@@H](c3ccccc3)CO2)cc1",
+  "product_smiles": "COc1ccc(COCC[C@@H]2ON3[C@H](c4ccccc4)CO[C@]34CCC[C@H]24)cc1",
+  "yield": null,
+  "dr": null,
+  "formula": "C24H29NO4"
+ },
+ "P": {
+  "record_id": "real_nitrone_001",
+  "rule": "nitrone_3_2_direct",
+  "active_species_smiles": "COc1ccc(COCC/C=C\\CCCC2=[N+]([O-])[C@@H](c3ccccc3)CO2)cc1",
+  "forming_identity": [
+   [
+    17,
+    10
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "forming_swapped": [
+   [
+    17,
+    11
+   ],
+   [
+    15,
+    10
+   ]
+  ],
+  "dipole": {
+   "O": 17,
+   "N": 16,
+   "Calpha": 15
+  },
+  "dipolarophile": [
+   10,
+   11
+  ],
+  "products": [
+   {
+    "regio": "swapped",
+    "smiles": "COc1ccc(COCCC2C3CCCC24OC[C@H](c2ccccc2)N4O3)cc1",
+    "species_id": "sp_6d55b1250d5b"
+   },
+   {
+    "regio": "identity",
+    "smiles": "COc1ccc(COCCC2ON3[C@@H](c4ccccc4)COC34CCCC24)cc1",
+    "species_id": "sp_7129082b3c40"
+   }
+  ],
+  "paths": [
+   {
+    "path_id": "path_067a5a8b51d8",
+    "kind": "stereo_branch",
+    "regio": "identity",
+    "face": "si",
+    "product": "sp_7129082b3c40"
+   },
+   {
+    "path_id": "path_1ccdb290e673",
+    "kind": "main",
+    "regio": "swapped",
+    "face": "re",
+    "product": "sp_6d55b1250d5b"
+   },
+   {
+    "path_id": "path_2dc37d224729",
+    "kind": "main",
+    "regio": "identity",
+    "face": "re",
+    "product": "sp_7129082b3c40"
+   },
+   {
+    "path_id": "path_d0a26a91fd45",
+    "kind": "stereo_branch",
+    "regio": "swapped",
+    "face": "si",
+    "product": "sp_6d55b1250d5b"
+   }
+  ],
+  "coverage": {
+   "complete": true,
+   "enumerated_paths": 4,
+   "unsupported_sites": [],
+   "matched_sites": 1,
+   "products": [
+    "sp_6d55b1250d5b",
+    "sp_7129082b3c40"
+   ]
+  },
+  "validation_valid": true,
+  "validation_status": "READY",
+  "n_checks": 77,
+  "n_checks_not_pass": 0,
+  "bond_changes_identity": [
+   [
+    "form",
+    "sp_75930bf5e2ec:17",
+    "sp_75930bf5e2ec:10",
+    1.0
+   ],
+   [
+    "form",
+    "sp_75930bf5e2ec:15",
+    "sp_75930bf5e2ec:11",
+    1.0
+   ],
+   [
+    "change_order",
+    "sp_75930bf5e2ec:16",
+    "sp_75930bf5e2ec:15",
+    1.0
+   ],
+   [
+    "change_order",
+    "sp_75930bf5e2ec:10",
+    "sp_75930bf5e2ec:11",
+    1.0
+   ]
+  ],
+  "identity_matches_observed_connectivity": false
+ },
+ "C": {
+  "batch": "[3+2] v5_batch_20261209 (10 reactions)",
+  "qc_asset_total": 276,
+  "done": 254,
+  "failed": 16,
+  "superseded": 6,
+  "levels": {
+   "L4": "v5_L4_crest_gfn2_hf3c_v1",
+   "L3": "v5_L3_xtb2_optts_r2scan3c_v1",
+   "L2": "v5_L2_b973c_wb97mv_v1"
+  },
+  "retained_examples": [
+   {
+    "row": "row_003",
+    "level": "L2",
+    "asset": "qc_098534583b18",
+    "job": "irc",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=None ; reason: re-judged by rph-c recheck from preserved ORCA artefacts"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_4c38c194be65",
+    "job": "conformer_search",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: ExecutionError: conformer_generate raw ensemble is missing; refusing to fall back to a single RDKit embedding (expected dependency: ['<none declared>'])"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_f26f5d359033",
+    "job": "conformer_search",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: ExecutionError: conformer_generate raw ensemble is missing; refusing to fall back to a single RDKit embedding (expected dependency: ['<none declared>'])"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_ce55bf98309f",
+    "job": "conformer_search",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: GeometryError: RDKit could not embed [O:1]1[N@:2]2[C@@H:3]([CH2:4][CH2:5][CH2:6][CH:7]3[O:8][CH2:9][CH2:10][CH2:11][O:12]3)[CH2:13][C@@H:14]1[CH2:15][C@H:16]2[c:17]1[cH:18][c:19]([O:20][CH3:21])[c:22]([O:23][CH3:24])[cH:25][cH:26]1"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_101aa7161183",
+    "job": "single_point",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: GeometryError: RDKit could not embed [O:1]1[N@:2]2[C@@H:3]([CH2:4][CH2:5][CH2:6][CH:7]3[O:8][CH2:9][CH2:10][CH2:11][O:12]3)[CH2:13][C@@H:14]1[CH2:15][C@H:16]2[c:17]1[cH:18][c:19]([O:20][CH3:21])[c:22]([O:23][CH3:24])[cH:25][cH:26]1"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_59f48b26d8e2",
+    "job": "conformer_search",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: GeometryError: RDKit could not embed [O:1]1[N@:2]2[C@@H:3]([CH2:4][CH2:5][CH2:6][CH:7]3[O:8][CH2:9][CH2:10][CH2:11][O:12]3)[CH2:13][C@@H:14]1[CH2:15][C@H:16]2[c:17]1[cH:18][c:19]([O:20][CH3:21])[c:22]([O:23][CH3:24])[cH:25][cH:26]1"
+   },
+   {
+    "row": "row_006",
+    "level": "L4",
+    "asset": "qc_7ac4372208b7",
+    "job": "single_point",
+    "role": "product",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: GeometryError: RDKit could not embed [O:1]1[N@:2]2[C@@H:3]([CH2:4][CH2:5][CH2:6][CH:7]3[O:8][CH2:9][CH2:10][CH2:11][O:12]3)[CH2:13][C@@H:14]1[CH2:15][C@H:16]2[c:17]1[cH:18][c:19]([O:20][CH3:21])[c:22]([O:23][CH3:24])[cH:25][cH:26]1"
+   },
+   {
+    "row": "row_013",
+    "level": "L2",
+    "asset": "qc_faf455fdaf00",
+    "job": "ts_opt",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=1 [-104.12]; reason: wrong reaction channel: IRC endpoints both returned to the reactant"
+   },
+   {
+    "row": "row_013",
+    "level": "L2",
+    "asset": "qc_7f7e1cd96a75",
+    "job": "frequency",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=1 [-104.12]; reason: —"
+   },
+   {
+    "row": "row_013",
+    "level": "L2",
+    "asset": "qc_bbca531cd4d7",
+    "job": "irc",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: IRC endpoints could not be assigned to the step species"
+   },
+   {
+    "row": "row_013",
+    "level": "L2",
+    "asset": "qc_84894499b2c9",
+    "job": "irc",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: IRC endpoints could not be assigned to the step species"
+   },
+   {
+    "row": "row_027",
+    "level": "L2",
+    "asset": "qc_a6d7b5776c81",
+    "job": "irc",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: IRC endpoints could not be assigned to the step species"
+   },
+   {
+    "row": "row_035",
+    "level": "L2",
+    "asset": "qc_812fb9f50347",
+    "job": "ts_opt",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=1 [-15.98]; reason: spurious saddle (-15.98 cm^-1, energy below substrate); reseeded from the product-first scan maximum at 2.28 A"
+   },
+   {
+    "row": "row_035",
+    "level": "L2",
+    "asset": "qc_28b4606892c0",
+    "job": "frequency",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=1 [-15.98]; reason: —"
+   },
+   {
+    "row": "row_035",
+    "level": "L2",
+    "asset": "qc_098ec0b309fd",
+    "job": "ts_opt",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=4 [-225.31, -207.31, -88.28, -44.87]; reason: ORCA terminated normally, but the geometry optimization did not converge"
+   },
+   {
+    "row": "row_035",
+    "level": "L2",
+    "asset": "qc_09dc3c0d57b9",
+    "job": "frequency",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=4 [-225.36, -207.37, -88.37, -44.54]; reason: expected 1 imaginary modes, got 4"
+   },
+   {
+    "row": "row_035",
+    "level": "L3",
+    "asset": "qc_324c92f4f846",
+    "job": "ts_opt",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=3 [-229.4, -211.55, -83.52]; reason: ORCA terminated normally, but the geometry optimization did not converge"
+   },
+   {
+    "row": "row_035",
+    "level": "L3",
+    "asset": "qc_5ef01bd2e63f",
+    "job": "frequency",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=3 [-228.87, -217.17, -87.24]; reason: expected 1 imaginary modes, got 3"
+   },
+   {
+    "row": "row_035",
+    "level": "L3",
+    "asset": "qc_80b5fb3556e5",
+    "job": "ts_opt",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=3 [-229.4, -211.55, -83.52]; reason: ORCA terminated normally, but the geometry optimization did not converge"
+   },
+   {
+    "row": "row_035",
+    "level": "L3",
+    "asset": "qc_fdc229c30bbd",
+    "job": "frequency",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=3 [-228.87, -217.17, -87.24]; reason: expected 1 imaginary modes, got 3"
+   },
+   {
+    "row": "row_036",
+    "level": "L2",
+    "asset": "qc_0c52b92ce547",
+    "job": "irc",
+    "role": "ts",
+    "status": "superseded",
+    "detail": "n_imag=None ; reason: re-judged by rph-c recheck from preserved ORCA artefacts"
+   },
+   {
+    "row": "row_036",
+    "level": "L2",
+    "asset": "qc_16bb9bddca83",
+    "job": "irc",
+    "role": "ts",
+    "status": "failed",
+    "detail": "n_imag=None ; reason: IRC endpoints could not be assigned to the step species"
+   }
+  ]
+ },
+ "F": {
+  "row": "row_003",
+  "graph_id": "rg_e3504e7fdedc",
+  "template_rule": "nitrone_3_2_two_sigma_bonds",
+  "level": "wB97M-V/def2-TZVPP // B97-3c (gas-phase electronic energies)",
+  "geometry_provenance": {
+   "TS_SP_on_final_TS_geometry": true,
+   "R_SP_on_final_R_geometry": true,
+   "P_SP_on_final_P_geometry": true
+  },
+  "ts_imag_cm1": null,
+  "R": {
+   "rel_E_kcal": 0.0,
+   "d_OC_A": 4.005,
+   "d_CC_A": 3.009,
+   "d_alkene_A": 1.331,
+   "mayer_OC": null,
+   "mayer_CC": null,
+   "mayer_NC": 1.5959,
+   "mayer_NO": 1.1472,
+   "q_O": -0.575238,
+   "q_N": 0.27301,
+   "q_Calpha": 0.171743
+  },
+  "TS": {
+   "rel_E_kcal": 20.5,
+   "d_OC_A": 2.067,
+   "d_CC_A": 2.097,
+   "d_alkene_A": 1.399,
+   "mayer_OC": 0.4414,
+   "mayer_CC": 0.4518,
+   "mayer_NC": 1.2275,
+   "mayer_NO": 1.0369,
+   "q_O": -0.427829,
+   "q_N": 0.14057,
+   "q_Calpha": 0.200693
+  },
+  "P": {
+   "rel_E_kcal": -22.51,
+   "d_OC_A": 1.451,
+   "d_CC_A": 1.562,
+   "d_alkene_A": 1.518,
+   "mayer_OC": 1.0169,
+   "mayer_CC": 0.9475,
+   "mayer_NC": 0.926,
+   "mayer_NO": 0.7968,
+   "q_O": -0.285013,
+   "q_N": -0.013195,
+   "q_Calpha": 0.288776
+  },
+  "dE_ddagger_kcal": 20.5,
+  "dE_rxn_kcal": -22.51
+ },
+ "M": {
+  "equation": "Y_base = P_target * exp(-(L1+L2+L3))",
+  "target": "P_target = sum_i g_i * exp(-beta * dG_i^ddagger) over the denominator set",
+  "loss_equation": "Ls = ms * softplus(bs + ws^T zs)",
+  "error_model": "log-residual",
+  "beta": "1/(R*T)",
+  "denominator_sets": [
+   {
+    "path_ids": [
+     "path_067a5a8b51d8",
+     "path_1ccdb290e673",
+     "path_2dc37d224729",
+     "path_d0a26a91fd45"
+    ],
+    "reference_state": {
+     "reactants": [
+      "sp_75930bf5e2ec"
+     ],
+     "approximation": "parallel_competition"
+    },
+    "parallel_competition_assumed": true
+   }
+  ],
+  "stages": [
+   {
+    "stage": 1,
+    "loss_terms": [],
+    "mask_applies": false
+   },
+   {
+    "stage": 2,
+    "loss_terms": [
+     "ACTIVE_SPECIES_LOSS",
+     "NON_CORE_COMPETITION"
+    ],
+    "mask_applies": true
+   },
+   {
+    "stage": 3,
+    "loss_terms": [
+     "PRODUCT_DEGRADATION",
+     "REVERSE_PROCESS"
+    ],
+    "mask_applies": true
+   }
+  ],
+  "status_note": "model_spec.v1 is a design contract emitted by the compiler; RPH-M three-stage coupling is not yet validated"
+ }
+}
