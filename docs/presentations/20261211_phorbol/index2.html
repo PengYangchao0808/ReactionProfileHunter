@@ -461,31 +461,27 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .discuss b {color:#9ce7d8}
 .diagram text {font-family:var(--font-sans)}
 .diagram .mathtext {font-family:"Cambria Math",Georgia,serif}
-﻿/* ---- P14 · 跨组协同：三大底层 AI 引擎三柱并列 + 合作产出讨论带 ---- */
-.p14-h1 {font-size:48px}
-.p14-stage {flex:1;min-height:0;display:flex;flex-direction:column;gap:14px}
-.p14-tri {flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.p14-card {position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-top:5px solid var(--c);border-radius:16px;padding:16px 20px 12px;min-height:0;overflow:hidden}
-.p14-card.k1 {--c:#1d4ed8;--soft:#e8effc;--deep:#1d4ed8}
-.p14-card.k2 {--c:#0f766e;--soft:#e4f4f1;--deep:#0d9488}
-.p14-card.k3 {--c:#0f172a;--soft:#e9eef3;--deep:#0f172a}
-.p14-hd {flex:none;display:flex;align-items:center;gap:10px;margin-bottom:2px}
-.p14-hd .num {flex:none;font:750 15px/1 Arial,sans-serif;color:#fff;background:var(--c);padding:5px 9px;border-radius:8px;letter-spacing:.05em}
-.p14-hd h3 {font-size:27px;font-weight:800;color:var(--ink);line-height:1.1;letter-spacing:-.02em}
-.p14-hd .pill {margin-left:auto;font-size:14.5px;font-weight:750;padding:4px 11px;border-radius:999px;background:var(--soft);color:var(--deep);border:1px solid color-mix(in srgb,var(--c) 32%,white);white-space:nowrap}
-.p14-tag {flex:none;font-size:16.5px;font-weight:750;color:var(--sub);margin:3px 0 6px}
-.p14-fig {flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#fbfdfd;border:1px solid #e3ecee;border-radius:12px;padding:8px 10px;margin-bottom:8px}
-.p14-fig svg {width:100%;height:100%;display:block}
-.p14-pts {flex:none;display:flex;flex-direction:column;gap:5px;margin-bottom:8px}
-.p14-pt {display:grid;grid-template-columns:9px 1fr;gap:9px;align-items:start;font-size:17.5px;line-height:1.3;color:var(--ink);font-weight:650;white-space:nowrap}
-.p14-pt i {width:7px;height:7px;border-radius:50%;background:var(--c);margin-top:9px;display:block}
-.p14-feed {flex:none;display:flex;align-items:center;gap:8px;padding-top:9px;border-top:1px solid #e8eff1;font-size:16.5px;font-weight:750;color:var(--teal-ink);white-space:nowrap}
-.p14-feed .lb {font-size:14.5px;font-weight:750;color:#fff;background:var(--teal-ink);padding:3px 9px;border-radius:6px;letter-spacing:.04em}
-/* Collaboration discussion band */
-.p14-collab {flex:none;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.p14-cl {display:flex;flex-direction:column;gap:4px;min-width:0;background:#f8fafc;border:1px solid #dfe8ec;border-radius:14px;padding:13px 20px}
-.p14-cl b {font-size:18px;font-weight:800;color:var(--teal-ink);white-space:nowrap;margin-bottom:2px}
-.p14-cl span {font-size:16px;line-height:1.38;color:var(--sub);white-space:nowrap}
+/* ---- P14 · 跨组协同：三大底层引擎三柱并列 + 合作战略栏 + 结论栏 ---- */
+#p14 {padding:44px 76px 16px;gap:12px}
+.p14v-h1 {font-size:56px !important;line-height:1.16 !important;margin:5px 0 0 !important}
+.p14v {flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.p14v-tri {flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.p14v-card {display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;border:1px solid var(--line);border-top:5px solid var(--c);border-radius:16px;padding:14px 20px 12px;overflow:hidden}
+.p14v-card.k1 {--c:#1d4ed8}.p14v-card.k2 {--c:#0f766e}.p14v-card.k3 {--c:#0f172a}
+.p14v-hd {flex:none;display:flex;align-items:center;gap:14px;height:50px}
+.p14v-hd .num {flex:none;font:800 18px/1 Arial,sans-serif;color:#fff;background:var(--c);padding:7px 10px;border-radius:8px;letter-spacing:.05em}
+.p14v-hd h3 {font:800 40px/1.1 Arial,'Segoe UI',sans-serif;color:var(--ink);letter-spacing:-.02em;white-space:nowrap}
+.p14v-sub {flex:none;font-size:27px;font-weight:800;color:var(--c);line-height:1.3;margin:2px 0 10px;white-space:nowrap}
+.p14v-fig {flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#fbfdfd;border:1px solid #e3ecee;border-radius:12px;padding:8px}
+.p14v-fig svg {display:block;width:100%;height:100%}
+.p14v-core {flex:none;margin-top:10px;font-size:26px;font-weight:650;color:var(--ink);line-height:1.35;text-align:center;white-space:nowrap}
+.p14v-feed {flex:none;margin-top:10px;padding-top:10px;border-top:1px solid #e8eff1;font-size:25px;font-weight:800;color:var(--teal-ink);line-height:1.3;text-align:center;white-space:nowrap}
+.p14v-coop {flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;background:#f8fafc;border:1px solid #dfe8ec;border-radius:14px;padding:24px 20px 22px}
+.p14v-coop>div {display:flex;flex-direction:column;gap:4px;min-width:0}
+.p14v-coop b {font-size:29px;font-weight:800;color:var(--teal-ink);line-height:1.2;white-space:nowrap}
+.p14v-coop span {font-size:24px;font-weight:600;color:var(--sub);line-height:1.3;white-space:nowrap}
+.p14v-concl {flex:none;display:flex;align-items:center;justify-content:center;gap:18px;background:#142F39;border-radius:12px;padding:6px 20px;font-size:29px;line-height:1.1;font-weight:800;color:#fff;white-space:nowrap}
+.p14v-concl i {font-style:normal;color:#5EEAD4}
 /* ---- P13 · 论文科学主线与下一阶段计划：上层四科学目标 + 下层研究基础/科学价值 + 底部阶段重点 ---- */
 #p13 {padding:28px 76px 20px;gap:12px}
 .p13v-h1 {font-size:56px !important;line-height:1.16 !important;margin:2px 0 0 !important}
@@ -6001,130 +5997,19 @@ L 511.6 277.2
   <footer class="page-footer"><div>统计口径、数据来源与结构出处见演讲备注　·　预测与湿实验验证为下一阶段工作，尚未完成</div><b>13/15</b></footer>
   <div class="notes">这一页回答三件事：要解决什么科学问题、已经积累了什么研究基础、为什么值得继续做；数据库和自动化程序只是手段，核心视觉叙事是“丰富的已知反应数据 → 可迁移的物理化学规律 → 稀缺化学空间中的反应发现”。上层是论文科学主线。01 阐释反应规律：图为 [3+2] 实测批次中 8 条几何来源无缺陷反应的能垒与反应能（r2SCAN-3c//B97-3c，气相电子能；ΔE‡ 13.6–39.5、ΔE_rxn −29.2 ~ −9.5 kcal/mol；row039、row051、row_003、row_006、row_032、row_034、row_035、row_036；R/TS/P 三点为实测值，曲线为示意连线；row_013 与 row_027 因高级别单点不在最终验真 TS 几何上而剔除），深色曲线为 real_nitrone_001（row_003）。02 拓展化学空间：四个产物均为数据集真实提取记录（反应编号 1、10、29、3），右侧“文献未报道”是设计目标而不是已有结果。03 预测反应可行性：图为 7 条验真反应的 xTB（L3）与 DFT（L2）能垒对照，MAD 0.72 kcal/mol、最大偏差 1.84 kcal/mol（row_013、row_027、row_035 因几何来源缺陷剔除）；这只说明低级别 TS 搜索得到的能垒可以迁移到 DFT，不是对产率或选择性的预测精度，RPH-M 的产率与选择性预测仍是待验证的建模设计。04 实验验证闭环：real_nitrone_001 是首批验证对象，湿实验与数据回流尚未开展。下层左侧统计口径（LitScout V0.5，2026-12-08 检索，30_literature/pipeline/summary.csv，共 10,033 条评分记录）：doi 去重（小写）后 9,928 个唯一 DOI；status==CONFIRMED 共 585 行、去重后 578 个候选 DOI，其中综述 18 篇，递归深度 0/1/2 约 198/191/196，年份 1964–2026。人工建库 93 篇一文一档（30_literature/nitrone_3+2/MANIFEST.csv，2026-12-09）：方法学 42、全合成 21、综述 21、机理 9；优先级 S 29 / A 51 / B 13；全文 13 篇（PDF 8 + JATS XML 5）、摘要 66、仅元数据 14。提取反应记录 50 行、19 对独立结构（40_data/datasets/[3+2]dataset-20261130.xlsx，12 组 LORO）。2,000–3,000 条是早期检索汇总的规模估算，尚未入库，不是实际计数。之前口头提到的 224 条候选在当前任何数据里都对不上，不要再引用；候选池尚未完成全库 DOI 去重与逐篇结构审核，确认候选到建库归档之间仍有大量待全文获取与复核的条目。下层右侧的倒金字塔是定性示意，层宽不代表实际文献数量：[3+2] 本征形成的是五元 N,O 杂环，我们统计的是分子内环化额外构筑的全碳环大小，需要原子映射识别；定量版口径为新增全碳环大小（无 / 3–4 / 5–6 / 7–8 / 9–11+）× 骨架拓扑（单环 / 稠合 / 桥环 / 螺环 / 多环）× 底物复杂度 × 实验信息完整度，待结构化提取完成后替换为真实定量分布。右侧结构说明：上方是已实测的方法验证例 real_nitrone_001（底物 → 分子内 [3+2] → 稠合多环产物；青色虚线是 RPH-P 编译给出的两条新形成键，紫色是目标五元 N,O 杂环）；右下是项目既有的 Phorbol 5/7/6/3 骨架（RDKit 结构，环系经脚本复核为 3/5/6/7，骨架参考 Kawamura et al., Nature 2016），紫色为 A 环（五元）、青色为 B 环（七元）。需要如实说明：Phorbol 关键环化前体的结构在工作区中尚无 ChemDraw、SVG 或 SMILES 素材，因此本页没有绘制“前体 → Phorbol 骨架”的反应式，只标注“关键环化前体结构设计中”；待前体结构确定后补入，不要用示意结构代替。底部是阶段判断：RPH 核心链路基本跑通，下一阶段投入高质量反应数据拓展，科学目标是未知环化反应发现。预测与湿实验验证均为下一阶段工作，尚未完成。</div>
 </section>
-<section class="slide" id="p14" data-title="深化跨组协同：共建三大底层 AI 引擎与算子化设施">
-  <header class="page-head"><div class="eyeline">跨组合作 · AI4Science 底层引擎（联合 郄博宇课题组）</div><h1 class="p14-h1">深化跨组协同：共建三大底层 AI 引擎与算子化设施</h1></header>
-  <div class="page-body">
-    <div class="p14-stage">
-
-      <div class="p14-tri">
-        <div class="p14-card k1">
-          <div class="p14-hd"><span class="num">01</span><h3>StereoFlow</h3><span class="pill">构象层 · 赋能 L4</span></div>
-          <div class="p14-tag">改进英伟达模型，严守立体手性</div>
-          <div class="p14-fig"><svg viewBox="0 0 340 210" fill="none" aria-hidden="true">
-  <!-- Left stack: generous box padding -->
-  <rect x="14" y="22" width="154" height="36" rx="9" fill="#e8effc" stroke="#9fb9e0" stroke-width="1.5"/>
-  <text x="91" y="44.5" font-size="11.5" fill="#1d4ed8" font-weight="750" text-anchor="middle">NVIDIA 流匹配基座</text>
-  <rect x="14" y="70" width="154" height="36" rx="9" fill="#c7d8f6" stroke="#7ea1dd" stroke-width="1.5"/>
-  <text x="91" y="92.5" font-size="11.5" fill="#1e3a8a" font-weight="750" text-anchor="middle">+ SO(3) 手性约束</text>
-  <path d="M91 108 V134" stroke="#1d4ed8" stroke-width="2.4" stroke-linecap="round"/>
-  <polygon points="91,142 84.5,131 97.5,131" fill="#1d4ed8"/>
-  <rect x="14" y="144" width="154" height="36" rx="9" fill="#1d4ed8"/>
-  <text x="91" y="166.5" font-size="12.5" fill="#ffffff" font-weight="750" text-anchor="middle">StereoFlow</text>
-  <!-- Right comparison: compact 6-rings + vector X / check icons -->
-  <g stroke="#1d3a46" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M206 48 L224 38 L242 48 L242 68 L224 78 L206 68 Z"/>
-    <path d="M242 48 L254 41"/><path d="M224 78 L224 94" stroke-dasharray="3 3"/>
-    <path d="M206 48 L194 41" stroke="#a54b36" stroke-width="2.6"/>
-    <path d="M206 142 L224 132 L242 142 L242 162 L224 172 L206 162 Z"/>
-    <path d="M242 142 L254 135"/><path d="M224 172 L224 188" stroke-dasharray="3 3"/>
-    <path d="M206 142 L194 135" stroke="#07625b" stroke-width="2.6"/>
-  </g>
-  <line x1="186" y1="108" x2="326" y2="108" stroke="#dfe8ec" stroke-width="1.2" stroke-dasharray="4 4"/>
-  <circle cx="292" cy="52" r="13" fill="#fae7df" stroke="#d99a86" stroke-width="1.5"/>
-  <path d="M287 47 L297 57 M297 47 L287 57" stroke="#a54b36" stroke-width="2.2" stroke-linecap="round"/>
-  <text x="292" y="83" font-size="11.5" fill="#a54b36" font-weight="700" text-anchor="middle">手性翻转</text>
-  <circle cx="292" cy="146" r="13" fill="#dff2ec" stroke="#8ecabd" stroke-width="1.5"/>
-  <path d="M286.5 146 L290.5 150 L298 141.5" stroke="#07625b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="292" y="177" font-size="11.5" fill="#07625b" font-weight="700" text-anchor="middle">零翻转保真</text>
-</svg></div>
-          <div class="p14-pts">
-            <div class="p14-pt"><i></i><span>面向复杂分子改进流匹配生成基座</span></div>
-            <div class="p14-pt"><i></i><span>引入 SO(3) 约束，杜绝骨架手性翻转</span></div>
-          </div>
-          <div class="p14-feed"><span class="lb">反哺</span>独立 AI 方法论文 · 替代传统构象遍历 → RPH-C L4</div>
-        </div>
-
-        <div class="p14-card k2">
-          <div class="p14-hd"><span class="num">02</span><h3>PES2TS</h3><span class="pill">过渡态层 · 赋能 L3</span></div>
-          <div class="p14-tag">势能面驱动的过渡态精准预测</div>
-          <div class="p14-fig"><svg viewBox="0 0 340 210" fill="none" aria-hidden="true">
-  <defs>
-    <marker id="p14-arr" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto"><path d="M0 1L8 4.5L0 8Z" fill="#0f766e"/></marker>
-    <marker id="p14-garr" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 1L6 3.5L0 6Z" fill="#94a3b8"/></marker>
-  </defs>
-  <rect x="14" y="18" width="138" height="30" rx="8" fill="#e4f4f1" stroke="#9fd3c7" stroke-width="1.4"/>
-  <text x="83" y="37" font-size="11" fill="#075c54" font-weight="750" text-anchor="middle">反应物 / 产物端点</text>
-  <rect x="14" y="58" width="138" height="30" rx="8" fill="#eef6f5" stroke="#b9d9d2" stroke-width="1.4"/>
-  <text x="83" y="77" font-size="11" fill="#095d56" font-weight="750" text-anchor="middle">低成本 xTB 特征</text>
-  <!-- Clearer dashed wandering blind search (skipped) -->
-  <path d="M22 166 C 40 146, 52 118, 72 126 C 92 134, 106 106, 128 112 C 144 116, 158 100, 174 102" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#p14-garr)"/>
-  <text x="82" y="189" font-size="11" fill="#64748b" font-weight="700" text-anchor="middle">盲搜轨迹（跳过）</text>
-  <!-- PES profile -->
-  <line x1="152" y1="170" x2="326" y2="170" stroke="#9db3b8" stroke-width="1.5"/>
-  <path d="M158 160 C 186 160, 200 72, 226 72 C 252 72, 268 158, 322 162" stroke="#0f766e" stroke-width="3" fill="none"/>
-  <circle cx="226" cy="72" r="13" fill="rgba(15,118,110,0.16)"/>
-  <circle cx="226" cy="72" r="7" fill="#0f766e"/>
-  <path d="M156 73 H207" fill="none" stroke="#0f766e" stroke-width="2.5" marker-end="url(#p14-arr)"/>
-  <line x1="250" y1="50" x2="236" y2="62" stroke="#8ecabd" stroke-width="1.4"/>
-  <rect x="238" y="20" width="88" height="28" rx="14" fill="#e4f4f1" stroke="#8ecabd" stroke-width="1.4"/>
-  <text x="282" y="38.5" font-size="11.5" fill="#075c54" font-weight="800" text-anchor="middle">★ TS 初猜</text>
-  <text x="239" y="189" font-size="11" fill="#4a6570" font-weight="700" text-anchor="middle">反应坐标</text>
-</svg></div>
-          <div class="p14-pts">
-            <div class="p14-pt"><i></i><span>融合端点特征与低成本 xTB 势能面</span></div>
-            <div class="p14-pt"><i></i><span>缩小鞍点搜索空间，加速 TS 收敛</span></div>
-          </div>
-          <div class="p14-feed"><span class="lb">反哺</span>独立计算化学算法 · 提升 TS 自动命中率 → RPH-C L3</div>
-        </div>
-
-        <div class="p14-card k3">
-          <div class="p14-hd"><span class="num">03</span><h3>CCCP</h3><span class="pill">算子底座 · 赋能全链路</span></div>
-          <div class="p14-tag">计算化学流程的标准化算子化</div>
-          <div class="p14-fig"><svg viewBox="0 0 340 210" fill="none" aria-hidden="true">
-  <defs>
-    <marker id="p14-updn" markerWidth="7" markerHeight="7" refX="4.5" refY="3.5" orient="auto"><path d="M0.5 0.8L6.5 3.5L0.5 6.2Z" fill="#0f172a"/></marker>
-  </defs>
-  <!-- Top layer -->
-  <rect x="36" y="12" width="268" height="32" rx="9" fill="#e9eef3" stroke="#b6c3cf" stroke-width="1.5"/>
-  <text x="170" y="32.5" font-size="12" fill="#0f172a" font-weight="800" text-anchor="middle">AI 模型 / Agent 调用</text>
-  <!-- Centered bidirectional connector with capsule badge -->
-  <line x1="170" y1="54" x2="170" y2="48" stroke="#0f172a" stroke-width="2" marker-end="url(#p14-updn)"/>
-  <line x1="170" y1="80" x2="170" y2="87" stroke="#0f172a" stroke-width="2" marker-end="url(#p14-updn)"/>
-  <rect x="114" y="55" width="112" height="24" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="1.3"/>
-  <text x="170" y="71" font-size="11" fill="#334155" font-weight="750" text-anchor="middle">统一算子接口</text>
-  <!-- Middle: 3 strictly equal-width operator blocks -->
-  <rect x="16" y="92" width="96" height="36" rx="9" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
-  <text x="64" y="114.5" font-size="12" fill="#0f172a" font-weight="800" text-anchor="middle">采样算子</text>
-  <rect x="122" y="92" width="96" height="36" rx="9" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
-  <text x="170" y="114.5" font-size="12" fill="#0f172a" font-weight="800" text-anchor="middle">TS 算子</text>
-  <rect x="228" y="92" width="96" height="36" rx="9" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
-  <text x="276" y="114.5" font-size="12" fill="#0f172a" font-weight="800" text-anchor="middle">IRC 验真</text>
-  <!-- Lower centered bidirectional arrows -->
-  <line x1="163" y1="133" x2="163" y2="156" stroke="#0f172a" stroke-width="2.2" marker-end="url(#p14-updn)"/>
-  <line x1="177" y1="158" x2="177" y2="135" stroke="#0f172a" stroke-width="2.2" marker-end="url(#p14-updn)"/>
-  <!-- Bottom solver layer -->
-  <rect x="24" y="164" width="292" height="32" rx="9" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
-  <text x="170" y="184.5" font-size="11.5" fill="#334155" font-weight="800" text-anchor="middle">xTB / ORCA / DFT 求解器（底层封装）</text>
-</svg></div>
-          <div class="p14-pts">
-            <div class="p14-pt"><i></i><span>零散脚本抽象为原子化可复用算子</span></div>
-            <div class="p14-pt"><i></i><span>统一 I/O 与验真门禁，支持规模调用</span></div>
-          </div>
-          <div class="p14-feed"><span class="lb">反哺</span>开源算子基础设施 · 支撑模型训练与闭环 → 全流程</div>
-        </div>
-      </div>
-
-      <div class="p14-collab">
-        <div class="p14-cl"><b>双方分工互补</b><span>我方：化学场景 · 物理数据 · 湿实验验真</span><span>郄老师组：生成模型架构 · 算法理论</span></div>
-        <div class="p14-cl"><b>成果独立出口</b><span>StereoFlow / PES2TS 独立产出 AI4Science 论文</span><span>CCCP 沉淀为长期复用开源算子库</span></div>
-        <div class="p14-cl"><b>主线无痛反哺</b><span>不占 [3+2] / Phorbol 研发进度</span><span>成熟后经 CCCP 接口热插拔接入 RPH-C</span></div>
-      </div>
-
+<section class="slide" id="p14" data-title="跨组协同：共建 AI4Science 底层引擎">
+  <header class="page-head"><div class="eyeline">跨组合作 · 联合 郄博宇课题组</div><h1 class="p14v-h1">跨组协同：共建 AI4Science 底层引擎</h1></header>
+  <div class="page-body"><div class="p14v">
+    <div class="p14v-tri">
+      <div class="p14v-card k1"><div class="p14v-hd"><span class="num">01</span><h3>StereoFlow</h3></div><div class="p14v-sub">保手性构象生成引擎</div><div class="p14v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 517 447" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p14v-b" markerWidth="14" markerHeight="14" refX="11.0" refY="7.0" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L13 7.0L1 12.5Z" fill="#1d4ed8"/></marker></defs><rect x="16" y="84" width="264" height="62" rx="12" fill="#e8effc" stroke="#9fb9e0" stroke-width="2"/><text x="148" y="122" font-size="25" fill="#1d4ed8" font-weight="750" text-anchor="middle">NVIDIA 流匹配基座</text><rect x="16" y="160" width="264" height="62" rx="12" fill="#c7d8f6" stroke="#7ea1dd" stroke-width="2"/><text x="148" y="198" font-size="26" fill="#1e3a8a" font-weight="750" text-anchor="middle">+ SO(3) 手性约束</text><line x1="148" y1="226" x2="148" y2="266" stroke="#1d4ed8" stroke-width="4" stroke-linecap="round" marker-end="url(#p14v-b)"/><rect x="16" y="280" width="264" height="62" rx="12" fill="#1d4ed8"/><text x="148" y="319" font-size="28" fill="#ffffff" font-weight="800" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">StereoFlow</text><g stroke="#1d3a46" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M326.8 98 L376 76 L425.2 98 L425.2 142 L376 164 L326.8 142 Z"/><path d="M425.2 98 L442 81.4"/><path d="M376 164 L376 197.6" stroke-dasharray="4 4"/><path d="M326.8 98 L310 81.4"/></g><circle cx="486" cy="120" r="22" fill="#fae7df" stroke="#d99a86" stroke-width="2.5"/><path d="M477.5 111.5 L494.5 128.5 M494.5 111.5 L477.5 128.5" stroke="#a54b36" stroke-width="3.6" stroke-linecap="round"/><text x="376" y="226" font-size="24" fill="#a54b36" font-weight="700" text-anchor="middle">手性翻转</text><line x1="306" y1="250" x2="466" y2="250" stroke="#dfe8ec" stroke-width="2" stroke-dasharray="5 5"/><g stroke="#1d3a46" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M326.8 300 L376 278 L425.2 300 L425.2 344 L376 366 L326.8 344 Z"/><path d="M425.2 300 L442 283.4"/><path d="M376 366 L376 399.6" stroke-dasharray="4 4"/></g><path d="M326.8 300 L310 283.4" stroke="#07625b" stroke-width="4" stroke-linecap="round"/><circle cx="486" cy="322" r="22" fill="#dff2ec" stroke="#8ecabd" stroke-width="2.5"/><path d="M476.5 322 L482.5 328.5 L496 314.5" stroke="#07625b" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><text x="376" y="432" font-size="24" fill="#07625b" font-weight="700" text-anchor="middle">手性保真</text></svg></div><div class="p14v-core">面向复杂分子的高效保手性构象系综生成。</div><div class="p14v-feed">反哺 RPH-C L4｜构象采样</div></div>
+      <div class="p14v-card k2"><div class="p14v-hd"><span class="num">02</span><h3>PES2TS</h3></div><div class="p14v-sub">势能面驱动的过渡态搜索</div><div class="p14v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 517 447" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p14v-t" markerWidth="14" markerHeight="14" refX="11.0" refY="7.0" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L13 7.0L1 12.5Z" fill="#0f766e"/></marker><marker id="p14v-g" markerWidth="12" markerHeight="12" refX="9.0" refY="6.0" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L11 6.0L1 10.5Z" fill="#94a3b8"/></marker></defs><rect x="14" y="50" width="238" height="56" rx="12" fill="#e4f4f1" stroke="#9fd3c7" stroke-width="2"/><text x="133" y="87" font-size="26" fill="#075c54" font-weight="750" text-anchor="middle">反应物 / 产物端点</text><rect x="14" y="128" width="238" height="56" rx="12" fill="#eef6f5" stroke="#b9d9d2" stroke-width="2"/><text x="133" y="165" font-size="26" fill="#095d56" font-weight="750" text-anchor="middle">低成本 xTB 特征</text><path d="M40 312 C 74 280, 96 234, 138 250 C 180 266, 206 224, 250 234 C 272 239, 292 226, 310 230" fill="none" stroke="#94a3b8" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#p14v-g)"/><text x="150" y="424" font-size="24" fill="#64748b" font-weight="700" text-anchor="middle">盲搜轨迹（跳过）</text><line x1="40" y1="380" x2="505" y2="380" stroke="#9db3b8" stroke-width="2.5"/><path d="M48 368 C 150 368, 215 184, 352 184 C 452 184, 452 372, 500 374" stroke="#0f766e" stroke-width="5" fill="none"/><circle cx="352" cy="184" r="26" fill="rgba(15,118,110,0.16)"/><circle cx="352" cy="184" r="13" fill="#0f766e"/><line x1="256" y1="156" x2="316" y2="176" stroke="#0f766e" stroke-width="4" stroke-linecap="round" marker-end="url(#p14v-t)"/><line x1="430" y1="134" x2="378" y2="163" stroke="#8ecabd" stroke-width="2.5"/><rect x="386" y="90" width="120" height="46" rx="23" fill="#e4f4f1" stroke="#8ecabd" stroke-width="2.5"/><text x="446" y="121" font-size="26" fill="#075c54" font-weight="800" text-anchor="middle">★ TS 初猜</text><text x="440" y="424" font-size="24" fill="#4a6570" font-weight="700" text-anchor="middle">反应坐标</text></svg></div><div class="p14v-core">融合物理特征，缩小 TS 搜索空间。</div><div class="p14v-feed">反哺 RPH-C L3｜过渡态搜索</div></div>
+      <div class="p14v-card k3"><div class="p14v-hd"><span class="num">03</span><h3>CCCP</h3></div><div class="p14v-sub">标准化计算化学算子库</div><div class="p14v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 517 447" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p14v-ud" markerWidth="12" markerHeight="12" refX="9.0" refY="6.0" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L11 6.0L1 10.5Z" fill="#0f172a"/></marker></defs><rect x="60" y="34" width="397" height="62" rx="12" fill="#e9eef3" stroke="#b6c3cf" stroke-width="2"/><text x="258.5" y="73" font-size="27" fill="#0f172a" font-weight="800" text-anchor="middle">AI 模型 / Agent 调用</text><line x1="258.5" y1="128" x2="258.5" y2="108" stroke="#0f172a" stroke-width="3" marker-end="url(#p14v-ud)"/><line x1="258.5" y1="178" x2="258.5" y2="192" stroke="#0f172a" stroke-width="3" marker-end="url(#p14v-ud)"/><rect x="166" y="128" width="185" height="50" rx="25" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/><text x="258.5" y="161" font-size="26" fill="#334155" font-weight="750" text-anchor="middle">统一算子接口</text><rect x="19.5" y="204" width="150" height="66" rx="12" fill="#ffffff" stroke="#0f172a" stroke-width="2.4"/><text x="94.5" y="246" font-size="27" fill="#0f172a" font-weight="800" text-anchor="middle">采样算子</text><rect x="183.5" y="204" width="150" height="66" rx="12" fill="#ffffff" stroke="#0f172a" stroke-width="2.4"/><text x="258.5" y="246" font-size="27" fill="#0f172a" font-weight="800" text-anchor="middle">TS 算子</text><rect x="347.5" y="204" width="150" height="66" rx="12" fill="#ffffff" stroke="#0f172a" stroke-width="2.4"/><text x="422.5" y="246" font-size="27" fill="#0f172a" font-weight="800" text-anchor="middle">IRC 验真</text><line x1="249" y1="272" x2="249" y2="326" stroke="#0f172a" stroke-width="3" marker-end="url(#p14v-ud)"/><line x1="268" y1="326" x2="268" y2="272" stroke="#0f172a" stroke-width="3" marker-end="url(#p14v-ud)"/><rect x="10" y="334" width="497" height="62" rx="12" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/><text x="258.5" y="373" font-size="25" fill="#334155" font-weight="800" text-anchor="middle">xTB / ORCA / DFT 求解器（底层封装）</text></svg></div><div class="p14v-core">统一算子契约，实现计算能力的模块化复用。</div><div class="p14v-feed">支撑 RPH-C 全计算链路</div></div>
     </div>
-    <div class="take take-badge"><span class="take-tag">协同价值</span><span class="take-txt">边界清晰、独立产出，通过<em class="hl-good tight-r">标准化算子</em>无缝反哺全合成主线。</span></div>
-  </div>
+    <div class="p14v-coop"><div><b>优势互补</b><span>化学问题 × AI 算法</span></div><div><b>独立产出</b><span>方法学论文 + 开源算子</span></div><div><b>主线反哺</b><span>成熟模块接入 RPH-C</span></div></div>
+    <div class="p14v-concl">独立算法创新 <i>→</i> 标准化计算算子 <i>→</i> 反哺全合成研究</div>
+  </div></div>
   <footer class="page-footer"><div>PES2TS 与 StereoFlow（原 AvgFlow）均为 CCCP 子项目 · 架构与试点设计方案</div><b>14/15</b></footer>
-  <div class="notes">这一页讲跨组合作的定位，与前面 RPH 主线拉开层次：前面讲解决有机合成问题，这里讲跨组沉淀 AI4Science 底层方法与设施。三个项目边界清晰：StereoFlow 面向复杂分子改进英伟达流匹配构象生成基座并引入 SO(3) 手性约束，解决手性翻转痛点，独立成文并反哺 RPH-C L4 采样；PES2TS 锁定预定成键原子，用端点与成键约束把过渡态初猜提到目标附近，独立成计算化学算法论文并反哺 RPH-C L3 寻优；CCCP 把零散脚本抽象为原子化算子，统一输入输出与物理验真门禁，沉淀为开源基础设施。分工上我方提供复杂合成体系定义、高质量物理数据与化学验真，郄博宇老师课题组攻坚生成模型架构与算法理论。要提醒：历史单 seed 的 43/49、0.824 属于 selection-exposed 历史口径，不作为成功率或加速比。汇报结束可停在这一页展开合作价值、分工边界与论文产出的讨论。</div>
+  <div class="notes">这一页作为倒数第二页，只说明一件事：在保证 Phorbol 与 [3+2] 主线进度的同时，我们从真实化学问题中衍生出两项具有独立研究价值的 AI4Science 算法方向（StereoFlow、PES2TS），以及一套可长期复用的计算化学基础设施（CCCP）。三者定位不同，不要平级讲成三个 AI 模型：StereoFlow 是构象生成算法，服务 RPH-C L4 构象采样；PES2TS 是过渡态搜索算法，服务 RPH-C L3 过渡态搜索；CCCP 是独立的计算基础设施，同时承载 StereoFlow 与 PES2TS 的后续集成，支撑 RPH-C 全计算链路（与 ACP 设计文档《RPH_ACP_CCCP_Development_Boundaries_2026-12-05》§3.3“CCCP：独立计算与验证内核”的定位一致）。技术细节口头补充：StereoFlow 面向复杂分子改进英伟达流匹配构象生成基座并引入 SO(3) 手性约束，针对手性翻转痛点；图中“手性保真”是设计目标，目前没有 benchmark 证明零翻转，SO(3) 等变性本身也不保证全流程手性不变，不要讲成已验证结果。PES2TS 锁定预定成键原子，融合反应物/产物端点特征与低成本 xTB 势能面，把过渡态初猜提到目标附近以缩小搜索空间；具体命中率与加速比留给后续 benchmark。CCCP 把零散脚本抽象为原子化可复用算子，统一输入输出与物理验真门禁，底层封装 xTB / ORCA / DFT 求解器。合作分工（口头讲）：我方提供化学问题、物理数据与实验验证，郄博宇老师课题组提供生成模型架构与算法理论支持；StereoFlow 与 PES2TS 独立产出 AI4Science 方法学论文，CCCP 沉淀为开源算子库；这些工作不占 [3+2] / Phorbol 研发进度，成熟后经 CCCP 接口热插拔接入 RPH-C。PES2TS 与 StereoFlow（原 AvgFlow）均为 CCCP 子项目，目前是架构与试点设计方案。历史单 seed 的 43/49、0.824 属于 selection-exposed 历史口径，不作为成功率或加速比；本页不含任何性能指标。</div>
 </section>
 <section class="slide closing dark" id="p15" data-title="全流程自动化的机理驱动化学机器学习" data-plain="1">
       <div class="close-grid"><div class="close-lead">
