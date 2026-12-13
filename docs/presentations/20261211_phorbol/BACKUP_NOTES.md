@@ -5,7 +5,7 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
 
 ## What is here
 
-- 73 files copied byte-exact from
+- 76 files copied byte-exact from
   `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
   (`.gitattributes` forces `* -text`, so hashes survive a round trip).
 - `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
@@ -29,6 +29,12 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
   no text collisions, one-line "选型逻辑" per stage, "强物理先验" label, total-yield coupling formula
   in the lock panel; `index2.pdf` re-exported, `manifest.sha256` refreshed,
   `assets/literature/slide12_render_1920x1080.png` replaced, `_p12_rebuild.py` added (record only).
+- 2026-12-13 fifth push: slides P13 (closed-loop return band, card 04 vector icon, 3-tier scarcity
+  funnel + `#phorbol-chemdraw-slot` placeholder frame, aligned bottom target strip) and P14 (fixed
+  `鄄`→`郄` everywhere including speaker notes, redrew 3 SVGs with zero text collisions, 3-column
+  aligned collaboration cards, trimmed bullets/takeaway/footer); `index2.pdf` re-exported,
+  `manifest.sha256` refreshed, `slide13` & `slide14` renders updated, `_p13_rebuild_v2.py` and
+  `_p14_rebuild.py` added (record only).
 
 ## Deliberately not uploaded (repository is public)
 
