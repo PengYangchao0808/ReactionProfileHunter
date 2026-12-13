@@ -5,7 +5,7 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
 
 ## What is here
 
-- 71 files copied byte-exact from
+- 72 files copied byte-exact from
   `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
   (`.gitattributes` forces `* -text`, so hashes survive a round trip).
 - `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
@@ -21,6 +21,10 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
   `index2.pdf` re-exported, `manifest.sha256` refreshed,
   `assets/literature/slide07_render_1920x1080.png` added. `_p7_rebuild.py` is the one-shot patch
   that was applied (record only; it asserts the pre-edit structure).
+- 2026-12-13 third push: slide P11 (RPH-F feature engine) de-duplicated (no card sub-headings or
+  theory-source rows, 2x2 keyword grid, one-line computational source, one-line interface chain,
+  PCCP 2020 added to the footer); `index2.pdf` re-exported, `manifest.sha256` refreshed,
+  `assets/literature/slide11_render_1920x1080.png` replaced, `_p11_rebuild.py` added (record only).
 
 ## Deliberately not uploaded (repository is public)
 
