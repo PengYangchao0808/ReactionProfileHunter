@@ -1,0 +1,391 @@
+{
+ "_meta": {
+  "generated": "2026-12-13",
+  "purpose": "P13 v3 figures (real data only)"
+ },
+ "lit": {
+  "summary_rows": 10033,
+  "unique_doi": 9928,
+  "unique_doi_blank_rows": 105,
+  "confirmed_rows": 585,
+  "confirmed_unique_doi": 578,
+  "archived": 93,
+  "groups": {
+   "review": 21,
+   "method": 42,
+   "total_synthesis": 21,
+   "mechanism": 9
+  },
+  "group_pct": {
+   "review": 22.6,
+   "method": 45.2,
+   "total_synthesis": 22.6,
+   "mechanism": 9.7
+  }
+ },
+ "energetics": {
+  "level": "r2SCAN-3c // B97-3c（气相电子能，kcal/mol）",
+  "rows": {
+   "row039": {
+    "dE_ddagger_r2scan": 30.47,
+    "dE_rxn_r2scan": -24.01,
+    "l3_dE_ddagger": 30.85,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row051": {
+    "dE_ddagger_r2scan": 39.49,
+    "dE_rxn_r2scan": -16.94,
+    "l3_dE_ddagger": 38.13,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row_003": {
+    "dE_ddagger_r2scan": 15.28,
+    "dE_rxn_r2scan": -16.76,
+    "l3_dE_ddagger": 14.63,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row_006": {
+    "dE_ddagger_r2scan": 25.41,
+    "dE_rxn_r2scan": -9.51,
+    "l3_dE_ddagger": 25.26,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row_013": {
+    "dE_ddagger_r2scan": 5.91,
+    "dE_rxn_r2scan": -13.13,
+    "l3_dE_ddagger": 31.03,
+    "l2_geometry_ok": false,
+    "l3_geometry_ok": true
+   },
+   "row_027": {
+    "dE_ddagger_r2scan": 9.26,
+    "dE_rxn_r2scan": -33.06,
+    "l3_dE_ddagger": 8.22,
+    "l2_geometry_ok": false,
+    "l3_geometry_ok": true
+   },
+   "row_032": {
+    "dE_ddagger_r2scan": 18.9,
+    "dE_rxn_r2scan": -11.94,
+    "l3_dE_ddagger": 18.7,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row_034": {
+    "dE_ddagger_r2scan": 24.72,
+    "dE_rxn_r2scan": -10.54,
+    "l3_dE_ddagger": 22.88,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   },
+   "row_035": {
+    "dE_ddagger_r2scan": 26.29,
+    "dE_rxn_r2scan": -14.27,
+    "l3_dE_ddagger": 174.76,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": false
+   },
+   "row_036": {
+    "dE_ddagger_r2scan": 13.64,
+    "dE_rxn_r2scan": -29.15,
+    "l3_dE_ddagger": 14.13,
+    "l2_geometry_ok": true,
+    "l3_geometry_ok": true
+   }
+  },
+  "profile_rows": [
+   "row039",
+   "row051",
+   "row_003",
+   "row_006",
+   "row_032",
+   "row_034",
+   "row_035",
+   "row_036"
+  ],
+  "parity_rows": [
+   "row039",
+   "row051",
+   "row_003",
+   "row_006",
+   "row_032",
+   "row_034",
+   "row_036"
+  ],
+  "parity_mad": 0.72,
+  "parity_max_abs": 1.84,
+  "barrier_range": [
+   13.64,
+   39.49
+  ],
+  "rxn_range": [
+   -29.15,
+   -9.51
+  ]
+ },
+ "dataset": {
+  "xlsx_used_rows": 50,
+  "parsed_records_with_substrate": 17,
+  "valid_unique_products": 16,
+  "products": [
+   {
+    "no": 1,
+    "doi": "https://doi.org/10.1039/b800840j",
+    "product_smiles": "COC(C=C1)=CC=C1COCC[C@H]2[C@H]3CCC[C@]43N([C@H](C5=CC=CC=C5)CO4)O2",
+    "heavy": 29,
+    "rings": [
+     5,
+     5,
+     5,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 2,
+    "doi": "https://doi.org/10.1021/jacs.5b04686",
+    "product_smiles": "O=C(C)[C@]12[C@]([H])(C3)C(C(OC)=O)=C4NC5=C([C@]4(CC6C2)[C@@]3([H])N6O1)C=CC=C5C=C(C(C)=O)[C@]([H])(C1)C(C(OC)=O)=C2NC3=C([C@]24C1=[N+]([O-])CC4)C=CC=C3",
+    "heavy": 52,
+    "rings": [
+     5,
+     5,
+     5,
+     5,
+     5,
+     6,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 3,
+    "doi": "https://doi.org/10.1002/asia.201501143",
+    "product_smiles": "[H][C@](C[C@@H]1O2)(C(C=C3)=CC(OC)=C3OC)[N@@]2[C@@](C1)([H])CCCC4OCCCO4",
+    "heavy": 26,
+    "rings": [
+     5,
+     5,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 4,
+    "doi": "https://doi.org/10.1002/anie.201706273",
+    "product_smiles": "O[C@]1(C2)[C@H]3[N@]4OC5C2O[C@@H]1[C@H]5[C@H]4CC3",
+    "heavy": 14,
+    "rings": [
+     5,
+     5,
+     5,
+     5,
+     6
+    ]
+   },
+   {
+    "no": 10,
+    "doi": "10.1021/jacs.6b13401",
+    "product_smiles": "[H][C@@]12CC[N@](O2)CCCC3(C4(OCCO4)C5)[C@@]16CC5C[C@H]3CC6=O",
+    "heavy": 23,
+    "rings": [
+     5,
+     5,
+     5,
+     6,
+     6,
+     6,
+     8
+    ]
+   },
+   {
+    "no": 24,
+    "doi": "10.1021/acs.orglett.7b03092",
+    "product_smiles": "OC[C@@]1(ON([C@@H](C2=CC=CC=C2)COC3=O)[C@@]3([H])C1)CC4([H])OC[C@@H](OC(C)(C)O5)[C@@H]5[C@@H]4OCC6=CC=CC=C6",
+    "heavy": 38,
+    "rings": [
+     5,
+     5,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 29,
+    "doi": "10.1021/acs.orglett.9b01184",
+    "product_smiles": "[H][C@@]1(CCC[C@@]2([H])CCCC[C@](C(OCC)=O)(O3)[C@@]21C)N3CC4=CC=CC=C4",
+    "heavy": 26,
+    "rings": [
+     5,
+     6,
+     6,
+     7
+    ]
+   },
+   {
+    "no": 30,
+    "doi": "",
+    "product_smiles": "[H][C@]1(N(CC(Br)=C)O[C@@H]2C(OCC)=O)[C@]2(C)CC3(SCCCS3)CC1",
+    "heavy": 24,
+    "rings": [
+     5,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 32,
+    "doi": "https://doi.org/10.1021/jacs.0c04914",
+    "product_smiles": "OC[C@@H](CC1(C)OCCO1)[C@]2([H])N3O[C@H](OCC)C[C@@]3([H])C[C@@H](C)C2",
+    "heavy": 23,
+    "rings": [
+     5,
+     5,
+     6
+    ]
+   },
+   {
+    "no": 33,
+    "doi": "https://doi.org/10.1021/acs.orglett.0c00961",
+    "product_smiles": "[H][C@]1(CC2=O)[C@@]3([C@@]24[C@@H](NO[C@@H]4CCOS(C)(=O)=O)CC3)C=CCC1",
+    "heavy": 23,
+    "rings": [
+     5,
+     5,
+     5,
+     6
+    ]
+   },
+   {
+    "no": 34,
+    "doi": "https://doi.org/10.1021/acs.orglett.0c00905",
+    "product_smiles": "[H][C@](C1=O)(ON([C@@]2(C3)[H])C)[C@]2([H])[C@@]4(CC1)CC(OC5=C4C3=CC=C5OC)=O",
+    "heavy": 24,
+    "rings": [
+     5,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 35,
+    "doi": "https://doi.org/10.1016/j.tet.2020.131913",
+    "product_smiles": "O[C@H]1C[C@@H]2[C@@H](N(C)OC2)[C@H](OC(C)(C)O3)[C@@]13CCCC",
+    "heavy": 20,
+    "rings": [
+     5,
+     5,
+     6
+    ]
+   },
+   {
+    "no": 36,
+    "doi": "https://doi.org/10.1021/jacs.3c00884",
+    "product_smiles": "COC(C(OC)=C12)=CC=C2CC[C@@]3(N(OC4)CC5)[C@]51CC[C@]34C(OC)=O",
+    "heavy": 26,
+    "rings": [
+     5,
+     5,
+     5,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 46,
+    "doi": "https://doi.org/10.1021/jacs.4c02086",
+    "product_smiles": "C=C([C@]12[C@](CC[C@@]3(CO[C@@H](C4=CC=CC=C4)OC3)C2)([H])N5OC1)C6=C5C=CC=C6",
+    "heavy": 28,
+    "rings": [
+     5,
+     6,
+     6,
+     6,
+     6,
+     6
+    ]
+   },
+   {
+    "no": 47,
+    "doi": "doi.org/10.1002/anie.202508062",
+    "product_smiles": "[H][C@@]12[C@@]3(CCCOCC4=CC=CC=C4)CC[C@@H]1[C@H](C)CN2OC3",
+    "heavy": 22,
+    "rings": [
+     5,
+     5,
+     5,
+     6
+    ]
+   },
+   {
+    "no": null,
+    "doi": "",
+    "product_smiles": "C#CCC[C@@]1([C@]2(CC)CC3)[C@@]4([H])CCC[C@H](C[N@@]2O4)[C@@]13COCC5=CC=CC=C5",
+    "heavy": 28,
+    "rings": [
+     5,
+     5,
+     6,
+     6,
+     7
+    ]
+   }
+  ],
+  "page_number_note": "页面“50”沿用 build_rph_p_real_dataset.py 的 50 行口径（SOURCES_P13.md §1），此处 len(data)-2=50 与之一致"
+ },
+ "phorbol": {
+  "source": "assets/literature/phorbol_5763_skeleton.svg",
+  "ring_sizes": [
+   3,
+   5,
+   6,
+   7
+  ],
+  "ring_A_atoms": [
+   10,
+   11,
+   12,
+   13,
+   15
+  ],
+  "ring_B_atoms": [
+   8,
+   9,
+   10,
+   15,
+   16,
+   17,
+   18
+  ],
+  "bond_classes": {
+   "A": [
+    10,
+    11,
+    12,
+    14
+   ],
+   "B": [
+    8,
+    9,
+    15,
+    16,
+    17,
+    27
+   ],
+   "shared": [
+    28
+   ]
+  },
+  "n_bond_classes": 32,
+  "note": "骨架为项目既有 RDKit 结构；环系经脚本复核为 5/7/6/3"
+ }
+}
