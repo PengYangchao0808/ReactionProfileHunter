@@ -584,8 +584,8 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .p12-fig svg {display:block;width:100%;height:100%}
 .p12-rxn {flex:none;font-size:19px;font-weight:700;color:#2b4752;line-height:1.3;margin:8px 0 0;white-space:nowrap}
 .p12-rxn .arr {color:var(--c);font-weight:800;margin:0 4px}
-.p12-why {flex:none;font-size:19px;color:#334155;line-height:1.45;margin-top:6px}
-.p12-why b {color:var(--ink);font-weight:750}
+.p12-why {flex:none;font-size:18px;color:#334155;line-height:1.3;margin-top:8px;white-space:nowrap}
+.p12-why b {color:var(--deep);font-weight:800}
 .p12-out {flex:none;margin-top:10px;padding-top:10px;border-top:1px solid #e9eff1;font-size:20px;font-weight:800;color:var(--deep);text-align:center;letter-spacing:.01em}
 .p12-out i {font-style:italic;font-family:"Cambria Math",Cambria,Georgia,serif}
 /* lock-parameter strip */
@@ -593,7 +593,8 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .p12-lock-hd {display:flex;align-items:center;gap:14px;margin-bottom:12px}
 .p12-lock-hd .n {flex:none;width:30px;height:30px;border-radius:50%;background:var(--teal-ink);color:#fff;font:700 16px/30px Arial,sans-serif;text-align:center}
 .p12-lock-hd h3 {font-size:24px;font-weight:800;color:var(--ink)}
-.p12-lock-hd span {margin-left:auto;font-size:18px;color:var(--sub);font-weight:650}
+.p12-lock-hd .p12-eq {margin-left:auto;flex:none;font-size:21px;font-weight:800;color:var(--teal-ink);background:#eaf6f3;border:1px solid #bfe2db;border-radius:9px;padding:5px 14px;white-space:nowrap}
+.p12-eq i {font-style:italic;font-family:"Cambria Math",Cambria,Georgia,serif}
 .p12-grid {display:grid;grid-template-columns:176px 30fr 40fr 30fr;column-gap:16px;row-gap:9px;align-items:stretch}
 .p12-lbl {display:flex;align-items:center;font-size:19px;font-weight:800;color:var(--ink);background:#F3F6F8;border:1px solid #dde6ea;border-radius:9px;padding:0 14px;line-height:1.2;white-space:nowrap}
 .p12-cell {position:relative;border-radius:9px}
@@ -2959,87 +2960,89 @@ Q 204.4 140.6, 206.4 140.6
         <div class="p12-sc s1">
           <div class="p12-sc-hd"><span class="b">Stage 1</span><h3>偶极子活化</h3></div>
           <div class="p12-algo"><span class="pill">轻量 GBDT / 浅层 MLP + Sigmoid 门控</span><span class="why-tag">条件非线性</span></div>
-          <div class="p12-fig"><svg viewBox="0 10 260 140" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
+          <div class="p12-fig"><svg viewBox="0 0 304 157" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
 <defs><marker id="p12-a1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L7 4L0 7Z" fill="#2563eb"/></marker></defs>
-<rect x="6" y="16" width="62" height="118" rx="9" fill="#EEF3FD" stroke="#2563eb" stroke-width="1.6"/>
-<text x="37" y="36" font-size="11.5" font-weight="800" fill="#1d4ed8" text-anchor="middle">输入</text>
-<circle cx="37" cy="56" r="7" fill="#2563eb"/><text x="49" y="60" font-size="10.5" font-weight="700" fill="#1e293b">F1 / F2</text>
-<circle cx="37" cy="80" r="7" fill="#2563eb"/><text x="49" y="84" font-size="10.5" font-weight="700" fill="#1e293b">碱</text>
-<circle cx="37" cy="104" r="7" fill="#2563eb"/><text x="49" y="108" font-size="10.5" font-weight="700" fill="#1e293b">氧化剂</text>
-<circle cx="37" cy="125" r="7" fill="#2563eb"/><text x="49" y="129" font-size="10.5" font-weight="700" fill="#1e293b">温度</text>
-<g stroke="#2563eb" stroke-width="1.6" opacity=".65"><path d="M44 56 L96 58"/><path d="M44 56 L96 86"/><path d="M44 80 L96 58"/><path d="M44 80 L96 86"/><path d="M44 104 L96 58"/><path d="M44 104 L96 86"/><path d="M44 125 L96 86"/></g>
-<circle cx="103" cy="58" r="8" fill="#fff" stroke="#2563eb" stroke-width="2.4"/><circle cx="103" cy="86" r="8" fill="#fff" stroke="#2563eb" stroke-width="2.4"/>
-<g stroke="#2563eb" stroke-width="1.6" opacity=".65"><path d="M111 58 L150 70"/><path d="M111 86 L150 76"/></g>
-<circle cx="157" cy="73" r="8" fill="#fff" stroke="#2563eb" stroke-width="2.4"/>
-<path d="M165 73 H186" stroke="#2563eb" stroke-width="2" marker-end="url(#p12-a1)"/>
-<rect x="192" y="28" width="62" height="96" rx="9" fill="#fff" stroke="#2563eb" stroke-width="1.6"/>
-<text x="223" y="44" font-size="10.5" font-weight="800" fill="#1d4ed8" text-anchor="middle">Sigmoid 门控</text>
-<line x1="200" y1="46" x2="200" y2="116" stroke="#9db3b8" stroke-width="1.2"/>
-<line x1="200" y1="116" x2="246" y2="116" stroke="#9db3b8" stroke-width="1.2"/>
-<text x="196" y="54" font-size="9.5" font-weight="800" fill="#1d4ed8" text-anchor="end">1</text>
-<text x="196" y="118" font-size="9.5" font-weight="800" fill="#1d4ed8" text-anchor="end">0</text>
-<path d="M202 114 C 216 114, 220 50, 244 50" fill="none" stroke="#2563eb" stroke-width="2.8" stroke-linecap="round"/>
-<text x="223" y="140" font-size="10.5" font-weight="800" fill="#1d4ed8" text-anchor="middle">输出 ∈ (0, 1]</text>
-<text x="130" y="146" font-size="10.5" font-weight="700" fill="#475569" text-anchor="middle">浅层非线性</text>
+<text x="13" y="26" font-size="10" font-weight="800" fill="#1d4ed8">输入</text>
+<text x="70" y="55" font-size="11" font-weight="700" fill="#1e293b" text-anchor="end">F1–F2</text>
+<text x="70" y="81" font-size="11" font-weight="700" fill="#1e293b" text-anchor="end">碱/氧化剂</text>
+<text x="70" y="107" font-size="11" font-weight="700" fill="#1e293b" text-anchor="end">温度</text>
+<g stroke="#2563eb" stroke-width="1.5" opacity=".55" fill="none"><path d="M84 51 L133 61"/><path d="M84 51 L133 93"/><path d="M84 77 L133 61"/><path d="M84 77 L133 93"/><path d="M84 103 L133 61"/><path d="M84 103 L133 93"/></g>
+<circle cx="78" cy="51" r="6" fill="#2563eb"/>
+<circle cx="78" cy="77" r="6" fill="#2563eb"/>
+<circle cx="78" cy="103" r="6" fill="#2563eb"/>
+<g stroke="#2563eb" stroke-width="1.5" opacity=".55" fill="none"><path d="M147 61 L189 77"/><path d="M147 93 L189 77"/></g>
+<circle cx="140" cy="61" r="7" fill="#fff" stroke="#2563eb" stroke-width="2.4"/>
+<circle cx="140" cy="93" r="7" fill="#fff" stroke="#2563eb" stroke-width="2.4"/>
+<circle cx="196" cy="77" r="7" fill="#fff" stroke="#2563eb" stroke-width="2.4"/>
+<path d="M203 77 H216" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#p12-a1)"/>
+<text x="256" y="24" font-size="10.5" font-weight="800" fill="#1d4ed8" text-anchor="middle">Sigmoid 门控</text>
+<rect x="223" y="32" width="66" height="90" rx="8" fill="#fff" stroke="#2563eb" stroke-width="1.6"/>
+<line x1="241.5" y1="40" x2="241.5" y2="113" stroke="#9db3b8" stroke-width="1.2"/>
+<line x1="241.5" y1="113" x2="285" y2="113" stroke="#9db3b8" stroke-width="1.2"/>
+<text x="236.5" y="47.5" font-size="9" font-weight="800" fill="#1d4ed8" text-anchor="end">1</text>
+<text x="236.5" y="115.5" font-size="9" font-weight="800" fill="#1d4ed8" text-anchor="end">0</text>
+<path d="M243.5 111 C 255.5 111, 259.5 50, 283.5 48" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round"/>
+<text x="256" y="138" font-size="10.5" font-weight="800" fill="#1d4ed8" text-anchor="middle">η<tspan dy="3" font-size="7.5">1</tspan><tspan dy="-3"> ∈ (0,1)</tspan></text>
 </svg></div>
           <div class="p12-rxn">Precursor <span class="arr">──▶</span> Dipole*</div>
-          <div class="p12-why"><b>为什么选它</b>：活化高度依赖碱 / 氧化剂 / 温度等离散非线性条件，轻量非线性模型吸收条件效应，有界门控防止越界外推。</div>
+          <div class="p12-why"><b>选型逻辑：</b>吸收离散条件非线性 · 有界门控防越界外推</div>
           <div class="p12-out">➜ 输出 <i>η</i><sub>1</sub>（活化效率）</div>
         </div>        <div class="p12-sc s2">
-          <div class="p12-sc-hd"><span class="b">Stage 2</span><h3>竞争成环<small>物理主力层</small></h3></div>
-          <div class="p12-algo"><span class="pill">GPR 高斯过程 / Ridge 残差 + 原生 σ</span><span class="why-tag">全页焦点</span></div>
-          <div class="p12-fig"><svg viewBox="0 4 360 142" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
+          <div class="p12-sc-hd"><span class="b">Stage 2</span><h3>竞争成环</h3></div>
+          <div class="p12-algo"><span class="pill">GPR 高斯过程 / Ridge 残差 + 原生 σ</span><span class="why-tag">强物理先验</span></div>
+          <div class="p12-fig"><svg viewBox="0 0 420 154" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
 <defs><marker id="p12-a2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L7 4L0 7Z" fill="#0f766e"/></marker></defs>
-<rect x="6" y="6" width="348" height="128" rx="8" fill="#F4FBF9"/>
-<line x1="28" y1="122" x2="348" y2="122" stroke="#9db3b8" stroke-width="1.4" marker-end="url(#p12-a2)"/>
-<line x1="28" y1="122" x2="28" y2="14" stroke="#9db3b8" stroke-width="1.4" marker-end="url(#p12-a2)"/>
-<text x="38" y="138" font-size="10.5" font-weight="700" fill="#475569">反应坐标</text>
-<text x="14" y="24" font-size="10.5" font-weight="700" fill="#475569">ΔG‡</text>
-<path d="M34 118 L330 28" stroke="#0f766e" stroke-width="2.2" stroke-dasharray="7 5"/>
-<text x="330" y="86" font-size="12.5" font-weight="800" fill="#0f766e" text-anchor="end">QM 物理基线</text>
-<path d="M34 120 C 70 100, 92 101, 118 87 C 144 74, 170 77, 196 60 C 222 47, 246 46, 270 40 C 292 34, 312 30, 330 28 L330 42 C 312 44, 292 48, 270 54 C 246 60, 222 62, 196 77 C 170 92, 144 90, 118 102 C 92 112, 70 109, 34 122 Z" fill="#0f766e" fill-opacity=".18"/>
-<path d="M34 120 C 70 100, 92 101, 118 87 C 144 74, 170 77, 196 60 C 222 47, 246 46, 270 40 C 292 34, 312 30, 330 28" fill="none" stroke="#0f766e" stroke-width="1" stroke-opacity=".55" stroke-dasharray="3 3"/>
-<path d="M34 116 C 70 104, 92 106, 118 94 C 144 82, 170 84, 196 68 C 222 54, 246 52, 270 46 C 292 40, 312 36, 330 34" fill="none" stroke="#0f766e" stroke-width="3"/>
-<text x="150" y="62" font-size="12.5" font-weight="800" fill="#0f766e" text-anchor="end">基线 + 残差 δ(F1–F4)</text>
-<g fill="#0f766e"><circle cx="60" cy="108" r="4"/><circle cx="112" cy="94" r="4"/><circle cx="170" cy="84" r="4"/><circle cx="222" cy="62" r="4"/></g>
-<g stroke="#0f766e" stroke-width="1.6"><line x1="60" y1="103" x2="60" y2="113"/><line x1="112" y1="89" x2="112" y2="99"/><line x1="170" y1="79" x2="170" y2="89"/><line x1="222" y1="57" x2="222" y2="67"/></g>
-<text x="60" y="100" font-size="10" font-weight="700" fill="#334155" text-anchor="middle">已知数据</text>
-<line x1="258" y1="14" x2="258" y2="122" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4 4"/>
-<text x="264" y="24" font-size="12.5" font-weight="800" fill="#b45309">外推预警 σ↑</text>
+<rect x="6" y="6" width="408" height="142" rx="8" fill="#F4FBF9"/>
+<path d="M50 109 L56.14 107.43 L62.29 105.87 L68.43 104.33 L74.57 102.83 L80.71 101.38 L86.86 99.98 L93 98.65 L99.14 97.39 L105.29 96.2 L111.43 95.08 L117.57 94.02 L123.71 93.04 L129.86 92.11 L136 91.24 L142.14 90.4 L148.29 89.6 L154.43 88.81 L160.57 88.03 L166.71 87.24 L172.86 86.43 L179 85.59 L185.14 84.7 L191.29 83.76 L197.43 82.76 L203.57 81.69 L209.71 80.56 L215.86 79.35 L222 78.07 L228.14 76.72 L234.29 75.31 L240.43 73.85 L246.57 72.34 L252.71 70.8 L258.86 69.24 L265 67.66 L271.14 66.09 L277.29 64.53 L283.43 63 L289.57 61.52 L295.71 60.08 L301.86 58.69 L308 57.38 L314.14 56.13 L320.29 54.95 L326.43 53.85 L332.57 52.81 L338.71 51.84 L344.86 50.92 L351 50.06 L357.14 49.23 L363.29 48.43 L369.43 47.65 L375.57 46.87 L381.71 46.07 L387.86 45.26 L394 44.41 L387.86 66.97 L381.71 67.5 L375.57 68.01 L369.43 68.51 L363.29 69 L357.14 69.52 L351 70.06 L344.86 70.64 L338.71 71.27 L332.57 71.95 L326.43 72.7 L320.29 73.52 L314.14 74.42 L308 75.38 L301.86 76.41 L295.71 77.5 L289.57 78.66 L283.43 79.86 L277.29 81.1 L271.14 82.37 L265 83.66 L258.86 84.95 L252.71 86.23 L246.57 87.49 L240.43 88.71 L234.29 89.89 L228.14 91.01 L222 92.07 L215.86 93.06 L209.71 93.99 L203.57 94.84 L197.43 95.62 L191.29 96.33 L185.14 96.99 L179 97.59 L172.86 98.14 L166.71 98.67 L160.57 99.17 L154.43 99.67 L148.29 100.17 L142.14 100.69 L136 101.24 L129.86 101.83 L123.71 102.47 L117.57 103.17 L111.43 103.93 L105.29 104.77 L99.14 105.67 L93 106.65 L86.86 107.7 L80.71 108.81 L74.57 109.97 L68.43 111.19 L62.29 112.44 L56.14 113.71 L50 115 Z" fill="#0f766e" fill-opacity=".16"/>
+<path d="M50 112 L394 54" stroke="#0f766e" stroke-width="1.8" stroke-dasharray="7 5" fill="none"/>
+<path d="M50 112 L56.14 110.57 L62.29 109.15 L68.43 107.76 L74.57 106.4 L80.71 105.09 L86.86 103.84 L93 102.65 L99.14 101.53 L105.29 100.48 L111.43 99.5 L117.57 98.6 L123.71 97.75 L129.86 96.97 L136 96.24 L142.14 95.54 L148.29 94.88 L154.43 94.24 L160.57 93.6 L166.71 92.95 L172.86 92.29 L179 91.59 L185.14 90.84 L191.29 90.05 L197.43 89.19 L203.57 88.27 L209.71 87.27 L215.86 86.21 L222 85.07 L228.14 83.87 L234.29 82.6 L240.43 81.28 L246.57 79.92 L252.71 78.52 L258.86 77.09 L265 75.66 L271.14 74.23 L277.29 72.82 L283.43 71.43 L289.57 70.09 L295.71 68.79 L301.86 67.55 L308 66.38 L314.14 65.27 L320.29 64.24 L326.43 63.28 L332.57 62.38 L338.71 61.55 L344.86 60.78 L351 60.06 L357.14 59.38 L363.29 58.72 L369.43 58.08 L375.57 57.44 L381.71 56.79 L387.86 56.11 L394 55.41" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linejoin="round"/>
+<line x1="44" y1="120" x2="402" y2="120" stroke="#9db3b8" stroke-width="1.4" marker-end="url(#p12-a2)"/>
+<line x1="44" y1="120" x2="44" y2="24" stroke="#9db3b8" stroke-width="1.4" marker-end="url(#p12-a2)"/>
+<line x1="310" y1="24" x2="310" y2="120" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4 4"/>
+<path d="M112 44 L150 81" stroke="#64748b" stroke-width=".8" fill="none"/>
+<g stroke="#0f766e" stroke-width="1.6"><line x1="96" y1="99.5" x2="96" y2="108.5"/><line x1="150" y1="89.5" x2="150" y2="98.5"/><line x1="204" y1="79.5" x2="204" y2="88.5"/><line x1="258" y1="70.5" x2="258" y2="79.5"/></g>
+<g fill="#0f766e"><circle cx="96" cy="104" r="4"/><circle cx="150" cy="94" r="4"/><circle cx="204" cy="84" r="4"/><circle cx="258" cy="75" r="4"/></g>
+<text x="36" y="33" font-size="10.5" font-weight="700" fill="#475569" text-anchor="end">ΔG‡</text>
+<text x="402" y="139" font-size="11" font-weight="700" fill="#475569" text-anchor="end">特征空间 (F1–F4)</text>
+<text x="58" y="36" font-size="12" font-weight="800" fill="#0f766e">基线 + 残差 δ(F1–F4)</text>
+<text x="394" y="100" font-size="12" font-weight="800" fill="#0f766e" text-anchor="end">QM 物理基线</text>
+<text x="215" y="113" font-size="11" font-weight="700" fill="#334155" text-anchor="middle">已知域</text>
+<text x="320" y="34" font-size="12" font-weight="800" fill="#b45309">外推预警 σ↑</text>
 </svg></div>
           <div class="p12-rxn">Dipole* + Alkene <span class="arr">──▶</span> P<sub>major</sub> + P<sub>minor</sub> + Side<sub>m</sub></div>
-          <div class="p12-why"><b>为什么选它</b>：上游 RPH-C/F 已给出强物理基线，无需复杂黑箱；低自由度核模型只学小幅残差，兼得外推稳定性与外推拒判能力。</div>
+          <div class="p12-why"><b>选型逻辑：</b>仅拟合 QM 基线残差 · 原生输出外推不确定度 σ</div>
           <div class="p12-out">➜ 输出 <i>η</i><sub>2</sub>（竞争通量比）与 dr</div>
         </div>        <div class="p12-sc s3">
           <div class="p12-sc-hd"><span class="b">Stage 3</span><h3>产物稳定与分离</h3></div>
-          <div class="p12-algo"><span class="pill">L2 强正则 Ridge / 深度≤2 树桩</span><span class="why-tag">噪声稀疏</span></div>
-          <div class="p12-fig"><svg viewBox="0 10 260 140" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
+          <div class="p12-algo"><span class="pill">L2 强正则 Ridge / 深度≤2 树桩</span><span class="why-tag">强噪声稀疏</span></div>
+          <div class="p12-fig"><svg viewBox="0 0 304 157" preserveAspectRatio="xMidYMid meet" fill="none" aria-hidden="true">
 <defs><marker id="p12-a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 1L7 4L0 7Z" fill="#b45309"/></marker></defs>
-<line x1="14" y1="122" x2="168" y2="122" stroke="#9db3b8" stroke-width="1.4"/>
-<line x1="14" y1="122" x2="14" y2="18" stroke="#9db3b8" stroke-width="1.4"/>
-<text x="8" y="14" font-size="10.5" font-weight="700" fill="#475569">|w|</text>
-<g fill="#cbd5e1" opacity=".85"><rect x="44" y="112" width="14" height="10" rx="2"/><rect x="64" y="115" width="14" height="7" rx="2"/><rect x="104" y="113" width="14" height="9" rx="2"/><rect x="124" y="115" width="14" height="7" rx="2"/><rect x="144" y="114" width="14" height="8" rx="2"/></g>
-<rect x="24" y="44" width="14" height="78" rx="2" fill="#b45309"/>
-<rect x="84" y="40" width="14" height="82" rx="2" fill="#b45309"/>
-<line x1="18" y1="36" x2="166" y2="36" stroke="#b45309" stroke-width="1.2" stroke-dasharray="4 4"/>
-<text x="31" y="30" font-size="10.5" font-weight="800" fill="#b45309" text-anchor="middle">产物稳定性</text>
-<text x="91" y="30" font-size="10.5" font-weight="800" fill="#b45309" text-anchor="middle">后处理条件</text>
-<text x="130" y="108" font-size="10" font-weight="700" fill="#64748b" text-anchor="middle">无关特征 → 0</text>
-<path d="M176 80 H196" stroke="#b45309" stroke-width="2" marker-end="url(#p12-a3)"/>
-<rect x="202" y="34" width="54" height="92" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
-<text x="229" y="50" font-size="10.5" font-weight="800" fill="#b45309" text-anchor="middle">截断 (0,1]</text>
-<line x1="209" y1="56" x2="209" y2="118" stroke="#9db3b8" stroke-width="1.2"/>
-<line x1="209" y1="118" x2="250" y2="118" stroke="#9db3b8" stroke-width="1.2"/>
-<path d="M211 116 C 222 116, 226 64, 248 62" fill="none" stroke="#b45309" stroke-width="2.6" stroke-linecap="round"/>
-<text x="90" y="142" font-size="10.5" font-weight="700" fill="#475569" text-anchor="middle">L2 强正则 · 深度 ≤ 2 树桩</text>
+<line x1="44" y1="114" x2="214" y2="114" stroke="#9db3b8" stroke-width="1.4"/>
+<line x1="44" y1="114" x2="44" y2="28" stroke="#9db3b8" stroke-width="1.4"/>
+<text x="37" y="36" font-size="11" font-weight="700" fill="#475569" text-anchor="end">|w|</text>
+<g fill="#cbd5e1"><rect x="146" y="107" width="10" height="7" rx="2"/><rect x="162" y="108" width="10" height="6" rx="2"/><rect x="175" y="112.5" width="12" height="1.5"/></g>
+<rect x="64" y="64" width="16" height="50" rx="2" fill="#b45309"/>
+<rect x="112" y="68" width="16" height="46" rx="2" fill="#b45309"/>
+<text x="72" y="53" font-size="11" font-weight="800" fill="#b45309" text-anchor="middle">稳定性</text>
+<text x="120" y="57" font-size="11" font-weight="800" fill="#b45309" text-anchor="middle">后处理</text>
+<text x="181" y="96" font-size="11" font-weight="700" fill="#64748b" text-anchor="middle">冗余→0</text>
+<path d="M214 77 H224" fill="none" stroke="#b45309" stroke-width="2" marker-end="url(#p12-a3)"/>
+<text x="256" y="24" font-size="10.5" font-weight="800" fill="#b45309" text-anchor="middle">有界门控</text>
+<rect x="223" y="32" width="66" height="90" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<line x1="241.5" y1="40" x2="241.5" y2="113" stroke="#9db3b8" stroke-width="1.2"/>
+<line x1="241.5" y1="113" x2="285" y2="113" stroke="#9db3b8" stroke-width="1.2"/>
+<text x="236.5" y="47.5" font-size="9" font-weight="800" fill="#b45309" text-anchor="end">1</text>
+<text x="236.5" y="115.5" font-size="9" font-weight="800" fill="#b45309" text-anchor="end">0</text>
+<path d="M243.5 111 C 255.5 111, 259.5 50, 283.5 48" fill="none" stroke="#b45309" stroke-width="2.6" stroke-linecap="round"/>
+<text x="256" y="138" font-size="10.5" font-weight="800" fill="#b45309" text-anchor="middle">η<tspan dy="3" font-size="7.5">3</tspan><tspan dy="-3"> ∈ (0,1)</tspan></text>
 </svg></div>
           <div class="p12-rxn">P<sub>crude</sub> <span class="arr">──▶</span> P<sub>iso</sub></div>
-          <div class="p12-why"><b>为什么选它</b>：后处理与分离损耗噪声大、样本稀疏；强正则与极浅结构主动降容量，避免把实验噪声误学成化学规律。</div>
+          <div class="p12-why"><b>选型逻辑：</b>主动压缩冗余自由度 · 防止拟合分离实验噪声</div>
           <div class="p12-out">➜ 输出 <i>η</i><sub>3</sub>（分离回收率）</div>
         </div>      </div>
 
       <div class="p12-lockcard">
-        <div class="p12-lock-hd"><span class="n">?</span><h3>多标签联合锁参：按 ERDF 动力学逐级锚定，破解参数不可辨识</h3><span>三条阶梯色条与上方三段严格对齐</span></div>
+        <div class="p12-lock-hd"><span class="n">?</span><h3>多标签联合锁参：按 ERDF 动力学逐级锚定，破解参数不可辨识</h3><span class="p12-eq">总产率耦合：Y = <i>η</i><sub>1</sub> · <i>η</i><sub>2</sub> · <i>η</i><sub>3</sub></span></div>
         <div class="p12-grid">
           <div></div>
           <div class="p12-colhdr c1">Stage 1 · 活化 η₁</div>
