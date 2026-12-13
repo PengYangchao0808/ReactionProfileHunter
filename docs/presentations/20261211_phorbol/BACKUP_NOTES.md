@@ -1,14 +1,28 @@
-# Backup Snapshot: 2026-12-13 (Phorbol Presentation + recovery_1213)
+# Backup notes: Phorbol presentation (20261211_phorbol)
 
-- **Origin path**: `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
-- **Backed-up file count**: 63 source files (all byte-exact via `.gitattributes` `* -text`; hashes recorded in `BACKUP_SHA256SUMS`).
-- **Primary recovered deliverables**:
-  - `recovery_1213/index2.html` + `recovery_1213/index2.pdf`
-  - `recovery_1213/index2_P13.html` + `recovery_1213/index2_P13.pdf`
-  - `recovery_1213/index2_verified_0040.html` + `recovery_1213/index2_verified_0040.pdf` (identical to top-level `index2.html` / `index2.pdf`)
-  - `recovery_1213/manifest.sha256`
-- **Excluded on purpose** (4 third-party publisher full-text PDFs in `assets/`, omitted from public GitHub repo to avoid redistributing copyrighted articles):
-  - `assets/ahneman_science_2018.pdf`
-  - `assets/flower.pdf`
-  - `assets/openchemie.pdf`
-  - `assets/stuyver.pdf`
+Off-machine backup of the HTML/PDF deck that was accidentally deleted and recovered on 2026-12-13.
+Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` and take `docs/presentations/20261211_phorbol/`.
+
+## What is here
+
+- 71 files copied byte-exact from
+  `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
+  (`.gitattributes` forces `* -text`, so hashes survive a round trip).
+- `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
+- `recovery_1213/` is the recovered snapshot as found (its own `manifest.sha256` does not match the
+  files next to it; the matching `index2.html` is the top-level one).
+- The deck itself is `index2.html` + `index2.pdf` (15 slides, 16:9); there is no .pptx.
+
+## Revisions
+
+- 2026-12-13 first push: snapshot as recovered.
+- 2026-12-13 second push: slide P07 (methodology overview) rebuilt into a three-layer layout with
+  focused 16:10 figure crops (`_p7_crop_figs.py`, crops kept in `assets/literature/p7_crop*.png`),
+  `index2.pdf` re-exported, `manifest.sha256` refreshed,
+  `assets/literature/slide07_render_1920x1080.png` added. `_p7_rebuild.py` is the one-shot patch
+  that was applied (record only; it asserts the pre-edit structure).
+
+## Deliberately not uploaded (repository is public)
+
+Four third-party publisher full-text PDFs stay local only:
+`assets/literature/ahneman_science_2018.pdf, flower.pdf, openchemie.pdf, stuyver.pdf`.
