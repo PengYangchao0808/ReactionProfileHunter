@@ -1,0 +1,32 @@
+{
+  "schema_version": "rph_p_record.v1",
+  "record_id": "real_nitrone_001",
+  "reaction_type": "nitrone_3_2",
+  "activation_mode": "DIRECT",
+  "compounds": [
+    {
+      "role": "active_species",
+      "smiles": "COc1ccc(COCC/C=C\\CCCC2=[N+]([O-])[C@@H](c3ccccc3)CO2)cc1",
+      "formula": "C24H29NO4",
+      "charge": 0,
+      "multiplicity": 1
+    }
+  ],
+  "observed": {
+    "product_smiles": "COc1ccc(COCC[C@@H]2ON3[C@H](c4ccccc4)CO[C@]34CCC[C@H]24)cc1",
+    "yield": null,
+    "dr": null
+  },
+  "conditions": {
+    "temperature_c": 75.0,
+    "solvent": "toluene",
+    "concentration": "0.1M",
+    "reagent": "Triethylamine 1.1 eq.",
+    "time": "o.n."
+  },
+  "source_rows": [
+    "workbook-row-001"
+  ],
+  "notes": "classification=direct_intramolecular; source=https://doi.org/10.1039/b800840j",
+  "mode": "explain"
+}

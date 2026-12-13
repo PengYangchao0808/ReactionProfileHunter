@@ -1,0 +1,672 @@
+{
+  "schema_version": "rph_p_validation.v1",
+  "report_id": "vr_5aac5fec7ee8",
+  "graph_id": "crg_62649c769875",
+  "graph_hash": "sha256:659947be2136fa9b9cd0fd8ade38ce2301840ea82412c834ed722e994900b78c",
+  "status": "READY",
+  "valid": true,
+  "checks": [
+    {
+      "check_id": "contract.schema",
+      "scope": "graph",
+      "status": "pass",
+      "message": "completed_reaction_graph.v1 schema and frozen validators pass",
+      "details": {}
+    },
+    {
+      "check_id": "contract.graph_hash",
+      "scope": "graph",
+      "status": "pass",
+      "message": "declared content hash matches recomputed chemistry",
+      "details": {}
+    },
+    {
+      "check_id": "contract.graph_id",
+      "scope": "graph",
+      "status": "pass",
+      "message": "graph_id is deterministic from the content hash",
+      "details": {}
+    },
+    {
+      "check_id": "species.identity",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "species_id matches canonical smiles/charge/multiplicity",
+      "details": {}
+    },
+    {
+      "check_id": "species.canonical_smiles",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "smiles is canonical isomeric SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.formula",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "declared formula matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.charge",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "declared charge matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.multiplicity",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "multiplicity is consistent with the spin state",
+      "details": {}
+    },
+    {
+      "check_id": "species.stereo_defined",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "stereo_defined flag matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_uids",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "29 AtomUIDs cover the canonical parse order",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_maps",
+      "scope": "species:sp_6d55b1250d5b",
+      "status": "pass",
+      "message": "atom maps are length-matched and bijective where present",
+      "details": {}
+    },
+    {
+      "check_id": "species.identity",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "species_id matches canonical smiles/charge/multiplicity",
+      "details": {}
+    },
+    {
+      "check_id": "species.canonical_smiles",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "smiles is canonical isomeric SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.formula",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "declared formula matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.charge",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "declared charge matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.multiplicity",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "multiplicity is consistent with the spin state",
+      "details": {}
+    },
+    {
+      "check_id": "species.stereo_defined",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "stereo_defined flag matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_uids",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "29 AtomUIDs cover the canonical parse order",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_maps",
+      "scope": "species:sp_7129082b3c40",
+      "status": "pass",
+      "message": "atom maps are length-matched and bijective where present",
+      "details": {}
+    },
+    {
+      "check_id": "species.identity",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "species_id matches canonical smiles/charge/multiplicity",
+      "details": {}
+    },
+    {
+      "check_id": "species.canonical_smiles",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "smiles is canonical isomeric SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.formula",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "declared formula matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.charge",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "declared charge matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.multiplicity",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "multiplicity is consistent with the spin state",
+      "details": {}
+    },
+    {
+      "check_id": "species.stereo_defined",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "stereo_defined flag matches the SMILES",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_uids",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "29 AtomUIDs cover the canonical parse order",
+      "details": {}
+    },
+    {
+      "check_id": "species.atom_maps",
+      "scope": "species:sp_75930bf5e2ec",
+      "status": "pass",
+      "message": "atom maps are length-matched and bijective where present",
+      "details": {}
+    },
+    {
+      "check_id": "core.referential_integrity",
+      "scope": "embedded core:graph",
+      "status": "pass",
+      "message": "steps/pathways/species references are closed",
+      "details": {}
+    },
+    {
+      "check_id": "core.coverage_consistency",
+      "scope": "embedded core:graph",
+      "status": "pass",
+      "message": "coverage declarations agree with the enumerated paths",
+      "details": {}
+    },
+    {
+      "check_id": "core.pathway_product",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "pathway product equals its final step product",
+      "details": {}
+    },
+    {
+      "check_id": "core.pathway_product",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "pathway product equals its final step product",
+      "details": {}
+    },
+    {
+      "check_id": "core.pathway_product",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "pathway product equals its final step product",
+      "details": {}
+    },
+    {
+      "check_id": "core.pathway_product",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "pathway product equals its final step product",
+      "details": {}
+    },
+    {
+      "check_id": "core.replay_product_identity",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "declared bond changes replay to the declared product",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.bond_change_semantics",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "bond changes explain the reactant/product difference",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.spectator_skeleton",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "no spectator skeleton change outside the declared centre",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.spectator_stereo",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "no undeclared spectator stereo flip",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.atom_map_endpoints",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "reactant/product atom maps and edit endpoints agree",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.charge_changes",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "step charge changes are inside the step and apply cleanly",
+      "details": {
+        "step_id": "st_edf73e585d14"
+      }
+    },
+    {
+      "check_id": "core.conservation_formula",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "element and isotope counts are conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_charge",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "total charge is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_spin",
+      "scope": "path:path_067a5a8b51d8",
+      "status": "pass",
+      "message": "spin parity is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.replay_product_identity",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "declared bond changes replay to the declared product",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.bond_change_semantics",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "bond changes explain the reactant/product difference",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.spectator_skeleton",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "no spectator skeleton change outside the declared centre",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.spectator_stereo",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "no undeclared spectator stereo flip",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.atom_map_endpoints",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "reactant/product atom maps and edit endpoints agree",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.charge_changes",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "step charge changes are inside the step and apply cleanly",
+      "details": {
+        "step_id": "st_98412005180a"
+      }
+    },
+    {
+      "check_id": "core.conservation_formula",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "element and isotope counts are conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_charge",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "total charge is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_spin",
+      "scope": "path:path_1ccdb290e673",
+      "status": "pass",
+      "message": "spin parity is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.replay_product_identity",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "declared bond changes replay to the declared product",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.bond_change_semantics",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "bond changes explain the reactant/product difference",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.spectator_skeleton",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "no spectator skeleton change outside the declared centre",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.spectator_stereo",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "no undeclared spectator stereo flip",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.atom_map_endpoints",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "reactant/product atom maps and edit endpoints agree",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.charge_changes",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "step charge changes are inside the step and apply cleanly",
+      "details": {
+        "step_id": "st_155fb6beb5f1"
+      }
+    },
+    {
+      "check_id": "core.conservation_formula",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "element and isotope counts are conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_charge",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "total charge is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_spin",
+      "scope": "path:path_2dc37d224729",
+      "status": "pass",
+      "message": "spin parity is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.replay_product_identity",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "declared bond changes replay to the declared product",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.bond_change_semantics",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "bond changes explain the reactant/product difference",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.spectator_skeleton",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "no spectator skeleton change outside the declared centre",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.spectator_stereo",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "no undeclared spectator stereo flip",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.atom_map_endpoints",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "reactant/product atom maps and edit endpoints agree",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.charge_changes",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "step charge changes are inside the step and apply cleanly",
+      "details": {
+        "step_id": "st_d921c7d3df4d"
+      }
+    },
+    {
+      "check_id": "core.conservation_formula",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "element and isotope counts are conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_charge",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "total charge is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "core.conservation_spin",
+      "scope": "path:path_d0a26a91fd45",
+      "status": "pass",
+      "message": "spin parity is conserved",
+      "details": {}
+    },
+    {
+      "check_id": "contract.core_graph_embed",
+      "scope": "graph",
+      "status": "pass",
+      "message": "embedded core graph hash agrees with the completed graph core_graph_hash",
+      "details": {}
+    },
+    {
+      "check_id": "completed.reference_closure",
+      "scope": "graph",
+      "status": "pass",
+      "message": "species/reaction/edge references are closed",
+      "details": {}
+    },
+    {
+      "check_id": "completed.compute_coverage",
+      "scope": "graph",
+      "status": "pass",
+      "message": "every core path has a compute declaration",
+      "details": {}
+    },
+    {
+      "check_id": "completed.model_spec",
+      "scope": "graph",
+      "status": "pass",
+      "message": "model equation, stages and masks are frozen",
+      "details": {}
+    },
+    {
+      "check_id": "completed.denominator_sets",
+      "scope": "graph",
+      "status": "pass",
+      "message": "denominator sets reference existing paths and reference states",
+      "details": {}
+    },
+    {
+      "check_id": "completed.evidence_state",
+      "scope": "graph",
+      "status": "pass",
+      "message": "evidence states are honest and loss accounts are unique",
+      "details": {}
+    },
+    {
+      "check_id": "completed.one_count_per_loss",
+      "scope": "graph",
+      "status": "pass",
+      "message": "every dissipation edge has a single reaction-node owner",
+      "details": {}
+    },
+    {
+      "check_id": "completed.validation_not_self_certified",
+      "scope": "graph",
+      "status": "pass",
+      "message": "embedded validation block is provenance only and is not trusted",
+      "details": {
+        "status": "READY"
+      }
+    }
+  ],
+  "path_replays": [
+    {
+      "path_id": "path_067a5a8b51d8",
+      "status": "pass",
+      "replayed_products": [
+        "COc1ccc(COCCC2ON3[C@@H](c4ccccc4)COC34CCCC24)cc1"
+      ],
+      "bond_change_count": 4,
+      "issues": []
+    },
+    {
+      "path_id": "path_1ccdb290e673",
+      "status": "pass",
+      "replayed_products": [
+        "COc1ccc(COCCC2C3CCCC24OC[C@H](c2ccccc2)N4O3)cc1"
+      ],
+      "bond_change_count": 4,
+      "issues": []
+    },
+    {
+      "path_id": "path_2dc37d224729",
+      "status": "pass",
+      "replayed_products": [
+        "COc1ccc(COCCC2ON3[C@@H](c4ccccc4)COC34CCCC24)cc1"
+      ],
+      "bond_change_count": 4,
+      "issues": []
+    },
+    {
+      "path_id": "path_d0a26a91fd45",
+      "status": "pass",
+      "replayed_products": [
+        "COc1ccc(COCCC2C3CCCC24OC[C@H](c2ccccc2)N4O3)cc1"
+      ],
+      "bond_change_count": 4,
+      "issues": []
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "rules": [
+    {
+      "rule_id": "nitrone_3_2_direct",
+      "version": "1.0.0",
+      "content_hash": "sha256:3bc6f84c1fb3318fdcbe88f9a99c09803776f0408ac91f1c44857110b23f02e3"
+    },
+    {
+      "rule_id": "peripheral_dissipation_v1",
+      "version": "1.0.0",
+      "content_hash": "sha256:d12bc39dc9846b3c3fb7988509dd8ca033d2c0171217795f4744a60459780753"
+    },
+    {
+      "rule_id": "direct_active_species",
+      "version": "1.0.0",
+      "content_hash": "sha256:b9406ae78b74e876796446bb4e47fc1c6fd31fea81497eda78cbad35b520958a"
+    }
+  ],
+  "coverage": {
+    "schema_version": "completed_reaction_graph.v1",
+    "species": 3,
+    "steps": 4,
+    "pathways": 4,
+    "path_replays": 4,
+    "path_replays_pass": 4,
+    "path_replays_fail": 0,
+    "checks_total": 77,
+    "checks_pass": 77,
+    "checks_fail": 0,
+    "checks_skip": 0,
+    "reactions": 8,
+    "compute_paths": 4
+  },
+  "created_utc": ""
+}

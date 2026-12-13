@@ -1,0 +1,235 @@
+{
+  "schema_version": "dissipation_spec.v1",
+  "spec_id": "dsp_a9e9c9ae7e8e",
+  "core_graph_hash": "sha256:2e391d2027b8bef1b88365a832216a65a9572afef943c1a4d10801919c2d7fc4",
+  "status": "READY",
+  "edges": [
+    {
+      "edge_id": "de_active_species_loss",
+      "stage": 2,
+      "loss_type": "ACTIVE_SPECIES_LOSS",
+      "kind": "HYPOTHETICAL_EDGE",
+      "trigger": {
+        "rule_id": "peripheral_dissipation_v1",
+        "version": "1.0.0",
+        "channel_id": "active_species_hydrolysis",
+        "activation_mode": "DIRECT",
+        "structural_evidence": false
+      },
+      "reactants": [
+        {
+          "species_id": "sp_75930bf5e2ec",
+          "stoichiometry": 1
+        }
+      ],
+      "products": [],
+      "evidence": {
+        "state": "pending",
+        "verified": false,
+        "structural": false,
+        "conservation": {
+          "checked": false,
+          "passes": null
+        },
+        "requirement": "water/protic medium is structural evidence that the active species can be quenched; a characterized loss product would be required for an explicit edge (not available in Minimal V1.0)",
+        "pending_evidence": [
+          "characterized active-species loss product"
+        ]
+      },
+      "descriptor_slots": [
+        "water_fraction",
+        "ph"
+      ],
+      "compute_class": "NO_COMPUTE",
+      "details": {
+        "channel_confidence": "provisional",
+        "evidence_requirement": "water/protic medium is structural evidence that the active species can be quenched; a characterized loss product would be required for an explicit edge (not available in Minimal V1.0)"
+      }
+    },
+    {
+      "edge_id": "de_non_core_competition",
+      "stage": 2,
+      "loss_type": "NON_CORE_COMPETITION",
+      "kind": "HYPOTHETICAL_EDGE",
+      "trigger": {
+        "rule_id": "peripheral_dissipation_v1",
+        "version": "1.0.0",
+        "channel_id": "non_core_competition",
+        "activation_mode": "DIRECT",
+        "structural_evidence": false
+      },
+      "reactants": [
+        {
+          "species_id": "sp_75930bf5e2ec",
+          "stoichiometry": 1
+        }
+      ],
+      "products": [],
+      "evidence": {
+        "state": "pending",
+        "verified": false,
+        "structural": false,
+        "conservation": {
+          "checked": false,
+          "passes": null
+        },
+        "requirement": "a structurally identified competing dipolarophile/spectator is evidence that a parallel non-core pathway exists; the off-path adduct itself is not enumerated in Minimal V1.0",
+        "pending_evidence": [
+          "enumerated competing adduct"
+        ]
+      },
+      "descriptor_slots": [
+        "competitor_fraction",
+        "relative_rate_proxy"
+      ],
+      "compute_class": "NO_COMPUTE",
+      "details": {
+        "channel_confidence": "provisional",
+        "evidence_requirement": "a structurally identified competing dipolarophile/spectator is evidence that a parallel non-core pathway exists; the off-path adduct itself is not enumerated in Minimal V1.0"
+      }
+    },
+    {
+      "edge_id": "de_product_degradation",
+      "stage": 3,
+      "loss_type": "PRODUCT_DEGRADATION",
+      "kind": "EFFECTIVE_CHANNEL",
+      "trigger": {
+        "rule_id": "peripheral_dissipation_v1",
+        "version": "1.0.0",
+        "channel_id": "product_degradation",
+        "activation_mode": "DIRECT",
+        "structural_evidence": true
+      },
+      "reactants": [
+        {
+          "species_id": "sp_6d55b1250d5b",
+          "stoichiometry": 1
+        },
+        {
+          "species_id": "sp_7129082b3c40",
+          "stoichiometry": 1
+        }
+      ],
+      "products": [],
+      "evidence": {
+        "state": "effective",
+        "verified": false,
+        "structural": false,
+        "conservation": {
+          "checked": false,
+          "passes": null
+        },
+        "requirement": "effective channel: observed or expected product loss under the workup protocol; recorded as descriptor slots only, never as a new QC job"
+      },
+      "descriptor_slots": [
+        "ph",
+        "workup_time_h",
+        "temperature_C"
+      ],
+      "compute_class": "NO_COMPUTE",
+      "details": {
+        "channel_confidence": "verified",
+        "evidence_requirement": "effective channel: observed or expected product loss under the workup protocol; recorded as descriptor slots only, never as a new QC job"
+      }
+    },
+    {
+      "edge_id": "de_reverse_process",
+      "stage": 3,
+      "loss_type": "REVERSE_PROCESS",
+      "kind": "EFFECTIVE_CHANNEL",
+      "trigger": {
+        "rule_id": "peripheral_dissipation_v1",
+        "version": "1.0.0",
+        "channel_id": "reverse_process",
+        "activation_mode": "DIRECT",
+        "structural_evidence": true
+      },
+      "reactants": [
+        {
+          "species_id": "sp_6d55b1250d5b",
+          "stoichiometry": 1
+        },
+        {
+          "species_id": "sp_7129082b3c40",
+          "stoichiometry": 1
+        }
+      ],
+      "products": [
+        {
+          "species_id": "sp_75930bf5e2ec",
+          "stoichiometry": 1
+        }
+      ],
+      "evidence": {
+        "state": "effective",
+        "verified": false,
+        "structural": false,
+        "conservation": {
+          "checked": false,
+          "passes": null
+        },
+        "requirement": "effective channel: reversible cycloaddition / retro-cycloaddition recorded as a loss of product without a separate QC job"
+      },
+      "descriptor_slots": [
+        "equilibrium_fraction",
+        "temperature_C"
+      ],
+      "compute_class": "NO_COMPUTE",
+      "details": {
+        "channel_confidence": "provisional",
+        "evidence_requirement": "effective channel: reversible cycloaddition / retro-cycloaddition recorded as a loss of product without a separate QC job"
+      }
+    }
+  ],
+  "masks": {
+    "direct_activation_closes_generation_loss": true,
+    "one_count_per_loss": true,
+    "active_stages": [
+      2,
+      3
+    ],
+    "stage_loss_types": {
+      "1": [],
+      "2": [
+        "ACTIVE_SPECIES_LOSS",
+        "NON_CORE_COMPETITION"
+      ],
+      "3": [
+        "PRODUCT_DEGRADATION",
+        "REVERSE_PROCESS"
+      ]
+    },
+    "masked_stages": [
+      1
+    ],
+    "mask_reasons": {
+      "1": "direct activation closes generation loss"
+    }
+  },
+  "diagnostics": [],
+  "coverage": {
+    "complete": true,
+    "stages": {
+      "1": false,
+      "2": true,
+      "3": true
+    },
+    "loss_types": [
+      "ACTIVE_SPECIES_LOSS",
+      "NON_CORE_COMPETITION",
+      "PRODUCT_DEGRADATION",
+      "REVERSE_PROCESS"
+    ],
+    "unknown_processes": [],
+    "activation_mode": "DIRECT"
+  },
+  "rules": [
+    {
+      "rule_id": "peripheral_dissipation_v1",
+      "version": "1.0.0",
+      "content_hash": "sha256:d12bc39dc9846b3c3fb7988509dd8ca033d2c0171217795f4744a60459780753",
+      "kind": "dissipation",
+      "family": "peripheral"
+    }
+  ]
+}

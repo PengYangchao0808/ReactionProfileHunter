@@ -1,0 +1,274 @@
+{
+ "record_id": "real_nitrone_001",
+ "rule": "nitrone_3_2_direct",
+ "core_graph_hash": "sha256:2e391d2027b8bef1b88365a832216a65a9572afef943c1a4d10801919c2d7fc4",
+ "source": "rph_core.v5.mechanism.minimal.api.run_record(record, mode='predict'); record built by scripts/v5/build_rph_p_real_dataset.py from 40_data/datasets/[3+2]dataset-20261130.xlsx (DOI 10.1039/b800840j)",
+ "active_species": {
+  "species_id": "sp_75930bf5e2ec",
+  "smiles": "COc1ccc(COCC/C=C\\CCCC2=[N+]([O-])[C@@H](c3ccccc3)CO2)cc1",
+  "file": "rphp_real_nitrone_001_active_species.svg",
+  "dipole": {
+   "O": 17,
+   "N": 16,
+   "Calpha": 15
+  },
+  "dipolarophile": [
+   10,
+   11
+  ],
+  "forming_identity": [
+   [
+    17,
+    10
+   ],
+   [
+    15,
+    11
+   ]
+  ],
+  "forming_swapped": [
+   [
+    17,
+    11
+   ],
+   [
+    15,
+    10
+   ]
+  ]
+ },
+ "products": [
+  {
+   "species_id": "sp_6d55b1250d5b",
+   "regio": "swapped",
+   "smiles": "COc1ccc(COCCC2C3CCCC24OC[C@H](c2ccccc2)N4O3)cc1",
+   "file": "rphp_real_nitrone_001_p_swapped.svg",
+   "ring_atoms": [
+    16,
+    15,
+    25,
+    18,
+    17
+   ]
+  },
+  {
+   "species_id": "sp_7129082b3c40",
+   "regio": "identity",
+   "smiles": "COc1ccc(COCCC2ON3[C@@H](c4ccccc4)COC34CCCC24)cc1",
+   "file": "rphp_real_nitrone_001_p_identity.svg",
+   "ring_atoms": [
+    11,
+    10,
+    26,
+    22,
+    12
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "step_id": "st_155fb6beb5f1",
+   "pathway_id": "path_2dc37d224729",
+   "regio": "identity",
+   "face": "re",
+   "reactants": [
+    "sp_75930bf5e2ec"
+   ],
+   "products": [
+    "sp_7129082b3c40"
+   ],
+   "description": "concerted cycloaddition via nitrone_C=N+-O-, identity regio, re approach",
+   "bond_changes": [
+    [
+     "form",
+     "sp_75930bf5e2ec:17",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ],
+    [
+     "form",
+     "sp_75930bf5e2ec:15",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:16",
+     "sp_75930bf5e2ec:15",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:10",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ]
+   ]
+  },
+  {
+   "step_id": "st_98412005180a",
+   "pathway_id": "path_1ccdb290e673",
+   "regio": "swapped",
+   "face": "re",
+   "reactants": [
+    "sp_75930bf5e2ec"
+   ],
+   "products": [
+    "sp_6d55b1250d5b"
+   ],
+   "description": "concerted cycloaddition via nitrone_C=N+-O-, swapped regio, re approach",
+   "bond_changes": [
+    [
+     "form",
+     "sp_75930bf5e2ec:17",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ],
+    [
+     "form",
+     "sp_75930bf5e2ec:15",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:16",
+     "sp_75930bf5e2ec:15",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:11",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ]
+   ]
+  },
+  {
+   "step_id": "st_d921c7d3df4d",
+   "pathway_id": "path_d0a26a91fd45",
+   "regio": "swapped",
+   "face": "si",
+   "reactants": [
+    "sp_75930bf5e2ec"
+   ],
+   "products": [
+    "sp_6d55b1250d5b"
+   ],
+   "description": "concerted cycloaddition via nitrone_C=N+-O-, swapped regio, si approach",
+   "bond_changes": [
+    [
+     "form",
+     "sp_75930bf5e2ec:17",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ],
+    [
+     "form",
+     "sp_75930bf5e2ec:15",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:16",
+     "sp_75930bf5e2ec:15",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:11",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ]
+   ]
+  },
+  {
+   "step_id": "st_edf73e585d14",
+   "pathway_id": "path_067a5a8b51d8",
+   "regio": "identity",
+   "face": "si",
+   "reactants": [
+    "sp_75930bf5e2ec"
+   ],
+   "products": [
+    "sp_7129082b3c40"
+   ],
+   "description": "concerted cycloaddition via nitrone_C=N+-O-, identity regio, si approach",
+   "bond_changes": [
+    [
+     "form",
+     "sp_75930bf5e2ec:17",
+     "sp_75930bf5e2ec:10",
+     1.0
+    ],
+    [
+     "form",
+     "sp_75930bf5e2ec:15",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:16",
+     "sp_75930bf5e2ec:15",
+     1.0
+    ],
+    [
+     "change_order",
+     "sp_75930bf5e2ec:10",
+     "sp_75930bf5e2ec:11",
+     1.0
+    ]
+   ]
+  }
+ ],
+ "pathways": [
+  {
+   "path_id": "path_067a5a8b51d8",
+   "kind": "stereo_branch",
+   "regio": "identity",
+   "face": "si",
+   "degeneracy": 1,
+   "product": "sp_7129082b3c40",
+   "step": "st_edf73e585d14"
+  },
+  {
+   "path_id": "path_1ccdb290e673",
+   "kind": "main",
+   "regio": "swapped",
+   "face": "re",
+   "degeneracy": 1,
+   "product": "sp_6d55b1250d5b",
+   "step": "st_98412005180a"
+  },
+  {
+   "path_id": "path_2dc37d224729",
+   "kind": "main",
+   "regio": "identity",
+   "face": "re",
+   "degeneracy": 1,
+   "product": "sp_7129082b3c40",
+   "step": "st_155fb6beb5f1"
+  },
+  {
+   "path_id": "path_d0a26a91fd45",
+   "kind": "stereo_branch",
+   "regio": "swapped",
+   "face": "si",
+   "degeneracy": 1,
+   "product": "sp_6d55b1250d5b",
+   "step": "st_d921c7d3df4d"
+  }
+ ],
+ "coverage": {
+  "complete": true,
+  "enumerated_paths": 4,
+  "unsupported_sites": [],
+  "matched_sites": 1,
+  "products": [
+   "sp_6d55b1250d5b",
+   "sp_7129082b3c40"
+  ]
+ }
+}
