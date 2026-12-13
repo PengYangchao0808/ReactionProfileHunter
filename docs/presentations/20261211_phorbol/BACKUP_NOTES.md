@@ -5,7 +5,7 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
 
 ## What is here
 
-- 76 files copied byte-exact from
+- 78 files copied byte-exact from
   `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
   (`.gitattributes` forces `* -text`, so hashes survive a round trip).
 - `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
@@ -35,6 +35,13 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
   aligned collaboration cards, trimmed bullets/takeaway/footer); `index2.pdf` re-exported,
   `manifest.sha256` refreshed, `slide13` & `slide14` renders updated, `_p13_rebuild_v2.py` and
   `_p14_rebuild.py` added (record only).
+- 2026-12-13 sixth push: slide P10 (RPH-C) content upgrade against RPH@5562e3c and the local
+  `40_data/v5_batch/_analysis` reports — new title and contributor credit, RPH V4 → RPH-C V5.1
+  lanes, L4 conformer benchmarks (13.22 h → 1.28 h; 23.4 h+ vs 13–17 min, lower-bound ~100×),
+  reverse SE-GSM diagram, multi-fidelity budget strip, provenance in the speaker notes;
+  `index2.pdf` re-exported, `manifest.sha256` refreshed, `slide10_render_1920x1080.png` added,
+  `_p10_rebuild.py` added (record only). The pre-P10 deck is also archived on the workstation at
+  `90_archive/20261213_p10_before/index2.html`.
 
 ## Deliberately not uploaded (repository is public)
 
