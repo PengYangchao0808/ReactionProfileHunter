@@ -5,7 +5,7 @@ Restore with `git clone --branch backup/phorbol-presentation-20261213 <repo>` an
 
 ## What is here
 
-- 99 files copied byte-exact from
+- 100 files copied byte-exact from
   `E:\Calculations\AI4S_ML_Studys\Phobol\60_reports\presentations\20261211_phorbol`
   (`.gitattributes` forces `* -text`, so hashes survive a round trip).
 - `BACKUP_SHA256SUMS` lists the SHA-256 of every file as it was on the workstation.
