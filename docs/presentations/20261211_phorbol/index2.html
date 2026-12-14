@@ -482,13 +482,11 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .p14v-coop span {font-size:24px;font-weight:600;color:var(--sub);line-height:1.3;white-space:nowrap}
 .p14v-concl {flex:none;display:flex;align-items:center;justify-content:center;gap:18px;background:#142F39;border-radius:12px;padding:6px 20px;font-size:29px;line-height:1.1;font-weight:800;color:#fff;white-space:nowrap}
 .p14v-concl i {font-style:normal;color:#5EEAD4}
-/* ---- P13 · 论文科学主线与下一阶段计划：上层四科学目标 + 下层研究基础/科学价值 + 底部阶段重点 ---- */
+/* ---- P13 · 论文科学主线：局部规律 → 数据空间 → 跨体系泛化（上层四科学目标 + 下层 44:26:30 三栏 + 底部结论） ---- */
 #p13 {padding:28px 76px 20px;gap:12px}
 .p13v-h1 {font-size:56px !important;line-height:1.16 !important;margin:2px 0 0 !important}
 .p13v-sub {margin:4px 0 0;font-size:26px;color:var(--sub);line-height:1.36;font-weight:500}
 .p13v {flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
-
-/* 上层：四张科学目标卡（标题 + 大图 + 一句说明） */
 .p13v-stage {flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:18px}
 .p13v-sc {position:relative;display:flex;flex-direction:column;min-width:0;background:#fff;border:1px solid var(--line);border-top:5px solid var(--c);border-radius:14px;padding:8px 12px}
 .p13v-sc.a {--c:#2563eb}.p13v-sc.b {--c:#0f766e}.p13v-sc.c {--c:#3b5fa3}.p13v-sc.d {--c:#d97706}
@@ -497,11 +495,9 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .p13v-hd {flex:none;display:flex;align-items:center;gap:10px;height:40px}
 .p13v-hd .n {flex:none;font:800 18px/1 Arial,sans-serif;color:#fff;background:var(--c);padding:6px 9px;border-radius:7px;letter-spacing:.04em}
 .p13v-hd h3 {font-size:31px;font-weight:800;color:var(--ink);line-height:1.2;white-space:nowrap}
-.p13v-fig {flex:none;height:210px;margin:8px 0 6px;background:#FBFDFD;border:1px solid #E3ECEE;border-radius:9px;overflow:hidden}
-.p13v-fig svg {display:block;width:100%;height:100%}
-.p13v-cap {flex:none;margin:0;font-size:25px;font-weight:750;color:#1F2937;line-height:1.3;text-align:center;white-space:nowrap}
-
-/* 单条实验反馈箭头：卡片 04 底部 → 卡片 01 底部（卡片中心 = 12.5% / 87.5%） */
+.p13v-stage .p13v-fig {flex:none;height:210px;margin:8px 0 6px;background:#FBFDFD;border:1px solid #E3ECEE;border-radius:9px;overflow:hidden}
+.p13v-stage .p13v-fig svg {display:block;width:100%;height:100%}
+.p13v-ccap {flex:none;margin:0;font-size:25px;font-weight:750;color:#1F2937;line-height:1.3;text-align:center;white-space:nowrap}
 .p13v-fb {flex:none;position:relative;height:28px;margin:-2px 0}
 .p13v-fb i {position:absolute;display:block}
 .p13v-fb .ln {left:12.5%;right:12.5%;top:19px;height:0;border-top:2.6px solid var(--teal-ink)}
@@ -509,37 +505,24 @@ h3 {font-size:30px;line-height:1.27;font-weight:750}
 .p13v-fb .hd {left:calc(12.5% - 1px);top:14px;width:0;height:0;border-top:6px solid transparent;border-bottom:6px solid transparent;border-right:10px solid var(--teal-ink)}
 .p13v-fb span {position:absolute;left:50%;top:19px;transform:translate(-50%,-50%);background:var(--bg);border:1px solid #bfe2db;border-radius:999px;padding:3px 20px;font-size:22px;font-weight:800;color:var(--teal-ink);white-space:nowrap;line-height:1.2}
 
-/* 下层：左 45% 文献研究基础（大数字）+ 右 55% 科学价值 */
-.p13v-low {flex:1;min-height:0;display:grid;grid-template-columns:45fr 55fr;column-gap:16px}
-.p13v-panel {min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 16px;overflow:hidden}
+/* 下层三栏 44 : 26 : 30 */
+.p13v-low {flex:none;display:grid;grid-template-columns:44fr 26fr 30fr;column-gap:14px;height:404px}
+.p13v-panel {min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow:hidden}
 .p13v-panel .hd {flex:none;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .p13v-panel .hd h2 {margin:0;font-size:31px;font-weight:800;color:var(--teal-ink);line-height:1.2;white-space:nowrap}
 .p13v-panel .hd span {font-size:18px;color:var(--mute);font-weight:650;white-space:nowrap}
-.p13v-kpis {flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.p13v-kpis .k {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#F3F6F8;border:1px solid #E2E8F0;border-radius:12px;min-width:0}
-.p13v-kpis b {font:800 52px/1.05 Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}
-.p13v-kpis .k:nth-child(2) b {color:#1d4ed8}.p13v-kpis .k:nth-child(3) b {color:#0f766e}.p13v-kpis .k:nth-child(4) b {color:#b45309}
-.p13v-kpis span {font-size:23px;font-weight:750;color:#334155;line-height:1.2;white-space:nowrap}
-.p13v-stack-lb {flex:none;font-size:22px;font-weight:800;color:var(--ink);line-height:1.2}
-.p13v-stack {flex:none;display:flex;height:48px;border-radius:9px;overflow:hidden;border:1px solid #d9e2e5}
-.p13v-stack>div {display:flex;align-items:center;justify-content:center;gap:6px;font-size:22px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden}
-.p13v-stack b {font:800 26px/1 Arial,sans-serif}
-.p13v-stack>div.sm {font-size:20px;gap:4px}
-.p13v-stack>div.sm b {font-size:22px}
-.p13v-est {flex:none;display:flex;align-items:center;gap:18px;background:#FDF7EA;border:1.5px dashed #E4B98A;border-radius:10px;padding:8px 18px}
-.p13v-est b {font:800 56px/1.05 Arial,sans-serif;color:#9A4B0B;white-space:nowrap;letter-spacing:-.02em}
-.p13v-est b i {font-style:normal;font-size:28px;margin-left:6px;font-family:var(--font-sans)}
-.p13v-est span {display:block;font-size:24px;font-weight:750;color:var(--ink);line-height:1.25}
-.p13v-est em {display:block;font-style:normal;font-size:20px;font-weight:800;color:#9A4B0B;line-height:1.25}
-.p13v-value {flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
-.p13v-value svg {display:block;width:100%;height:100%}
+.p13v-lg i {display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 5px 0 8px;vertical-align:-1px}
+.p13v-fig {flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.p13v-fig svg {display:block;width:100%;height:100%}
+.p13v-pcap {flex:none;font-size:18px;font-weight:650;color:#334155;line-height:1.3}
+.p13v-kpis3 {flex:none;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.p13v-kpis3 .k {display:flex;align-items:baseline;justify-content:center;gap:8px;background:#F3F6F8;border-radius:10px;padding:5px 4px}
+.p13v-kpis3 b {font:800 38px/1.1 Arial,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.p13v-kpis3 span {font-size:20px;font-weight:750;color:#334155;white-space:nowrap}
 
-/* 底部：单一深墨青阶段栏 */
-.p13v-next {flex:none;display:flex;align-items:center;gap:12px;background:#142F39;border-radius:12px;padding:10px 20px;color:#fff;white-space:nowrap}
-.p13v-next .tag {font-size:22px;font-weight:800;padding:4px 14px;border-radius:8px;background:rgba(251,191,36,.16);color:#FCD34D;border:1px solid rgba(251,191,36,.5)}
-.p13v-next .lb {font-size:20px;font-weight:750;color:#9AE6D8;padding:3px 10px;border:1px solid #2E5A63;border-radius:7px}
-.p13v-next b {font-size:27px;font-weight:800;color:#fff}
-.p13v-next b.goal {color:#FCD34D}
+/* 底部结论栏 */
+.p13v-next {flex:none;display:flex;align-items:center;justify-content:center;gap:16px;background:#142F39;border-radius:12px;padding:10px 20px;color:#fff;white-space:nowrap}
+.p13v-next span {font-size:27px;font-weight:800;color:#fff}
 .p13v-next i {font-style:normal;font-size:27px;font-weight:800;color:#5EEAD4}
 /* ---- P12 · RPH-M：三段算法示意主卡（62%）+ 多标签锁参对齐条（24%） ---- */
 .p12-h1 {font-size:50px}
@@ -3893,11 +3876,11 @@ Q 204.4 140.6, 206.4 140.6
   <footer class="page-footer"><div>RPH-M 混合物理-统计建模架构（参考 Jorner et al., Chem. Sci. 2021 残差思想）· 多标签联合约束与不确定度量化</div><b>12/15</b></footer>
   <div class="notes">产率分解是有效串联分支近似。成环阶段用量化构象能垒和残差得到各通道有效速率，核心是 ΔG‡_j = ΔG‡_j,QM + δ_ML(x_TS, cond)。dr 给出实际主、次路径的有效速率比。转化率观测的是前体消耗，也可能包含流向副反应或失活的通量。终点转化率、分离产率和 dr 为不同参数提供约束，但没有普遍的唯一反演；乘法耗散取对数后各项可加，使各步贡献独立归因。测量粗产率与分离回收率，或补采时间序列、物料平衡及副产物，才可进一步区分活化、竞争成环与回收损失。预计通过 M0–M4 逐级检验物理项与不确定度对新文献和新骨架的贡献。</div>
 </section>
-<section class="slide" id="p13" data-title="从已知反应规律到未知环化反应的发现">
-  <header class="page-head"><div class="eyeline">论文科学主线与下一阶段计划</div><h1 class="p13v-h1">从已知反应规律到未知环化反应的发现</h1><p class="p13v-sub">机制驱动 · 化学空间拓展 · 实验闭环</p></header>
+<section class="slide" id="p13" data-title="从局部反应规律到未知化学空间的发现">
+  <header class="page-head"><div class="eyeline">论文科学主线与下一阶段计划</div><h1 class="p13v-h1">从局部反应规律到未知化学空间的发现</h1><p class="p13v-sub">物理规律提炼 · 跨体系泛化 · 实验验证</p></header>
   <div class="page-body"><div class="p13v">
     <div class="p13v-stage">
-      <div class="p13v-sc a"><div class="p13v-hd"><span class="n">01</span><h3>阐释反应规律</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><line x1="44" y1="20.108108108108127" x2="392" y2="20.108108108108127" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="25.108108108108127" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">40</text><line x1="44" y1="61.18918918918919" x2="392" y2="61.18918918918919" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="66.1891891891892" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">20</text><line x1="44" y1="102.27027027027027" x2="392" y2="102.27027027027027" stroke="#AFC5C9" stroke-width="1" stroke-linecap="round" stroke-dasharray="5 4"/><text x="38" y="107.27027027027027" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">0</text><line x1="44" y1="143.35135135135135" x2="392" y2="143.35135135135135" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="148.35135135135135" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">−20</text><line x1="44" y1="14" x2="44" y2="168" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="392" y="13" font-size="14" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">kcal/mol</text><path d="M46,102.3 H84 C152,102.3 150,39.7 218,39.7 C286,39.7 284,151.6 352,151.6 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,21.2 218,21.2 C286,21.2 284,137.1 352,137.1 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,70.9 218,70.9 C286,70.9 284,136.7 352,136.7 H392" stroke="#0B5F58" stroke-width="3.2" opacity="1" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,50.1 218,50.1 C286,50.1 284,121.8 352,121.8 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,63.4 218,63.4 C286,63.4 284,126.8 352,126.8 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,51.5 218,51.5 C286,51.5 284,123.9 352,123.9 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,48.3 218,48.3 C286,48.3 284,131.6 352,131.6 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,74.3 218,74.3 C286,74.3 284,162.1 352,162.1 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><line x1="84" y1="168" x2="84" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="84" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">R</text><line x1="218" y1="168" x2="218" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="218" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">TS</text><line x1="352" y1="168" x2="352" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="352" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">P</text><text x="58" y="31" font-size="18" font-weight="800" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">8 条验真反应</text><text x="58" y="55" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">ΔE‡ 13.6–39.5</text><text x="58" y="78" font-size="14" font-weight="600" fill="#4B5F6B" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r2SCAN-3c</text><text x="58" y="162" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">ΔE_rxn -29 ~ -10</text></svg></div><p class="p13v-cap">提炼可迁移的物理规律</p></div>
+      <div class="p13v-sc a"><div class="p13v-hd"><span class="n">01</span><h3>阐释反应规律</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><line x1="44" y1="20.108108108108127" x2="392" y2="20.108108108108127" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="25.108108108108127" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">40</text><line x1="44" y1="61.18918918918919" x2="392" y2="61.18918918918919" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="66.1891891891892" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">20</text><line x1="44" y1="102.27027027027027" x2="392" y2="102.27027027027027" stroke="#AFC5C9" stroke-width="1" stroke-linecap="round" stroke-dasharray="5 4"/><text x="38" y="107.27027027027027" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">0</text><line x1="44" y1="143.35135135135135" x2="392" y2="143.35135135135135" stroke="#E3ECEE" stroke-width="1" stroke-linecap="round"/><text x="38" y="148.35135135135135" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">−20</text><line x1="44" y1="14" x2="44" y2="168" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="392" y="13" font-size="14" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">kcal/mol</text><path d="M46,102.3 H84 C152,102.3 150,39.7 218,39.7 C286,39.7 284,151.6 352,151.6 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,21.2 218,21.2 C286,21.2 284,137.1 352,137.1 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,70.9 218,70.9 C286,70.9 284,136.7 352,136.7 H392" stroke="#0B5F58" stroke-width="3.2" opacity="1" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,50.1 218,50.1 C286,50.1 284,121.8 352,121.8 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,63.4 218,63.4 C286,63.4 284,126.8 352,126.8 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,51.5 218,51.5 C286,51.5 284,123.9 352,123.9 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,48.3 218,48.3 C286,48.3 284,131.6 352,131.6 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><path d="M46,102.3 H84 C152,102.3 150,74.3 218,74.3 C286,74.3 284,162.1 352,162.1 H392" stroke="#0F766E" stroke-width="2.2" opacity="0.42" stroke-linejoin="round"/><line x1="84" y1="168" x2="84" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="84" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">R</text><line x1="218" y1="168" x2="218" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="218" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">TS</text><line x1="352" y1="168" x2="352" y2="172" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><text x="352" y="187" font-size="18" font-weight="800" fill="#142F39" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">P</text><text x="58" y="31" font-size="18" font-weight="800" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">8 条验真反应</text><text x="58" y="55" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">ΔE‡ 13.6–39.5</text><text x="58" y="78" font-size="14" font-weight="600" fill="#4B5F6B" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r2SCAN-3c</text><text x="58" y="162" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">ΔE_rxn -29 ~ -10</text></svg></div><p class="p13v-ccap">提炼可迁移的物理规律</p></div>
       <div class="p13v-sc b"><div class="p13v-hd"><span class="n">02</span><h3>拓展化学空间</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p3a" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#6D28D9"/></marker></defs><text x="4" y="18" font-size="17" font-weight="800" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">已报道 · 真实提取产物</text><rect x="4" y="26" width="118" height="80" rx="7" fill="#FBFDFD" stroke="#E3ECEE" stroke-width="1"/><svg x="7" y="29" width="112" height="74" viewBox="0 0 461 215" preserveAspectRatio="xMidYMid meet">
 
 <path class='bond-0 atom-0 atom-1' d='M 38.5,157.0 L 57.0,167.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.6px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
@@ -4589,8 +4572,8 @@ L 221.4 169.7
 L 219.5 169.7
 L 219.5 155.7
 ' fill='#000000'/>
-</svg><line x1="250" y1="110" x2="278" y2="110" stroke="#6D28D9" stroke-width="2.4" stroke-linecap="round" marker-end="url(#p3a)" stroke-dasharray="5 4"/><rect x="284" y="26" width="116" height="164" rx="8" fill="#F3EEFC" stroke="#A78BFA" stroke-width="1.5" stroke-dasharray="5 4"/><text x="342" y="50" font-size="17" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">文献未报道</text><text x="342" y="77" font-size="17" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">设计目标</text><rect x="292" y="90" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="110" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">复杂中环</text><rect x="292" y="123" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="143" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">多环骨架</text><rect x="292" y="156" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="176" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">多官能团</text></svg></div><p class="p13v-cap">设计文献未报道的候选反应</p></div>
-      <div class="p13v-sc c"><div class="p13v-hd"><span class="n">03</span><h3>预测反应可行性</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><line x1="50" y1="176" x2="392" y2="176" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="50" y1="176" x2="50" y2="16" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="50.0" y1="176.0" x2="392.0" y2="16.0" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="6 4"/><text x="50.0" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">10</text><text x="42" y="181.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">10</text><text x="156.875" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">20</text><text x="42" y="131.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">20</text><text x="263.75" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">30</text><text x="42" y="81.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">30</text><text x="370.625" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">40</text><text x="42" y="31.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">40</text><text x="221" y="14" font-size="17" font-weight="800" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">xTB 能垒 → DFT 验真能垒（kcal/mol）</text><line x1="272.834375" y1="71.75" x2="272.834375" y2="73.65" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="272.8" cy="73.7" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="350.63937500000003" y1="35.349999999999994" x2="350.63937500000003" y2="28.549999999999983" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="350.6" cy="28.5" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="99.483125" y1="152.85" x2="99.483125" y2="149.6" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="99.5" cy="149.6" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="213.09125000000003" y1="99.69999999999999" x2="213.09125000000003" y2="98.95" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="213.1" cy="99.0" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="142.98125" y1="132.5" x2="142.98125" y2="131.5" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="143.0" cy="131.5" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="187.655" y1="111.60000000000001" x2="187.655" y2="102.4" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="187.7" cy="102.4" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="94.139375" y1="155.35" x2="94.139375" y2="157.8" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="94.1" cy="157.8" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><text x="392" y="150" font-size="17" font-weight="800" fill="#142F39" text-anchor="end" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">7 条验真反应 · MAD 0.7</text><text x="392" y="171" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">最大偏差 1.8 kcal/mol</text></svg></div><p class="p13v-cap">预测可行性、产率与选择性</p></div>
+</svg><line x1="250" y1="110" x2="278" y2="110" stroke="#6D28D9" stroke-width="2.4" stroke-linecap="round" marker-end="url(#p3a)" stroke-dasharray="5 4"/><rect x="284" y="26" width="116" height="164" rx="8" fill="#F3EEFC" stroke="#A78BFA" stroke-width="1.5" stroke-dasharray="5 4"/><text x="342" y="50" font-size="17" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">文献未报道</text><text x="342" y="77" font-size="17" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">设计目标</text><rect x="292" y="90" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="110" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">复杂中环</text><rect x="292" y="123" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="143" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">多环骨架</text><rect x="292" y="156" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/><text x="342" y="176" font-size="17" font-weight="700" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">多官能团</text></svg></div><p class="p13v-ccap">设计文献未报道的候选反应</p></div>
+      <div class="p13v-sc c"><div class="p13v-hd"><span class="n">03</span><h3>预测反应可行性</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><line x1="50" y1="176" x2="392" y2="176" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="50" y1="176" x2="50" y2="16" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="50.0" y1="176.0" x2="392.0" y2="16.0" stroke="#9DB3B8" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="6 4"/><text x="50.0" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">10</text><text x="42" y="181.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">10</text><text x="156.875" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">20</text><text x="42" y="131.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">20</text><text x="263.75" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">30</text><text x="42" y="81.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">30</text><text x="370.625" y="189" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">40</text><text x="42" y="31.0" font-size="15" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">40</text><text x="221" y="14" font-size="17" font-weight="800" fill="#142F39" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">xTB 能垒 → DFT 验真能垒（kcal/mol）</text><line x1="272.834375" y1="71.75" x2="272.834375" y2="73.65" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="272.8" cy="73.7" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="350.63937500000003" y1="35.349999999999994" x2="350.63937500000003" y2="28.549999999999983" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="350.6" cy="28.5" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="99.483125" y1="152.85" x2="99.483125" y2="149.6" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="99.5" cy="149.6" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="213.09125000000003" y1="99.69999999999999" x2="213.09125000000003" y2="98.95" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="213.1" cy="99.0" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="142.98125" y1="132.5" x2="142.98125" y2="131.5" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="143.0" cy="131.5" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="187.655" y1="111.60000000000001" x2="187.655" y2="102.4" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="187.7" cy="102.4" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><line x1="94.139375" y1="155.35" x2="94.139375" y2="157.8" stroke="#B45309" stroke-width="2.2" stroke-linecap="round"/><circle cx="94.1" cy="157.8" r="5.6" fill="#0F766E" stroke="#FFFFFF" stroke-width="2"/><text x="392" y="150" font-size="17" font-weight="800" fill="#142F39" text-anchor="end" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">7 条验真反应 · MAD 0.7</text><text x="392" y="171" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">最大偏差 1.8 kcal/mol</text></svg></div><p class="p13v-ccap">预测可行性、产率与选择性</p></div>
       <div class="p13v-sc d"><div class="p13v-hd"><span class="n">04</span><h3>实验验证闭环</h3></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 199" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p3l" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#0B5F58"/></marker><marker id="p3s0" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#142F39"/></marker><marker id="p3s1" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#142F39"/></marker><marker id="p3b" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#6D28D9"/></marker></defs><text x="4" y="16" font-size="16" font-weight="800" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">首批验证对象 · real_nitrone_001</text><rect x="4" y="22" width="158" height="84" rx="7" fill="#FBFDFD" stroke="#E3ECEE" stroke-width="1"/><svg x="7" y="25" width="152" height="78" viewBox="0 0 450 302" preserveAspectRatio="xMidYMid meet">
 
 <path class='bond-10 atom-10 atom-11' d='M 273.3,237.9 L 279.1,247.9 L 253.2,263.0 L 247.4,253.0 Z' style='fill:#2659BF;fill-rule:evenodd;fill-opacity:1;stroke:#2659BF;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
@@ -4932,358 +4915,13 @@ Q 201.6 132.7, 201.6 135.4
 Q 201.6 138.3, 202.8 139.7
 Q 203.9 141.1, 206.1 141.1
 ' fill='#191919'/>
-</svg><text x="202" y="52" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">分子内</text><text x="202" y="79" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">[3+2]</text><line x1="166" y1="90" x2="238" y2="90" stroke="#0B5F58" stroke-width="2.4" stroke-linecap="round" marker-end="url(#p3l)"/><rect x="4" y="124" width="122" height="34" rx="8" fill="#0F766E" stroke="#0F766E" stroke-width="1.6"/><text x="65" y="147" font-size="17" font-weight="800" fill="#FFFFFF" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">① RPH 预测</text><line x1="128" y1="141" x2="140" y2="141" stroke="#142F39" stroke-width="2" stroke-linecap="round" marker-end="url(#p3s0)"/><rect x="143" y="124" width="122" height="34" rx="8" fill="#FDF1DF" stroke="#B45309" stroke-width="1.6" stroke-dasharray="5 4"/><text x="204" y="147" font-size="17" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">② 湿实验验证</text><line x1="267" y1="141" x2="279" y2="141" stroke="#142F39" stroke-width="2" stroke-linecap="round" marker-end="url(#p3s1)"/><rect x="282" y="124" width="122" height="34" rx="8" fill="#FDF1DF" stroke="#B45309" stroke-width="1.6" stroke-dasharray="5 4"/><text x="343" y="147" font-size="17" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">③ 数据回流</text><path d="M345,158 V174 H65 V162" stroke="#6D28D9" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#p3b)" fill="none"/><rect x="152" y="164" width="104" height="20" rx="10" fill="#F6F2FC" stroke="none" stroke-width="0"/><text x="204" y="179" font-size="16" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">闭环校准模型</text></svg></div><p class="p13v-cap">真实合成验证与模型校准</p></div>
+</svg><text x="202" y="52" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">分子内</text><text x="202" y="79" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">[3+2]</text><line x1="166" y1="90" x2="238" y2="90" stroke="#0B5F58" stroke-width="2.4" stroke-linecap="round" marker-end="url(#p3l)"/><rect x="4" y="124" width="122" height="34" rx="8" fill="#0F766E" stroke="#0F766E" stroke-width="1.6"/><text x="65" y="147" font-size="17" font-weight="800" fill="#FFFFFF" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">① RPH 预测</text><line x1="128" y1="141" x2="140" y2="141" stroke="#142F39" stroke-width="2" stroke-linecap="round" marker-end="url(#p3s0)"/><rect x="143" y="124" width="122" height="34" rx="8" fill="#FDF1DF" stroke="#B45309" stroke-width="1.6" stroke-dasharray="5 4"/><text x="204" y="147" font-size="17" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">② 湿实验验证</text><line x1="267" y1="141" x2="279" y2="141" stroke="#142F39" stroke-width="2" stroke-linecap="round" marker-end="url(#p3s1)"/><rect x="282" y="124" width="122" height="34" rx="8" fill="#FDF1DF" stroke="#B45309" stroke-width="1.6" stroke-dasharray="5 4"/><text x="343" y="147" font-size="17" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">③ 数据回流</text><path d="M345,158 V174 H65 V162" stroke="#6D28D9" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#p3b)" fill="none"/><rect x="152" y="164" width="104" height="20" rx="10" fill="#F6F2FC" stroke="none" stroke-width="0"/><text x="204" y="179" font-size="16" font-weight="800" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">闭环校准模型</text></svg></div><p class="p13v-ccap">真实合成验证与模型校准</p></div>
     </div>
     <div class="p13v-fb"><i class="ln"></i><i class="st"></i><i class="hd"></i><span>实验反馈 · 数据扩充 · 模型校准</span></div>
     <div class="p13v-low">
-      <div class="p13v-panel"><div class="hd"><h2>硝酮 [3+2]｜文献研究基础</h2><span>检索统计 2026.12.08–12.09</span></div>
-        <div class="p13v-kpis"><div class="k"><b>9,928</b><span>唯一 DOI 评分</span></div><div class="k"><b>578</b><span>确认候选 DOI</span></div><div class="k"><b>93</b><span>已归档文献</span></div><div class="k"><b>50</b><span>已提取反应</span></div></div>
-        <div class="p13v-stack-lb">已归档文献构成</div>
-        <div class="p13v-stack"><div class="" style="width:45.2%;background:#0F766E">方法学与底物拓展 <b>42</b></div><div class="" style="width:22.6%;background:#2563EB">全合成 <b>21</b></div><div class="" style="width:22.6%;background:#3B5FA3">综述与专著 <b>21</b></div><div class="sm" style="width:9.7%;background:#B45309">机理 <b>9</b></div></div>
-        <div class="p13v-est"><b>2,000–3,000<i>条</i></b><div><span>预计可提取反应记录</span><em>规模估算，尚未入库</em></div></div>
-      </div>
-      <div class="p13v-panel"><div class="hd"><h2>从已知化学空间走向复杂环系</h2><span>Phorbol 关键环化攻坚目标</span></div><div class="p13v-value"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 934 330" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p3py" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#6D28D9"/></marker><marker id="p3v" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0.8L7.2 4L0 7.2Z" fill="#0B5F58"/></marker></defs><text x="52" y="22" font-size="19" font-weight="800" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">已知反应丰富 → 复杂环系稀缺</text><path d="M6,44 V300" stroke="#6D28D9" stroke-width="3" marker-end="url(#p3py)"/><text x="38" y="172" font-size="17" font-weight="700" fill="#6D28D9" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" transform="rotate(-90 38 172)">文献覆盖递减</text><polygon points="51.0,40 425.0,40 408.0,118 68.0,118" fill="#DFF1EC"/><text x="238" y="76" font-size="27" font-weight="800" fill="#075C54" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">分子间 [3+2]</text><text x="238" y="106" font-size="20" font-weight="700" fill="#075C54" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">文献丰富</text><polygon points="88.5,126 387.5,126 370.5,204 105.5,204" fill="#E3ECF6"/><text x="238" y="162" font-size="27" font-weight="800" fill="#1D4ED8" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">5–6 元并环</text><text x="238" y="192" font-size="20" font-weight="700" fill="#1D4ED8" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">研究相对较多</text><polygon points="118.0,212 358.0,212 341.0,290 135.0,290" fill="#6D28D9"/><text x="238" y="248" font-size="27" font-weight="800" fill="#FFFFFF" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">7–11 元复杂中环</text><text x="238" y="278" font-size="20" font-weight="700" fill="#FFFFFF" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">研究稀缺</text><rect x="52" y="296" width="372" height="28" rx="6" fill="#FBF4EF" stroke="#E4CBBE" stroke-width="1"/><text x="238" y="316" font-size="17" font-weight="800" fill="#A35D43" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">定性示意 · 非实际数量比例</text><rect x="428" y="2" width="502" height="326" rx="10" fill="#FBFDFD" stroke="#CBDDD9" stroke-width="1.3"/><text x="440" y="24" font-size="17" font-weight="800" fill="#0B5F58" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">已实测的方法验证例</text><text x="918" y="24" font-size="16" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">real_nitrone_001 · DOI 10.1039/b800840j</text><rect x="440" y="32" width="186" height="84" rx="7" fill="#FFFFFF" stroke="#E3ECEE" stroke-width="1"/><svg x="443" y="35" width="180" height="78" viewBox="0 0 450 302" preserveAspectRatio="xMidYMid meet">
-
-<path class='bond-10 atom-10 atom-11' d='M 273.3,237.9 L 279.1,247.9 L 253.2,263.0 L 247.4,253.0 Z' style='fill:#2659BF;fill-rule:evenodd;fill-opacity:1;stroke:#2659BF;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-15 atom-15 atom-16' d='M 325.2,122.3 L 336.6,123.5 L 333.6,153.3 L 322.1,152.1 Z' style='fill:#0F756D;fill-rule:evenodd;fill-opacity:1;stroke:#0F756D;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<ellipse cx='250.3' cy='258.0' rx='9.0' ry='9.0' class='atom-10'  style='fill:#2659BF;fill-rule:evenodd;stroke:#2659BF;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='276.2' cy='242.9' rx='9.0' ry='9.0' class='atom-11'  style='fill:#2659BF;fill-rule:evenodd;stroke:#2659BF;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='327.8' cy='152.7' rx='9.0' ry='9.0' class='atom-15'  style='fill:#0F756D;fill-rule:evenodd;stroke:#0F756D;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='335.3' cy='122.8' rx='13.7' ry='10.0' class='atom-16'  style='fill:#0F756D;fill-rule:evenodd;stroke:#0F756D;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='311.9' cy='103.0' rx='13.9' ry='10.2' class='atom-17'  style='fill:#B25B42;fill-rule:evenodd;stroke:#B25B42;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-0 atom-0 atom-1' d='M 42.1,168.7 L 42.2,190.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-1 atom-1 atom-2' d='M 49.6,203.0 L 68.3,213.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-2 atom-2 atom-3' d='M 68.3,213.7 L 68.3,243.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-3 atom-3 atom-4' d='M 68.3,243.6 L 94.4,258.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-3 atom-3 atom-4' d='M 72.8,241.0 L 94.4,253.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-4 atom-4 atom-5' d='M 94.4,258.6 L 120.3,243.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-5 atom-5 atom-6' d='M 120.3,243.5 L 146.4,258.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-6 atom-6 atom-7' d='M 146.4,258.4 L 164.9,247.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-7 atom-7 atom-8' d='M 179.7,247.5 L 198.3,258.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-8 atom-8 atom-9' d='M 198.3,258.2 L 224.2,243.1' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-9 atom-9 atom-10' d='M 224.2,243.1 L 250.3,258.0' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-10 atom-10 atom-11' d='M 250.3,258.0 L 276.2,242.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-10 atom-10 atom-11' d='M 250.3,252.8 L 271.7,240.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-11 atom-11 atom-12' d='M 276.2,242.9 L 276.1,212.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-12 atom-12 atom-13' d='M 276.1,212.9 L 302.0,197.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-13 atom-13 atom-14' d='M 302.0,197.8 L 301.9,167.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-14 atom-14 atom-15' d='M 301.9,167.8 L 327.8,152.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-15 atom-15 atom-16' d='M 327.8,152.7 L 330.1,130.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-15 atom-15 atom-16' d='M 332.6,149.9 L 334.5,131.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-16 atom-16 atom-17' d='M 324.6,117.2 L 315.9,109.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-17 atom-16 atom-18' d='M 345.9,119.6 L 360.2,116.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-18 atom-18 atom-19' d='M 360.2,116.5 L 370.7,86.9 L 372.3,89.1 L 375.0,88.8 Z' style='fill:#191919;fill-rule:evenodd;fill-opacity:1;stroke:#191919;stroke-width:0.6px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-19 atom-19 atom-20' d='M 372.3,89.1 L 354.6,64.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-19 atom-19 atom-20' d='M 374.4,84.3 L 359.7,64.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-20 atom-20 atom-21' d='M 354.6,64.9 L 366.7,37.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-21 atom-21 atom-22' d='M 366.7,37.4 L 396.5,34.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-21 atom-21 atom-22' d='M 369.7,41.6 L 394.4,38.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-22 atom-22 atom-23' d='M 396.5,34.2 L 414.2,58.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-23 atom-23 atom-24' d='M 414.2,58.4 L 402.1,85.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-23 atom-23 atom-24' d='M 409.0,59.0 L 399.0,81.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-24 atom-18 atom-25' d='M 360.2,116.5 L 375.3,142.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-25 atom-25 atom-26' d='M 375.3,142.5 L 362.5,156.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-26 atom-5 atom-27' d='M 120.3,243.5 L 120.3,213.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-26 atom-5 atom-27' d='M 115.8,240.9 L 115.8,216.1' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-27 atom-27 atom-28' d='M 120.3,213.5 L 94.2,198.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-28 atom-28 atom-2' d='M 94.2,198.5 L 68.3,213.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-28 atom-28 atom-2' d='M 94.2,203.7 L 72.8,216.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-29 atom-26 atom-15' d='M 347.9,161.5 L 327.8,152.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-30 atom-24 atom-19' d='M 402.1,85.8 L 372.3,89.1' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path d='M 68.3,242.1 L 68.3,243.6 L 69.6,244.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 93.1,257.8 L 94.4,258.6 L 95.7,257.8' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 145.1,257.6 L 146.4,258.4 L 147.3,257.8' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 197.4,257.7 L 198.3,258.2 L 199.6,257.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 223.0,243.8 L 224.2,243.1 L 225.6,243.8' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 249.0,257.2 L 250.3,258.0 L 251.6,257.2' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 274.9,243.7 L 276.2,242.9 L 276.2,241.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 276.1,214.4 L 276.1,212.9 L 277.4,212.1' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 300.7,198.6 L 302.0,197.8 L 302.0,196.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 301.9,169.3 L 301.9,167.8 L 303.2,167.0' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 359.5,116.7 L 360.2,116.5 L 360.9,117.8' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 371.4,87.9 L 372.3,89.1 L 373.8,88.9' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 355.5,66.1 L 354.6,64.9 L 355.2,63.5' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 366.1,38.8 L 366.7,37.4 L 368.2,37.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 395.0,34.3 L 396.5,34.2 L 397.4,35.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 413.3,57.2 L 414.2,58.4 L 413.6,59.8' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 402.7,84.5 L 402.1,85.8 L 400.6,86.0' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 374.5,141.2 L 375.3,142.5 L 374.7,143.2' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 120.3,215.0 L 120.3,213.5 L 119.0,212.7' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 95.5,199.3 L 94.2,198.5 L 92.9,199.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='atom-1' d='M 35.8 198.8
-Q 35.8 195.4, 37.4 193.5
-Q 39.1 191.7, 42.2 191.7
-Q 45.3 191.7, 47.0 193.5
-Q 48.7 195.4, 48.7 198.8
-Q 48.7 202.2, 47.0 204.1
-Q 45.3 206.1, 42.2 206.1
-Q 39.1 206.1, 37.4 204.1
-Q 35.8 202.2, 35.8 198.8
-M 42.2 204.5
-Q 44.4 204.5, 45.5 203.0
-Q 46.7 201.6, 46.7 198.8
-Q 46.7 196.0, 45.5 194.6
-Q 44.4 193.2, 42.2 193.2
-Q 40.1 193.2, 38.9 194.6
-Q 37.8 196.0, 37.8 198.8
-Q 37.8 201.6, 38.9 203.0
-Q 40.1 204.5, 42.2 204.5
-' fill='#191919'/>
-<path class='atom-7' d='M 165.9 243.3
-Q 165.9 240.0, 167.5 238.1
-Q 169.2 236.2, 172.3 236.2
-Q 175.4 236.2, 177.1 238.1
-Q 178.7 240.0, 178.7 243.3
-Q 178.7 246.7, 177.0 248.7
-Q 175.4 250.6, 172.3 250.6
-Q 169.2 250.6, 167.5 248.7
-Q 165.9 246.7, 165.9 243.3
-M 172.3 249.0
-Q 174.4 249.0, 175.6 247.6
-Q 176.7 246.1, 176.7 243.3
-Q 176.7 240.6, 175.6 239.2
-Q 174.4 237.8, 172.3 237.8
-Q 170.2 237.8, 169.0 239.2
-Q 167.8 240.5, 167.8 243.3
-Q 167.8 246.1, 169.0 247.6
-Q 170.2 249.0, 172.3 249.0
-' fill='#191919'/>
-<path class='atom-16' d='M 327.8 115.9
-L 332.4 123.3
-Q 332.8 124.0, 333.6 125.4
-Q 334.3 126.7, 334.3 126.8
-L 334.3 115.9
-L 336.2 115.9
-L 336.2 129.9
-L 334.3 129.9
-L 329.4 121.8
-Q 328.8 120.8, 328.2 119.7
-Q 327.6 118.6, 327.4 118.3
-L 327.4 129.9
-L 325.6 129.9
-L 325.6 115.9
-L 327.8 115.9
-' fill='#191919'/>
-<path class='atom-16' d='M 338.8 118.4
-L 341.3 118.4
-L 341.3 115.8
-L 342.4 115.8
-L 342.4 118.4
-L 344.9 118.4
-L 344.9 119.3
-L 342.4 119.3
-L 342.4 122.0
-L 341.3 122.0
-L 341.3 119.3
-L 338.8 119.3
-L 338.8 118.4
-' fill='#191919'/>
-<path class='atom-17' d='M 302.1 102.9
-Q 302.1 99.5, 303.7 97.7
-Q 305.4 95.8, 308.5 95.8
-Q 311.6 95.8, 313.3 97.7
-Q 314.9 99.5, 314.9 102.9
-Q 314.9 106.3, 313.3 108.3
-Q 311.6 110.2, 308.5 110.2
-Q 305.4 110.2, 303.7 108.3
-Q 302.1 106.3, 302.1 102.9
-M 308.5 108.6
-Q 310.6 108.6, 311.8 107.2
-Q 313.0 105.7, 313.0 102.9
-Q 313.0 100.2, 311.8 98.8
-Q 310.6 97.4, 308.5 97.4
-Q 306.4 97.4, 305.2 98.8
-Q 304.0 100.1, 304.0 102.9
-Q 304.0 105.7, 305.2 107.2
-Q 306.4 108.6, 308.5 108.6
-' fill='#191919'/>
-<path class='atom-17' d='M 316.9 98.1
-L 321.7 98.1
-L 321.7 99.1
-L 316.9 99.1
-L 316.9 98.1
-' fill='#191919'/>
-<path class='atom-26' d='M 348.9 164.8
-Q 348.9 161.5, 350.5 159.6
-Q 352.2 157.7, 355.3 157.7
-Q 358.4 157.7, 360.1 159.6
-Q 361.7 161.5, 361.7 164.8
-Q 361.7 168.2, 360.0 170.2
-Q 358.4 172.1, 355.3 172.1
-Q 352.2 172.1, 350.5 170.2
-Q 348.9 168.3, 348.9 164.8
-M 355.3 170.5
-Q 357.4 170.5, 358.6 169.1
-Q 359.7 167.6, 359.7 164.8
-Q 359.7 162.1, 358.6 160.7
-Q 357.4 159.3, 355.3 159.3
-Q 353.2 159.3, 352.0 160.7
-Q 350.8 162.1, 350.8 164.8
-Q 350.8 167.7, 352.0 169.1
-Q 353.2 170.5, 355.3 170.5
-' fill='#191919'/>
-<path class="new-bond" d="M303.2,116.9 L255.6,244.0" stroke="#0B5F58" stroke-width="4.4" stroke-dasharray="10 6" stroke-linecap="round" fill="none"/><path class="new-bond" d="M320.4,165.7 L283.7,229.9" stroke="#0B5F58" stroke-width="4.4" stroke-dasharray="10 6" stroke-linecap="round" fill="none"/></svg><rect x="660" y="32" width="186" height="84" rx="7" fill="#FFFFFF" stroke="#E3ECEE" stroke-width="1"/><svg x="663" y="35" width="180" height="78" viewBox="0 0 336 252" preserveAspectRatio="xMidYMid meet">
-
-<path class='bond-15 atom-15 atom-16' d='M 250.0,164.3 L 270.2,171.9 L 274.0,185.7 L 238.1,172.2 Z' style='fill:#6D28D8;fill-rule:evenodd;fill-opacity:1;stroke:#6D28D8;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-32 atom-15 atom-25' d='M 239.7,134.0 L 250.8,142.8 L 250.0,164.3 L 238.1,172.2 Z' style='fill:#6D28D8;fill-rule:evenodd;fill-opacity:1;stroke:#6D28D8;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-16 atom-16 atom-17' d='M 283.7,155.0 L 298.0,155.5 L 274.0,185.7 L 270.2,171.9 Z' style='fill:#6D28D8;fill-rule:evenodd;fill-opacity:1;stroke:#6D28D8;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-17 atom-17 atom-18' d='M 276.3,123.6 L 298.0,155.5 L 283.7,155.0 L 271.5,136.9 Z' style='fill:#6D28D8;fill-rule:evenodd;fill-opacity:1;stroke:#6D28D8;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-24 atom-18 atom-25' d='M 276.3,123.6 L 271.5,136.9 L 250.8,142.8 L 239.7,134.0 Z' style='fill:#6D28D8;fill-rule:evenodd;fill-opacity:1;stroke:#6D28D8;stroke-width:0.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<ellipse cx='244.0' cy='168.3' rx='9.0' ry='9.0' class='atom-15'  style='fill:#6D28D85B;fill-rule:evenodd;stroke:#6D28D85B;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='272.1' cy='178.9' rx='9.1' ry='10.2' class='atom-16'  style='fill:#6D28D85B;fill-rule:evenodd;stroke:#6D28D85B;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='290.8' cy='155.2' rx='9.0' ry='9.0' class='atom-17'  style='fill:#6D28D85B;fill-rule:evenodd;stroke:#6D28D85B;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='273.9' cy='130.3' rx='9.0' ry='9.0' class='atom-18'  style='fill:#6D28D85B;fill-rule:evenodd;stroke:#6D28D85B;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<ellipse cx='245.2' cy='138.4' rx='9.0' ry='9.9' class='atom-25'  style='fill:#6D28D85B;fill-rule:evenodd;stroke:#6D28D85B;stroke-width:1.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-0 atom-0 atom-1' d='M 39.3,180.8 L 41.6,159.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-1 atom-1 atom-2' d='M 49.9,147.7 L 69.9,138.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-2 atom-2 atom-3' d='M 69.9,138.7 L 72.7,108.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-3 atom-3 atom-4' d='M 72.7,108.8 L 100.0,96.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-3 atom-3 atom-4' d='M 77.0,111.9 L 99.5,101.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-4 atom-4 atom-5' d='M 100.0,96.4 L 124.5,113.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-5 atom-5 atom-6' d='M 124.5,113.8 L 151.2,100.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-6 atom-6 atom-7' d='M 151.2,100.4 L 168.8,111.1' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-7 atom-7 atom-8' d='M 183.7,111.4 L 202.2,100.8' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-8 atom-8 atom-9' d='M 202.2,100.8 L 227.1,116.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-9 atom-9 atom-10' d='M 227.1,116.3 L 223.7,163.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-10 atom-10 atom-11' d='M 223.7,163.6 L 202.9,165.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-11 atom-11 atom-12' d='M 202.9,165.2 L 194.9,193.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-12 atom-12 atom-13' d='M 194.9,193.6 L 219.9,212.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-13 atom-13 atom-14' d='M 219.9,212.7 L 247.6,197.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-14 atom-14 atom-15' d='M 247.6,197.6 L 244.0,168.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-15 atom-15 atom-16' d='M 244.0,168.3 L 264.7,176.0' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-16 atom-16 atom-17' d='M 278.5,170.7 L 290.8,155.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-17 atom-17 atom-18' d='M 290.8,155.2 L 273.9,130.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-18 atom-18 atom-19' d='M 273.9,130.3 L 270.8,97.1 L 273.2,98.2 L 275.6,96.5 Z' style='fill:#191919;fill-rule:evenodd;fill-opacity:1;stroke:#191919;stroke-width:0.6px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='bond-19 atom-19 atom-20' d='M 273.2,98.2 L 297.6,80.9' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-19 atom-19 atom-20' d='M 272.7,92.9 L 292.8,78.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-20 atom-20 atom-21' d='M 297.6,80.9 L 294.9,51.0' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-21 atom-21 atom-22' d='M 294.9,51.0 L 267.6,38.4' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-21 atom-21 atom-22' d='M 290.6,54.0 L 268.1,43.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-22 atom-22 atom-23' d='M 267.6,38.4 L 243.1,55.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-23 atom-23 atom-24' d='M 243.1,55.7 L 245.9,85.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-23 atom-23 atom-24' d='M 247.9,57.9 L 250.2,82.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-24 atom-18 atom-25' d='M 273.9,130.3 L 251.6,136.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-25 atom-25 atom-26' d='M 238.9,138.0 L 213.5,136.0' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-26 atom-5 atom-27' d='M 124.5,113.8 L 121.6,143.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-26 atom-5 atom-27' d='M 119.7,116.0 L 117.3,140.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-27 atom-27 atom-28' d='M 121.6,143.6 L 94.3,156.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-28 atom-28 atom-2' d='M 94.3,156.2 L 69.9,138.7' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-28 atom-28 atom-2' d='M 94.8,150.9 L 74.7,136.5' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-29 atom-15 atom-10' d='M 244.0,168.3 L 223.7,163.6' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-30 atom-24 atom-19' d='M 245.9,85.6 L 273.2,98.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-31 atom-26 atom-11' d='M 205.2,143.7 L 202.9,165.2' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path class='bond-32 atom-25 atom-15' d='M 244.9,146.5 L 244.0,168.3' style='fill:none;fill-rule:evenodd;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
-<path d='M 72.5,110.3 L 72.7,108.8 L 74.0,108.2' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 98.6,97.1 L 100.0,96.4 L 101.2,97.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 149.8,101.0 L 151.2,100.4 L 152.0,100.9' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 201.3,101.4 L 202.2,100.8 L 203.5,101.6' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 225.9,115.5 L 227.1,116.3 L 227.0,118.7' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 195.3,192.2 L 194.9,193.6 L 196.1,194.6' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 218.7,211.8 L 219.9,212.7 L 221.3,212.0' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 246.2,198.4 L 247.6,197.6 L 247.4,196.1' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 290.2,156.0 L 290.8,155.2 L 290.0,154.0' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 274.7,131.5 L 273.9,130.3 L 272.8,130.6' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 274.4,97.3 L 273.2,98.2 L 271.8,97.5' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 296.4,81.7 L 297.6,80.9 L 297.5,79.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 295.0,52.5 L 294.9,51.0 L 293.5,50.4' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 269.0,39.1 L 267.6,38.4 L 266.4,39.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 244.3,54.8 L 243.1,55.7 L 243.2,57.2' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 245.8,84.1 L 245.9,85.6 L 247.3,86.2' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 121.7,142.1 L 121.6,143.6 L 120.2,144.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path d='M 95.7,155.5 L 94.3,156.2 L 93.1,155.3' style='fill:none;stroke:#191919;stroke-width:2.4px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
-<path class='atom-1' d='M 36.1 151.1
-Q 36.1 147.7, 37.7 145.8
-Q 39.4 143.9, 42.5 143.9
-Q 45.6 143.9, 47.3 145.8
-Q 48.9 147.7, 48.9 151.1
-Q 48.9 154.5, 47.2 156.4
-Q 45.6 158.3, 42.5 158.3
-Q 39.4 158.3, 37.7 156.4
-Q 36.1 154.5, 36.1 151.1
-M 42.5 156.8
-Q 44.6 156.8, 45.8 155.3
-Q 46.9 153.9, 46.9 151.1
-Q 46.9 148.3, 45.8 146.9
-Q 44.6 145.5, 42.5 145.5
-Q 40.4 145.5, 39.2 146.9
-Q 38.0 148.3, 38.0 151.1
-Q 38.0 153.9, 39.2 155.3
-Q 40.4 156.8, 42.5 156.8
-' fill='#191919'/>
-<path class='atom-7' d='M 169.8 115.7
-Q 169.8 112.3, 171.4 110.5
-Q 173.1 108.6, 176.2 108.6
-Q 179.3 108.6, 181.0 110.5
-Q 182.7 112.3, 182.7 115.7
-Q 182.7 119.1, 181.0 121.1
-Q 179.3 123.0, 176.2 123.0
-Q 173.1 123.0, 171.4 121.1
-Q 169.8 119.1, 169.8 115.7
-M 176.2 121.4
-Q 178.4 121.4, 179.5 120.0
-Q 180.7 118.5, 180.7 115.7
-Q 180.7 113.0, 179.5 111.6
-Q 178.4 110.2, 176.2 110.2
-Q 174.1 110.2, 172.9 111.5
-Q 171.8 112.9, 171.8 115.7
-Q 171.8 118.5, 172.9 120.0
-Q 174.1 121.4, 176.2 121.4
-' fill='#191919'/>
-<path class='atom-16' d='M 265.7 178.8
-Q 265.7 175.5, 267.4 173.6
-Q 269.0 171.7, 272.1 171.7
-Q 275.2 171.7, 276.9 173.6
-Q 278.6 175.5, 278.6 178.8
-Q 278.6 182.3, 276.9 184.2
-Q 275.2 186.1, 272.1 186.1
-Q 269.0 186.1, 267.4 184.2
-Q 265.7 182.3, 265.7 178.8
-M 272.1 184.5
-Q 274.3 184.5, 275.4 183.1
-Q 276.6 181.7, 276.6 178.8
-Q 276.6 176.1, 275.4 174.7
-Q 274.3 173.3, 272.1 173.3
-Q 270.0 173.3, 268.8 174.7
-Q 267.7 176.1, 267.7 178.8
-Q 267.7 181.7, 268.8 183.1
-Q 270.0 184.5, 272.1 184.5
-' fill='#191919'/>
-<path class='atom-25' d='M 242.1 131.4
-L 246.7 138.9
-Q 247.2 139.6, 247.9 140.9
-Q 248.7 142.2, 248.7 142.3
-L 248.7 131.4
-L 250.6 131.4
-L 250.6 145.5
-L 248.6 145.5
-L 243.7 137.3
-Q 243.1 136.4, 242.5 135.3
-Q 241.9 134.2, 241.8 133.9
-L 241.8 145.5
-L 239.9 145.5
-L 239.9 131.4
-L 242.1 131.4
-' fill='#191919'/>
-<path class='atom-26' d='M 199.6 135.4
-Q 199.6 132.1, 201.3 130.2
-Q 203.0 128.3, 206.1 128.3
-Q 209.2 128.3, 210.9 130.2
-Q 212.5 132.1, 212.5 135.4
-Q 212.5 138.9, 210.8 140.8
-Q 209.1 142.7, 206.1 142.7
-Q 203.0 142.7, 201.3 140.8
-Q 199.6 138.9, 199.6 135.4
-M 206.1 141.1
-Q 208.2 141.1, 209.4 139.7
-Q 210.5 138.3, 210.5 135.4
-Q 210.5 132.7, 209.4 131.3
-Q 208.2 129.9, 206.1 129.9
-Q 203.9 129.9, 202.8 131.3
-Q 201.6 132.7, 201.6 135.4
-Q 201.6 138.3, 202.8 139.7
-Q 203.9 141.1, 206.1 141.1
-' fill='#191919'/>
-</svg><line x1="630" y1="60" x2="656" y2="60" stroke="#0B5F58" stroke-width="2.4" stroke-linecap="round" marker-end="url(#p3v)"/><text x="643" y="88" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">分子内</text><text x="643" y="115" font-size="16" font-weight="800" fill="#0B5F58" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">[3+2]</text><text x="918" y="137" font-size="16" font-weight="600" fill="#4B5F6B" text-anchor="end" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">青虚线：新形成键　紫：目标五元杂环</text><text x="440" y="160" font-size="19" font-weight="800" fill="#6D28D9" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">攻坚目标</text><text x="440" y="208" font-size="34" font-weight="800" fill="#142F39" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">Phorbol</text><rect x="440" y="226" width="14" height="14" rx="3" fill="#6D28D9" stroke="none" stroke-width="0"/><text x="462" y="239" font-size="18" font-weight="700" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">A 环 · 五元</text><rect x="440" y="252" width="14" height="14" rx="3" fill="#0B5F58" stroke="none" stroke-width="0"/><text x="462" y="265" font-size="18" font-weight="700" fill="#142F39" text-anchor="start" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">B 环 · 七元</text><rect x="440" y="280" width="196" height="46" rx="7" fill="#FDF1DF" stroke="#E4BE86" stroke-width="1.2" stroke-dasharray="5 4"/><text x="538" y="299" font-size="16" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">关键环化前体</text><text x="538" y="322" font-size="16" font-weight="800" fill="#B45309" text-anchor="middle" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif">结构设计中 · 尚未完成</text><svg x="640" y="146" width="284" height="182" viewBox="95 45 720 560" preserveAspectRatio="xMidYMid meet"><polygon points="390.5,311.9 446.9,232.5 544.3,227.1 609.2,299.8 592.8,395.9 507.4,443.0 417.4,405.6" fill="#0F766E" opacity="0.13"/><polygon points="544.3,227.1 593.4,142.9 688.7,163.6 698.4,260.6 609.2,299.8" fill="#6D28D9" opacity="0.20"/>
+      <div class="p13v-panel"><div class="hd"><h2>初步选择性规律：同系列 vs 跨体系</h2><span>ΔΔE_rxn → ΔΔE‡ · n = 24</span></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 731 274" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><rect x="0" y="0" width="420" height="76" rx="8" fill="#EAF6EE" stroke="#B8DEC5" stroke-width="1.5"/><text x="16" y="66" font-size="44" fill="#15803D" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">R² 0.957</text><text x="236" y="31" font-size="17" fill="#166534" font-weight="750" text-anchor="start">组内去重 · n = 16</text><text x="236" y="62" font-size="20" fill="#15803D" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r 0.978 · ρ 0.962</text><rect x="430" y="0" width="301" height="76" rx="8" fill="#F3F6F8" stroke="#E2E8F0" stroke-width="1.5"/><text x="580.5" y="18" font-size="15" fill="#334155" font-weight="750" text-anchor="middle">计算任务完成率</text><text x="580.5" y="51" font-size="26" fill="#142F39" font-weight="800" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">24 / 24</text><text x="580.5" y="73" font-size="14" fill="#54707A" font-weight="700" text-anchor="middle">条竞争立体路径（非验证率）</text><text x="0" y="106" font-size="16" fill="#54707A" font-weight="700" text-anchor="start">▌ Spearman ρ（条）</text><text x="168" y="106" font-size="16" fill="#54707A" font-weight="700" text-anchor="start">● Pearson r（点）</text><text x="326" y="106" font-size="16" fill="#15803D" font-weight="800" text-anchor="start">■ 组内</text><text x="386" y="106" font-size="16" fill="#D97706" font-weight="800" text-anchor="start">■ 外部文献</text><text x="482" y="106" font-size="16" fill="#64748B" font-weight="800" text-anchor="start">■ 全部</text><line x1="216" y1="110" x2="216" y2="252" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="216" y="268" font-size="15" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">−1</text><line x1="297.0" y1="110" x2="297.0" y2="252" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="297.0" y="268" font-size="15" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">−0.5</text><line x1="378" y1="110" x2="378" y2="252" stroke="#9DB3B8" stroke-width="1" stroke-linecap="round"/><text x="378" y="268" font-size="15" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">0</text><line x1="459.0" y1="110" x2="459.0" y2="252" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="459.0" y="268" font-size="15" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">0.5</text><line x1="540" y1="110" x2="540" y2="252" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="540" y="268" font-size="15" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">1</text><rect x="378.0" y="116.0" width="154.1" height="12" rx="4" fill="#15803D" opacity="0.35"/><circle cx="536.8" cy="122" r="5.5" fill="#15803D" stroke="#fff" stroke-width="1.6"/><text x="0" y="128" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">组内全部 (19)</text><text x="556" y="128" font-size="16" fill="#15803D" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r +0.980｜ρ +0.951</text><rect x="378.0" y="140.0" width="155.8" height="12" rx="4" fill="#15803D" opacity="0.35"/><circle cx="536.4" cy="146" r="5.5" fill="#15803D" stroke="#fff" stroke-width="1.6"/><text x="0" y="152" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">组内去重 (16)</text><text x="556" y="152" font-size="16" fill="#15803D" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r +0.978｜ρ +0.962</text><rect x="378.0" y="164.0" width="154.1" height="12" rx="4" fill="#15803D" opacity="0.35"/><circle cx="536.8" cy="170" r="5.5" fill="#15803D" stroke="#fff" stroke-width="1.6"/><text x="0" y="176" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">组内排除立体存疑 (13)</text><text x="556" y="176" font-size="16" fill="#15803D" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r +0.980｜ρ +0.951</text><rect x="378.0" y="188.0" width="16.2" height="12" rx="4" fill="#D97706" opacity="0.35"/><circle cx="454.3" cy="194" r="5.5" fill="#D97706" stroke="#fff" stroke-width="1.6"/><text x="0" y="200" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">外部文献 (5)</text><text x="556" y="200" font-size="16" fill="#D97706" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r +0.471｜ρ +0.100</text><rect x="248.4" y="212.0" width="129.6" height="12" rx="4" fill="#D97706" opacity="0.35"/><circle cx="229.3" cy="218" r="5.5" fill="#D97706" stroke="#fff" stroke-width="1.6"/><text x="0" y="224" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">外部去 row_051 (4)</text><text x="556" y="224" font-size="16" fill="#D97706" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r −0.918｜ρ −0.800</text><rect x="378.0" y="236.0" width="94.8" height="12" rx="4" fill="#64748B" opacity="0.35"/><circle cx="490.9" cy="242" r="5.5" fill="#64748B" stroke="#fff" stroke-width="1.6"/><text x="0" y="248" font-size="17" fill="#142F39" font-weight="700" text-anchor="start">全部记录 (24)</text><text x="556" y="248" font-size="16" fill="#64748B" font-weight="800" text-anchor="start" font-family="Arial,'Segoe UI',sans-serif">r +0.697｜ρ +0.585</text></svg></div><div class="p13v-pcap">ΔΔE‡ = 0.955 · ΔΔE_rxn + 2.143（组内 19 条，R² = 0.960，电子能）<br>计算能垒差而非实验 dr · 分组按 test / train，来源字段待核对 · 外部仅 5 条</div></div>
+      <div class="p13v-panel"><div class="hd"><h2>实验产率的多维物理信号</h2><span>n = 21</span></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 418 274" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><text x="0" y="22" font-size="22" fill="#142F39" font-weight="800" text-anchor="start">与实验产率的 Spearman ρ（n = 21）</text><line x1="42.0" y1="48" x2="42.0" y2="240" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="42.0" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">−0.4</text><line x1="96.0" y1="48" x2="96.0" y2="240" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="96.0" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">−0.2</text><line x1="150" y1="48" x2="150" y2="240" stroke="#9DB3B8" stroke-width="1" stroke-linecap="round"/><text x="150" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">0.0</text><line x1="204.0" y1="48" x2="204.0" y2="240" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="204.0" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">+0.2</text><line x1="258.0" y1="48" x2="258.0" y2="240" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="258.0" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">+0.4</text><line x1="312.0" y1="48" x2="312.0" y2="240" stroke="#D5DEE3" stroke-width="1" stroke-linecap="round"/><text x="312.0" y="44" font-size="16" fill="#54707A" font-weight="700" text-anchor="middle" font-family="Arial,'Segoe UI',sans-serif">+0.6</text><text x="0" y="71" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">构象窗口平均能量差</text><text x="416" y="71" font-size="22" fill="#15803D" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">+0.57</text><rect x="150.0" y="77" width="153.9" height="8" rx="4" fill="#15803D"/><text x="0" y="104" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">TS 虚频</text><text x="416" y="104" font-size="22" fill="#15803D" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">+0.51</text><rect x="150.0" y="110" width="137.7" height="8" rx="4" fill="#15803D"/><text x="0" y="137" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">反应中心平均夹角</text><text x="416" y="137" font-size="22" fill="#15803D" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">+0.47</text><rect x="150.0" y="143" width="126.9" height="8" rx="4" fill="#15803D"/><text x="0" y="170" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">TS 成键距离</text><text x="416" y="170" font-size="22" fill="#D97706" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">−0.45</text><rect x="28.5" y="176" width="121.5" height="8" rx="4" fill="#D97706"/><text x="0" y="203" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">反应能</text><text x="416" y="203" font-size="22" fill="#D97706" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">−0.43</text><rect x="33.9" y="209" width="116.1" height="8" rx="4" fill="#D97706"/><text x="0" y="236" font-size="22" fill="#142F39" font-weight="750" text-anchor="start">活化能垒</text><text x="416" y="236" font-size="22" fill="#D97706" font-weight="800" text-anchor="end" font-family="Arial,'Segoe UI',sans-serif">−0.38</text><rect x="47.4" y="242" width="102.6" height="8" rx="4" fill="#D97706"/></svg></div><div class="p13v-pcap">单变量相关，不代表独立贡献或因果 · 特征定义以 RPH-F 数据字典为准</div></div>
+      <div class="p13v-panel"><div class="hd"><h2>高质量结构化数据空间</h2><span>阶段文献资源</span></div>        <div class="p13v-kpis3"><div class="k"><b>578</b><span>候选 DOI</span></div><div class="k"><b>93</b><span>归档文献</span></div><div class="k"><b>50</b><span>提取反应</span></div></div><div class="p13v-fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 214" fill="none" font-family="'Microsoft YaHei','Noto Sans SC','PingFang SC','Segoe UI',sans-serif" aria-hidden="true"><defs><marker id="p13v4-p" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L11 6L1 10.5Z" fill="#6D28D9"/></marker><marker id="p13v4-g" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1.5L11 6L1 10.5Z" fill="#54707A"/></marker></defs><rect x="0" y="0" width="238" height="32" rx="8" fill="#EAF6EE" stroke="#B8DEC5" stroke-width="1.4"/><text x="119" y="22" font-size="19" fill="#15803D" font-weight="800" text-anchor="middle">课题组实验｜机制深度</text><rect x="250" y="0" width="238" height="32" rx="8" fill="#FDF1DF" stroke="#F0C894" stroke-width="1.4"/><text x="369" y="22" font-size="19" fill="#D97706" font-weight="800" text-anchor="middle">外部文献实验｜化学广度</text><line x1="119" y1="34" x2="119" y2="40" stroke="#54707A" stroke-width="1.6" stroke-linecap="round" marker-end="url(#p13v4-g)"/><line x1="369" y1="34" x2="369" y2="40" stroke="#54707A" stroke-width="1.6" stroke-linecap="round" marker-end="url(#p13v4-g)"/><polygon points="0.0,52 270.0,52 261.0,88 9.0,88" fill="#DFF1EC"/><text x="135" y="76" text-anchor="middle" fill="#075C54"><tspan font-size="19" font-weight="800">分子间 [3+2]</tspan><tspan dx="9" font-size="15" font-weight="700">丰富</tspan></text><polygon points="22.0,96 248.0,96 239.0,132 31.0,132" fill="#E3ECF6"/><text x="135" y="120" text-anchor="middle" fill="#1D4ED8"><tspan font-size="19" font-weight="800">5–6 元并环</tspan><tspan dx="9" font-size="15" font-weight="700">较多</tspan></text><polygon points="42.0,140 228.0,140 219.0,176 51.0,176" fill="#6D28D9"/><text x="135" y="164" text-anchor="middle" fill="#FFFFFF"><tspan font-size="19" font-weight="800">7–11 元中环</tspan><tspan dx="9" font-size="15" font-weight="700">稀缺</tspan></text><text x="135" y="204" font-size="16" fill="#A35D43" font-weight="800" text-anchor="middle">定性示意 · 非数量比例</text><line x1="276" y1="112" x2="286" y2="112" stroke="#6D28D9" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="5 4" marker-end="url(#p13v4-p)"/><svg x="292" y="38" width="196" height="148" viewBox="95 45 720 560" preserveAspectRatio="xMidYMid meet"><polygon points="390.5,311.9 446.9,232.5 544.3,227.1 609.2,299.8 592.8,395.9 507.4,443.0 417.4,405.6" fill="#0F766E" opacity="0.13"/><polygon points="544.3,227.1 593.4,142.9 688.7,163.6 698.4,260.6 609.2,299.8" fill="#6D28D9" opacity="0.20"/>
 
 <path class='bond-0 atom-1 atom-0' d='M 406.4,143.8 L 457.1,60.3 L 468.6,68.5 Z' style='fill:#1b3a4b;fill-rule:evenodd;fill-opacity:1;stroke:#1A1A1A;stroke-width:0.7px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
 
@@ -5920,12 +5558,12 @@ L 511.6 297.0
 L 511.6 277.2
 
 ' fill='#1E3A8A'/>
-</svg></svg></div></div>
+</svg><text x="390" y="204" font-size="16" fill="#6D28D9" font-weight="800" text-anchor="middle">Phorbol · 关键环化目标</text></svg></div><div class="p13v-pcap">瓶颈不在文献数量，而在来源可靠、条件完整、机理一致、计算可比的结构化反应数据</div></div>
     </div>
-    <div class="p13v-next"><span class="tag">下一阶段科研重点</span><span class="lb">当前阶段</span><b>RPH 核心链路基本跑通</b><i>→</i><span class="lb">下一阶段</span><b>高质量反应数据拓展</b><i>→</i><span class="lb">科学目标</span><b class="goal">未知环化反应发现</b></div>
+    <div class="p13v-next"><span>局部规律提炼</span><i>→</i><span>高质量结构化数据空间</span><i>→</i><span>跨体系泛化</span><i>→</i><span>未知反应发现</span></div>
   </div></div>
   <footer class="page-footer"><div>统计口径、数据来源与结构出处见演讲备注　·　预测与湿实验验证为下一阶段工作，尚未完成</div><b>13/15</b></footer>
-  <div class="notes">这一页回答三件事：要解决什么科学问题、已经积累了什么研究基础、为什么值得继续做；数据库和自动化程序只是手段，核心视觉叙事是“丰富的已知反应数据 → 可迁移的物理化学规律 → 稀缺化学空间中的反应发现”。上层是论文科学主线。01 阐释反应规律：图为 [3+2] 实测批次中 8 条几何来源无缺陷反应的能垒与反应能（r2SCAN-3c//B97-3c，气相电子能；ΔE‡ 13.6–39.5、ΔE_rxn −29.2 ~ −9.5 kcal/mol；row039、row051、row_003、row_006、row_032、row_034、row_035、row_036；R/TS/P 三点为实测值，曲线为示意连线；row_013 与 row_027 因高级别单点不在最终验真 TS 几何上而剔除），深色曲线为 real_nitrone_001（row_003）。02 拓展化学空间：四个产物均为数据集真实提取记录（反应编号 1、10、29、3），右侧“文献未报道”是设计目标而不是已有结果。03 预测反应可行性：图为 7 条验真反应的 xTB（L3）与 DFT（L2）能垒对照，MAD 0.72 kcal/mol、最大偏差 1.84 kcal/mol（row_013、row_027、row_035 因几何来源缺陷剔除）；这只说明低级别 TS 搜索得到的能垒可以迁移到 DFT，不是对产率或选择性的预测精度，RPH-M 的产率与选择性预测仍是待验证的建模设计。04 实验验证闭环：real_nitrone_001 是首批验证对象，湿实验与数据回流尚未开展。下层左侧统计口径（LitScout V0.5，2026-12-08 检索，30_literature/pipeline/summary.csv，共 10,033 条评分记录）：doi 去重（小写）后 9,928 个唯一 DOI；status==CONFIRMED 共 585 行、去重后 578 个候选 DOI，其中综述 18 篇，递归深度 0/1/2 约 198/191/196，年份 1964–2026。人工建库 93 篇一文一档（30_literature/nitrone_3+2/MANIFEST.csv，2026-12-09）：方法学 42、全合成 21、综述 21、机理 9；优先级 S 29 / A 51 / B 13；全文 13 篇（PDF 8 + JATS XML 5）、摘要 66、仅元数据 14。提取反应记录 50 行、19 对独立结构（40_data/datasets/[3+2]dataset-20261130.xlsx，12 组 LORO）。2,000–3,000 条是早期检索汇总的规模估算，尚未入库，不是实际计数。之前口头提到的 224 条候选在当前任何数据里都对不上，不要再引用；候选池尚未完成全库 DOI 去重与逐篇结构审核，确认候选到建库归档之间仍有大量待全文获取与复核的条目。下层右侧的倒金字塔是定性示意，层宽不代表实际文献数量：[3+2] 本征形成的是五元 N,O 杂环，我们统计的是分子内环化额外构筑的全碳环大小，需要原子映射识别；定量版口径为新增全碳环大小（无 / 3–4 / 5–6 / 7–8 / 9–11+）× 骨架拓扑（单环 / 稠合 / 桥环 / 螺环 / 多环）× 底物复杂度 × 实验信息完整度，待结构化提取完成后替换为真实定量分布。右侧结构说明：上方是已实测的方法验证例 real_nitrone_001（底物 → 分子内 [3+2] → 稠合多环产物；青色虚线是 RPH-P 编译给出的两条新形成键，紫色是目标五元 N,O 杂环）；右下是项目既有的 Phorbol 5/7/6/3 骨架（RDKit 结构，环系经脚本复核为 3/5/6/7，骨架参考 Kawamura et al., Nature 2016），紫色为 A 环（五元）、青色为 B 环（七元）。需要如实说明：Phorbol 关键环化前体的结构在工作区中尚无 ChemDraw、SVG 或 SMILES 素材，因此本页没有绘制“前体 → Phorbol 骨架”的反应式，只标注“关键环化前体结构设计中”；待前体结构确定后补入，不要用示意结构代替。底部是阶段判断：RPH 核心链路基本跑通，下一阶段投入高质量反应数据拓展，科学目标是未知环化反应发现。预测与湿实验验证均为下一阶段工作，尚未完成。</div>
+  <div class="notes">这一页的核心信息：局部化学规律已经显现，但如何跨体系泛化，是下一阶段真正要解决的科学问题；研究重心应从计算方法建设转向化学数据空间建设与物理规律发现。左栏讲选择性规律。统计量来自 2026-12-13 的 24 条 dr campaign 复算（竞争立体路径的 ΔΔE_rxn 对 ΔΔE‡，电子能量差，不是自由能，也不是实验 dr）：组内 19 条 Pearson r = 0.980、Spearman ρ = 0.951、线性 R² = 0.960，回归式 ΔΔE‡ = 0.955·ΔΔE_rxn + 2.143；去掉已知重复结构后 16 条 r = 0.978、ρ = 0.962、R² = 0.957（页面主指标）；排除主产物立体未精确复现记录后 13 条 r = 0.980、ρ = 0.951、R² = 0.961；外部文献 5 条 r = 0.471、ρ = 0.100、R² = 0.221，去掉可疑鞍点 row_051 后 4 条 r = −0.918、ρ = −0.800（符号翻转，说明样本太少、关系不稳定）；全部 24 条 r = 0.697、ρ = 0.585、R² = 0.485。要如实说明三点：第一，分组暂按 test / train 对应“课题组内部 / 外部文献”，来源字段尚未核对；第二，逐记录散点图尚未绘制，因为 dr campaign 明细文件不在当前工作区，页面上只有这些统计量，拿到明细后要补上散点并重算核对；第三，24 / 24 是计算任务完成率，不等于鞍点已全部严格验证，也不等于穷举了所有竞争立体异构路径——仍有 row_051 可疑鞍点和 7 条主产物立体未精确复现记录。这更像 BEP 型的局部能量相关关系，不是已验证的普适规律。中栏讲产率的多维物理信号。6 个数值取自 21 条带产率标签反应的 Spearman 热图（yield_pct 列）：构象窗口平均能量差 +0.57、TS 虚频 +0.51、反应中心平均夹角 +0.47、TS 成键距离 −0.45、反应能 −0.43、活化能垒 −0.38。特征名称是简写，精确定义以 RPH-F 数据字典为准，我这次没有拿到热图原文件，无法逐项核对定义；这些都是单变量相关，没有多重检验校正和显著性，不能说成独立贡献或因果，只能说明构象与过渡态几何值得进一步研究、单一能垒不足以解释产率。右栏讲数据空间。578 个确认候选 DOI、93 篇归档文献、50 行提取反应记录，口径见 SOURCES_P13。瓶颈不是文献数量，而是来源可靠、条件完整、机理一致、物理计算可比的结构化反应数据：课题组内部实验提供机制深度，外部文献提供化学广度。后续验证要按文献来源、底物骨架、反应系列分组（leave-one-reaction-family-out、leave-one-paper-out），不能只靠随机划分。倒金字塔是定性示意，层宽不代表实际数量；Phorbol 只展示既有 5/7/6/3 骨架（A 环紫色、B 环青色），关键环化前体结构仍缺素材，尚未绘制。实现状态照旧：RPH-M 目前只有 B0–B3 产率基线，活化效率与 QC 基线残差校正属于路线图 M2/M3；预测与湿实验验证均为下一阶段工作。</div>
 </section>
 <section class="slide" id="p14" data-title="跨组协同：共建 AI4Science 底层引擎">
   <header class="page-head"><div class="eyeline">跨组合作 · 联合 郄博宇课题组</div><h1 class="p14v-h1">跨组协同：共建 AI4Science 底层引擎</h1></header>
